@@ -92,6 +92,13 @@ See [docs/IDENTITY.md](docs/IDENTITY.md).
 office, tokens, roles and audit log at `/t/acme/`. See
 [docs/TENANTS.md](docs/TENANTS.md).
 
+## Upgrades the company controls
+
+`office-os upgrade policy` sets how an office moves to new releases: a pinned
+version or line, a canary or general ring with a soak time, approval by an
+approver (or automatic), a maintenance window, a health check and rollback.
+Every step is audited. See [docs/UPGRADES.md](docs/UPGRADES.md).
+
 ## Run it for a team (Linux, Docker)
 
 `deploy/docker/compose.yaml` runs Office OS behind oauth2-proxy so people sign

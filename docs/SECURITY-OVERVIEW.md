@@ -40,6 +40,17 @@ data, tokens, roles and audit log in separate files, its own address prefix,
 and MCP sessions that can't cross tenants. Unknown and hidden tenants give the
 same answer. See [TENANTS.md](TENANTS.md).
 
+## Upgrades
+
+Upgrades follow a policy each customer sets (see [UPGRADES.md](UPGRADES.md)):
+pinned versions, canary then general rings, approval by the approver role
+(optionally by a second person), a maintenance window, a health check before
+going live and one-step rollback. Release archives are downloaded over https
+only, must match the SHA-256 in the feed or recorded when staged, and are
+refused if they would write outside their own folder. Going live is an atomic
+switch, so a failed upgrade leaves the running release untouched. Every step
+is in the audit log.
+
 ## Web protections
 
 * `Host` header allowlist against DNS rebinding.
@@ -97,6 +108,8 @@ same answer. See [TENANTS.md](TENANTS.md).
 | Malicious web page in an admin's browser | Host allowlist, Origin checks, no CORS for credentials. |
 | Insider edits the audit log to hide activity | Hash chain detects edits, inserts and deletions; export to an external SIEM for independent retention. |
 | Agent acts without permission | Office OS cannot act on the outside world; approvals go through the agents' approval flow and need the approver role. |
+| Tampered or broken release | SHA-256 must match before unpacking; unsafe archive paths refused; health check before going live; canary ring and soak time; one-step rollback that also holds the release for every office. |
+| Upgrade nobody approved | Approve mode needs the approver scope; two-person rule available; every offer, approval and apply is audited. |
 | Compromised dependency | No runtime dependencies; CI blocks new ones. |
 
 ## What you provide

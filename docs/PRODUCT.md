@@ -3,7 +3,8 @@
 Office OS is the control room for a team of AI agents that do back-office work.
 It shows what the agents are doing, lets people hand them work, and puts a
 human approval in front of anything that acts on the outside world. It runs on
-your own servers, with your own identity provider and your own model.
+your own servers, with your own identity provider and your own model, and it
+keeps itself up to date within limits your company sets.
 
 ## Who it's for
 
@@ -22,13 +23,16 @@ agents doing, who allowed it, and can we prove it.
 | **Sign-in with your identity provider** | Single sign-on through your existing proxy (Okta, Entra ID, Google Workspace, Keycloak and others via OIDC or SAML). People get a role: viewer, operator, approver or admin. |
 | **Audit trail you can prove** | A hash-chained audit log of every call, exportable as CSV or JSON lines for your SIEM, with a verify command that detects edits and deletions. |
 | **Works with AI assistants** | A standards-based MCP server (stdio and HTTP) with scoped tokens, so assistants can read the office and queue work under the same rules as people. |
+| **Upgrades on your terms** | The service upgrades itself, but only as your policy allows: pin a version, let canary offices go first, require an approver, keep to a maintenance window, health-check before going live and roll back in one step. Every step is audited. |
+| **Several customers, kept apart** | One install can serve several offices, each with its own data, tokens, roles and audit log. |
 | **Metrics** | Prometheus metrics for alerting: tasks by status, throughput, what needs a human. Counts only, no content. |
 
 ## How it's deployed
 
-* **Self-hosted, single tenant.** Each customer runs their own instance, in
-  Docker (compose file included) or as a hardened systemd service. No data
-  leaves your network through Office OS.
+* **Self-hosted.** Each customer runs their own instance, or one install
+  serves several offices kept apart. It runs in Docker (compose file
+  included) or as a hardened systemd service. No data leaves your network
+  through Office OS.
 * **Bring your own model.** The agent brain talks to any OpenAI-compatible
   endpoint: a local model (Ollama, vLLM) or a cloud provider you choose.
 * **Small footprint.** Office OS itself is pure Python with no third-party
@@ -39,7 +43,8 @@ agents doing, who allowed it, and can we prove it.
 * It never writes the agents' database; it reads it read-only.
 * It never sends messages, moves money or deletes data on its own. Those go
   through the agents' approval flow.
-* It doesn't phone home.
+* It doesn't phone home. The only thing it fetches is the release feed you
+  point it at, and only if you set one.
 
 See [SECURITY-OVERVIEW.md](SECURITY-OVERVIEW.md) for the security model and
 [ADMIN.md](ADMIN.md) for installation.

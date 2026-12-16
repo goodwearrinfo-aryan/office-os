@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
+from . import auth
 from .api import LOOPBACK, MIN_TOKEN
 from .config import Settings
 
@@ -85,8 +86,28 @@ def run(settings: Settings, check_port: bool = True) -> Dict[str, Any]:
         checks.append(_check("token", FAIL, f"shorter than {MIN_TOKEN} characters"))
     else:
         checks.append(_check("token", OK, "set; the API accepts writes with it"))
+    try:
+        named = auth.list_tokens(settings)
+    except auth.AuthError as exc:
+        named = []
+        checks.append(_check("tokens", FAIL, str(exc)))
+    else:
+        if not named:
+            checks.append(_check("tokens", OK, "no named tokens; /mcp over HTTP is off "
+                                               "(stdio MCP still works)"))
+        else:
+            approvers = [t["name"] for t in named if "approve" in t["scopes"]]
+            detail = f"{len(named)} named" + (f"; can approve: {', '.join(approvers)}" if approvers else "")
+            checks.append(_check("tokens", OK, detail))
+        if settings.tokens_file.exists() and not auth.file_is_private(settings.tokens_file):
+            checks.append(_check("tokens_file", FAIL,
+                                 f"{settings.tokens_file} is readable by others; chmod 600 it"))
+    duet_cli = Path(settings.duet_command[1])
+    checks.append(_check("duet_cli", OK if duet_cli.is_file() else WARN,
+                         str(duet_cli) if duet_cli.is_file()
+                         else f"{duet_cli} not found; approve_request and decline_request won't work"))
     if settings.host not in LOOPBACK:
-        checks.append(_check("host", WARN if settings.token else FAIL,
+        checks.append(_check("host", WARN if auth.tokens_configured(settings) else FAIL,
                              f"listening on {settings.host} exposes the API beyond this machine"))
     if check_port:
         free = port_free(settings.host, settings.port)

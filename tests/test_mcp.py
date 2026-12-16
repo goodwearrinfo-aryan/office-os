@@ -22,7 +22,8 @@ def test_initialize_and_list(office):
     init = rpc(s, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                                  "clientInfo": {"name": "t", "version": "0"}})
     assert init["result"]["protocolVersion"] == "2025-03-26"
-    assert init["result"]["capabilities"] == {"tools": {"listChanged": False}}
+    caps = init["result"]["capabilities"]
+    assert set(caps) == {"tools", "resources", "prompts", "logging", "completions"}
     assert rpc(s, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] \
         == mcp_server.SUPPORTED_VERSIONS[0]
     assert s.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
@@ -55,7 +56,7 @@ def test_tool_calls(office):
 
 def test_protocol_errors(office):
     s = mcp_server.Server(office)
-    assert rpc(s, "resources/list")["error"]["code"] == mcp_server.METHOD_NOT_FOUND
+    assert rpc(s, "sampling/createMessage")["error"]["code"] == mcp_server.METHOD_NOT_FOUND
     assert s.handle({"id": 1})["error"]["code"] == mcp_server.INVALID_REQUEST
     out = io.StringIO()
     mcp_server.serve(office, stdin=io.StringIO("not json\n\n" + json.dumps(

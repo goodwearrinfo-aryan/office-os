@@ -11,7 +11,13 @@
   python3 -m office_os doctor                 setup checks
   python3 -m office_os service-plist          launchd plist (see deploy/install.sh)
   python3 -m office_os serve [--port N]       HTTP API + dashboard
-  python3 -m office_os mcp [--read-only]      MCP server on stdio
+  python3 -m office_os mcp [--scopes read,submit,approve | --read-only]
+                                              MCP server on stdio
+  python3 -m office_os mcp-config [--http]    how to connect an MCP client
+  python3 -m office_os token add NAME --scopes read,submit
+  python3 -m office_os token list | revoke NAME
+  python3 -m office_os approvals              pending Duet requests
+  python3 -m office_os audit [--tool T]       who called what, newest first
 Add --json to any read command for raw JSON.
 """
 from __future__ import annotations
@@ -19,12 +25,13 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import api, bridge, config, digest, doctor, mcp_server, service, status
+from . import api, audit, auth, bridge, config, digest, doctor, mcp_server, service, status
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -51,6 +58,33 @@ def _status_text(h: dict) -> str:
         lines.append(f"  mini worker: {'paused' if m['paused'] else 'running'}, "
                      f"{m['waiting']} waiting, {m['answered']} answered")
     return "\n".join(lines)
+
+
+def _mcp_config(http: bool, port: int) -> str:
+    repo = str(Path(__file__).resolve().parents[1])
+    py = sys.executable
+    if http:
+        return "\n".join([
+            "Claude Code, over HTTP (office_os serve must be running):",
+            f"  claude mcp add --transport http office-os http://127.0.0.1:{port}/mcp \\",
+            "    --header \"Authorization: Bearer $(cat ~/.office-os/claude-code.token)\"",
+            "",
+            "Make that token first (pick the scopes you want it to have):",
+            "  python3 -m office_os token add claude-code --scopes read,submit "
+            "> ~/.office-os/claude-code.token",
+        ])
+    desktop = {"mcpServers": {"office-os": {
+        "command": py, "args": ["-m", "office_os", "mcp"],
+        "env": {"PYTHONPATH": repo}}}}
+    return "\n".join([
+        "Claude Code, on this Mac (stdio, nothing listens on a port):",
+        f"  claude mcp add office-os --env PYTHONPATH={repo} -- {py} -m office_os mcp",
+        "",
+        "Claude Desktop: add this to claude_desktop_config.json:",
+        json.dumps(desktop, indent=2),
+        "",
+        "Add --scopes read,submit,approve after `mcp` to let that client approve Duet requests.",
+    ])
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -80,6 +114,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--python"); p.add_argument("--token-file")
     p = sub.add_parser("serve"); p.add_argument("--port", type=int); p.add_argument("--host")
     p = sub.add_parser("mcp"); p.add_argument("--read-only", action="store_true")
+    p.add_argument("--scopes", help="comma list of read, submit, approve (default read,submit; "
+                                    "or $OFFICE_OS_MCP_SCOPES)")
+    p = sub.add_parser("mcp-config"); p.add_argument("--http", action="store_true")
+    p.add_argument("--port", type=int, default=4748)
+    p = sub.add_parser("token"); tsub = p.add_subparsers(dest="token_cmd", required=True)
+    t = tsub.add_parser("add"); t.add_argument("name")
+    t.add_argument("--scopes", default="read,submit")
+    tsub.add_parser("list")
+    t = tsub.add_parser("revoke"); t.add_argument("name")
+    p = sub.add_parser("approvals"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("audit"); p.add_argument("--tool"); p.add_argument("--limit", type=int, default=30)
+    p.add_argument("--json", action="store_true")
 
     args = ap.parse_args(argv)
     try:
@@ -159,9 +205,63 @@ def main(argv: Optional[List[str]] = None) -> int:
             api.serve(dataclasses.replace(settings, **changes))
             return 0
         if args.cmd == "mcp":
-            mcp_server.serve(settings, read_only=args.read_only)
+            raw = args.scopes or os.environ.get("OFFICE_OS_MCP_SCOPES")
+            scopes = auth.parse_scopes(raw) if raw and not args.read_only else None
+            mcp_server.serve(settings, read_only=args.read_only, scopes=scopes)
             return 0
-    except (BrainUnavailable, bridge.BridgeError, api.ConfigError, ValueError) as exc:
+        if args.cmd == "mcp-config":
+            print(_mcp_config(args.http, args.port))
+            return 0
+        if args.cmd == "token":
+            if args.token_cmd == "add":
+                token = auth.add_token(settings, args.name, args.scopes)
+                granted = next(t["scopes"] for t in auth.list_tokens(settings) if t["name"] == args.name)
+                print(token)
+                print(f"\nSaved {args.name} with scopes {', '.join(granted)}. This is the only "
+                      "time the token is shown; only its hash is kept in "
+                      f"{settings.tokens_file}.", file=sys.stderr)
+                return 0
+            if args.token_cmd == "list":
+                rows = auth.list_tokens(settings)
+                for r in rows:
+                    print(f"{r['name']:20s} {','.join(r['scopes']):22s} made {_when(r['created_at'])}")
+                if settings.token:
+                    print(f"{'owner-token':20s} {'read,submit':22s} from OFFICE_OS_TOKEN")
+                if not rows and not settings.token:
+                    print("No tokens. Make one with: python3 -m office_os token add NAME")
+                return 0
+            if args.token_cmd == "revoke":
+                if auth.revoke_token(settings, args.name):
+                    print(f"Revoked {args.name}. Its sessions end on their next call.")
+                    return 0
+                print(f"No token named {args.name}.", file=sys.stderr)
+                return 1
+        if args.cmd == "approvals":
+            rows = status.reader(settings).pending_approvals()
+            if args.json:
+                _print(rows)
+            else:
+                for a in rows:
+                    print(f"#{a['id']:<4} {a['kind']:10s} {a['summary']}  "
+                          f"(from {a['requested_by'] or '?'}, {_when(a['created_at'])})")
+                if not rows:
+                    print("No requests waiting.")
+            return 0
+        if args.cmd == "audit":
+            rows = audit.recent(settings, args.limit, args.tool)
+            if args.json:
+                _print(rows)
+            else:
+                for r in rows:
+                    mark = "ok " if r.get("ok") else "ERR"
+                    print(f"{_when(r.get('ts'))}  {mark} {r.get('who', '?'):14s} "
+                          f"{r.get('via', '?'):5s} {r.get('tool')}"
+                          + (f"  ({r['error']})" if r.get("error") else ""))
+                if not rows:
+                    print("Nothing logged yet.")
+            return 0
+    except (BrainUnavailable, bridge.BridgeError, api.ConfigError, auth.AuthError,
+            ValueError) as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

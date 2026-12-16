@@ -83,7 +83,7 @@ def test_live_rejects_foreign_host(office, live):
 def test_live_writes_off_without_token(office, live):
     base = live(office)
     status, body, _ = call(base + "/api/mini/tasks", "POST", {"prompt": "hi"})
-    assert status == 403 and b"OFFICE_OS_TOKEN" in body
+    assert status == 403 and b"token add" in body
     assert not office.mini_inbox.exists()
 
 

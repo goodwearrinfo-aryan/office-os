@@ -7,13 +7,16 @@ top of both:
 
 * a **dashboard** and **HTTP API** that show health, tasks, events, Duet
   approvals, the daily brief and the mini worker queue
-* an **MCP server** (stdio) so Claude Code or any MCP client can read the
-  office and queue work
+* an **MCP server** (stdio and streamable HTTP) with tools, resources,
+  prompts, scoped sign-in tokens, approvals through Duet and an audit log, so
+  Claude Code or any MCP client can read the office, queue work and, with the
+  owner's word, decide Duet requests. See [docs/MCP.md](docs/MCP.md).
 * a **front door** that hands new work to the brain and the mini worker
   through their file inboxes, the same way they already take work
 
-It never writes the brain database (it opens it read-only), never approves or
-declines anything (that stays in Duet), and never trades, sends or deletes.
+It never writes the brain database (it opens it read-only). Approving and
+declining go through Duet's own CLI and need the `approve` scope plus the
+owner's words. It never trades, sends or deletes.
 Standard library only, Python 3.9+.
 
 ## Quick start
@@ -32,8 +35,9 @@ python3 -m office_os serve             # dashboard on http://127.0.0.1:4747
 python3 -m office_os mcp               # MCP server on stdio
 ```
 
-Add it to Claude Code: `claude mcp add office-os -- python3 -m office_os mcp`
-(add `--read-only` to hide the two submit tools).
+Connect an MCP client: `python3 -m office_os mcp-config` prints the exact
+lines for Claude Code and Claude Desktop. Tokens for HTTP clients:
+`python3 -m office_os token add NAME --scopes read,submit`.
 
 ## Where it looks
 
@@ -80,13 +84,12 @@ Writes stay off. To turn them on, put a 32+ character token in a file only
 you can read and set `OFFICE_OS_TOKEN_FILE` to it before running
 `install.sh`; the token itself never goes into the plist.
 
-## MCP tools
+## MCP
 
-`office_health`, `office_needs_you`, `office_tasks`, `office_task`,
-`office_events`, `office_brief`, `office_search`, `office_digest`,
-`office_agents`, `office_throughput`, `office_locks`, `mini_queue`,
-`mini_result`, `mini_stats`, and the two
-write tools `submit_brain_task`, `submit_mini_task`.
+22 tools split by scope (`read`, `submit`, `approve`), 6 resources and 3
+resource templates under `office://`, 4 prompts, logging and completion.
+[docs/MCP.md](docs/MCP.md) has the full list, how approving works, and how to
+connect over stdio or HTTP.
 
 ## services/
 

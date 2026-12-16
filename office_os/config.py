@@ -6,6 +6,8 @@ Defaults follow the office layout on the Mac:
   ~/office/reports/              daily briefs (brief-YYYY-MM-DD.md)
   ~/ai-office/data/office-inbox  mini worker inbox, one JSON file per task
   ~/ai-office/data/office-outbox mini worker answers
+  ~/.office-os/                  Office OS's own sign-in tokens and audit log
+  ~/office/brain/duet.py         Duet CLI, which Office OS calls to approve or decline
 If the brain's config.yaml is readable and names its paths, those win over
 the defaults (environment variables still win over both).
 """
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Mapping, Optional
@@ -86,6 +89,33 @@ class Settings:
     port: int = 4747
     token: Optional[str] = None
     extra: Dict[str, str] = field(default_factory=dict)
+    state_dir: Optional[Path] = None
+    duet_cli: Optional[Path] = None
+    duet_python: Optional[str] = None
+
+    @property
+    def state(self) -> Path:
+        """Office OS's own folder: sign-in tokens and the audit log live here."""
+        return self.state_dir or (self.office_tree.parent / ".office-os")
+
+    @property
+    def tokens_file(self) -> Path:
+        return self.state / "tokens.json"
+
+    @property
+    def audit_log(self) -> Path:
+        return self.state / "audit.jsonl"
+
+    @property
+    def duet_command(self) -> list:
+        """How to run the office's Duet CLI, which owns approving and declining."""
+        cli = self.duet_cli or (self.office_tree / "brain" / "duet.py")
+        if self.duet_python:
+            py = self.duet_python
+        else:
+            venv = self.office_tree / "brain" / ".venv" / "bin" / "python3"
+            py = str(venv) if venv.exists() else sys.executable
+        return [py, str(cli)]
 
     @property
     def mini_inbox(self) -> Path:
@@ -143,4 +173,8 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
         host=env.get("OFFICE_OS_HOST", "127.0.0.1"),
         port=port,
         token=env.get("OFFICE_OS_TOKEN") or _read_token_file(env.get("OFFICE_OS_TOKEN_FILE")),
+        state_dir=Path(env["OFFICE_OS_STATE"]).expanduser() if env.get("OFFICE_OS_STATE") else
+        home / ".office-os",
+        duet_cli=Path(env["OFFICE_DUET_CLI"]).expanduser() if env.get("OFFICE_DUET_CLI") else None,
+        duet_python=env.get("OFFICE_DUET_PYTHON") or None,
     )

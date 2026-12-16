@@ -169,6 +169,32 @@ class BrainReader:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def approval(self, approval_id: int) -> Optional[Dict[str, Any]]:
+        with self._conn() as conn:
+            if not self._has_table(conn, "approvals"):
+                return None
+            row = conn.execute("SELECT * FROM approvals WHERE id=?", (int(approval_id),)).fetchone()
+        return dict(row) if row else None
+
+    def recent_approvals(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """Decided approvals, newest decision first."""
+        with self._conn() as conn:
+            if not self._has_table(conn, "approvals"):
+                return []
+            rows = conn.execute(
+                "SELECT * FROM approvals WHERE status!='PENDING' "
+                "ORDER BY COALESCE(decided_at, created_at) DESC LIMIT ?",
+                (_clamp(limit, 1, 200),)).fetchall()
+        return [dict(r) for r in rows]
+
+    def owner_rules(self) -> Dict[str, str]:
+        """The rules the owner saved with `duet.py remember`."""
+        with self._conn() as conn:
+            if not self._has_table(conn, "owner_prefs"):
+                return {}
+            rows = conn.execute("SELECT key, value FROM owner_prefs ORDER BY key").fetchall()
+        return {r["key"]: r["value"] for r in rows}
+
     def latest_brief(self) -> Optional[Dict[str, Any]]:
         if not self.reports_dir or not self.reports_dir.is_dir():
             return None

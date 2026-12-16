@@ -78,6 +78,14 @@ scope too (the dashboard asks for one and keeps it for that browser tab). On
 loopback, requests with a non-localhost `Host` header are refused
 (DNS rebinding).
 
+## Teams: roles, single sign-on and audit export
+
+Tokens can expire and name their owner; people can sign in through your
+identity provider via an identity-aware proxy (`OFFICE_OS_SSO=proxy`) and get
+a role (viewer, operator, approver, admin). The audit log is hash-chained,
+exportable as CSV or JSON lines, and kept for `OFFICE_OS_AUDIT_RETAIN_DAYS`.
+See [docs/IDENTITY.md](docs/IDENTITY.md).
+
 ## Run it as a service on the Mac
 
 ```

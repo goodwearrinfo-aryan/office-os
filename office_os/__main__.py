@@ -14,8 +14,12 @@
   python3 -m office_os mcp [--scopes read,submit,approve | --read-only]
                                               MCP server on stdio
   python3 -m office_os mcp-config [--http]    how to connect an MCP client
-  python3 -m office_os token add NAME --scopes read,submit
+  python3 -m office_os token add NAME --scopes read,submit [--expires-days N] [--owner EMAIL]
   python3 -m office_os token list | revoke NAME
+  python3 -m office_os role set user|group WHO ROLE    viewer, operator, approver, admin
+  python3 -m office_os role list | remove user|group WHO
+  python3 -m office_os audit export [--format csv] [--since T] [--until T] [--out FILE]
+  python3 -m office_os audit verify             check the log's hash chain
   python3 -m office_os approvals              pending Duet requests
   python3 -m office_os audit [--tool T]       who called what, newest first
 Add --json to any read command for raw JSON.
@@ -31,8 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import (api, audit, auth, bridge, config, digest, doctor, mcp_server, metrics, notify,
-               service, status)
+from . import (api, audit, auth, bridge, config, digest, doctor, identity, mcp_server, metrics,
+               notify, service, status)
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -122,6 +126,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("token"); tsub = p.add_subparsers(dest="token_cmd", required=True)
     t = tsub.add_parser("add"); t.add_argument("name")
     t.add_argument("--scopes", default="read,submit")
+    t.add_argument("--expires-days", type=float, help="the token stops working after N days")
+    t.add_argument("--owner", help="who the token is for (an email), shown in the audit log")
     tsub.add_parser("list")
     t = tsub.add_parser("revoke"); t.add_argument("name")
     p = sub.add_parser("approvals"); p.add_argument("--json", action="store_true")
@@ -134,6 +140,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("metrics", help="the /metrics numbers, in Prometheus text format")
     p = sub.add_parser("audit"); p.add_argument("--tool"); p.add_argument("--limit", type=int, default=30)
     p.add_argument("--json", action="store_true")
+    p.add_argument("audit_cmd", nargs="?", choices=["list", "export", "verify"], default="list")
+    p.add_argument("--format", default="jsonl", choices=["jsonl", "csv"])
+    p.add_argument("--since", help="Unix seconds or ISO 8601 (UTC if no zone)")
+    p.add_argument("--until", help="Unix seconds or ISO 8601 (UTC if no zone)")
+    p.add_argument("--who", help="only this caller (token name or sso:email)")
+    p.add_argument("--out", help="write here instead of stdout")
+    p = sub.add_parser("role", help="who may do what, for people signed in through SSO")
+    rsub = p.add_subparsers(dest="role_cmd", required=True)
+    r = rsub.add_parser("set"); r.add_argument("kind", choices=["user", "group"])
+    r.add_argument("who"); r.add_argument("role", choices=list(identity.ROLE_ORDER))
+    r = rsub.add_parser("remove"); r.add_argument("kind", choices=["user", "group"]); r.add_argument("who")
+    r = rsub.add_parser("list"); r.add_argument("--json", action="store_true")
 
     args = ap.parse_args(argv)
     try:
@@ -240,7 +258,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if args.cmd == "token":
             if args.token_cmd == "add":
-                token = auth.add_token(settings, args.name, args.scopes)
+                token = auth.add_token(settings, args.name, args.scopes,
+                                       expires_days=args.expires_days, owner=args.owner)
                 granted = next(t["scopes"] for t in auth.list_tokens(settings) if t["name"] == args.name)
                 print(token)
                 print(f"\nSaved {args.name} with scopes {', '.join(granted)}. This is the only "
@@ -250,7 +269,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.token_cmd == "list":
                 rows = auth.list_tokens(settings)
                 for r in rows:
-                    print(f"{r['name']:20s} {','.join(r['scopes']):22s} made {_when(r['created_at'])}")
+                    ends = f", ends {_when(r['expires_at'])}" if r.get("expires_at") else ""
+                    owner = f", for {r['owner']}" if r.get("owner") else ""
+                    print(f"{r['name']:20s} {','.join(r['scopes']):28s} made "
+                          f"{_when(r['created_at'])}{ends}{owner}")
                 if settings.token:
                     print(f"{'owner-token':20s} {'read,submit':22s} from OFFICE_OS_TOKEN")
                 if not rows and not settings.token:
@@ -273,6 +295,49 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if not rows:
                     print("No requests waiting.")
             return 0
+        if args.cmd == "role":
+            if args.role_cmd == "set":
+                identity.set_role(settings, args.kind, args.who, args.role)
+                print(f"{args.kind} {args.who} is now {args.role}: "
+                      + ", ".join(sorted(identity.ROLE_SCOPES[args.role])))
+                return 0
+            if args.role_cmd == "remove":
+                if identity.remove_role(settings, args.kind, args.who):
+                    print(f"Removed {args.kind} {args.who}.")
+                    return 0
+                print(f"No {args.kind} {args.who}.", file=sys.stderr)
+                return 1
+            rows = identity.list_roles(settings)
+            if args.json:
+                _print(rows)
+            else:
+                for r in rows:
+                    print(f"{r['kind']:6s} {r['who']:40s} {r['role']}")
+                if not rows:
+                    print("No roles yet. Add one with: python3 -m office_os role set user EMAIL admin")
+            return 0
+        if args.cmd == "audit" and args.audit_cmd == "export":
+            text = audit.export(settings, args.format, since=api._parse_time(args.since),
+                                until=api._parse_time(args.until), tool=args.tool, who=args.who)
+            audit.record(settings, "local", "cli", "audit_export",
+                         {"format": args.format, "since": args.since, "until": args.until}, True)
+            if args.out:
+                Path(args.out).write_text(text)
+                print(f"Wrote {args.out}.", file=sys.stderr)
+            else:
+                sys.stdout.write(text)
+            return 0
+        if args.cmd == "audit" and args.audit_cmd == "verify":
+            result = audit.verify(settings)
+            if args.json:
+                _print(result)
+            elif result["ok"]:
+                print(f"Audit log intact: {result['chained']} chained entries"
+                      + (f", {result['legacy']} from before the chain" if result["legacy"] else "")
+                      + (f". {result['note']}" if result.get("note") else "") + ".")
+            else:
+                print(f"Audit log BROKEN at entry {result['broken_at']}: {result['reason']}.")
+            return 0 if result["ok"] else 1
         if args.cmd == "audit":
             rows = audit.recent(settings, args.limit, args.tool)
             if args.json:
@@ -287,7 +352,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print("Nothing logged yet.")
             return 0
     except (BrainUnavailable, bridge.BridgeError, api.ConfigError, auth.AuthError,
-            ValueError) as exc:
+            identity.IdentityError, ValueError) as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

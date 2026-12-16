@@ -4,6 +4,8 @@ Scopes
   read     every read tool, resource and prompt
   submit   queue work: submit_brain_task, submit_mini_task
   approve  approve or decline a Duet request, on the owner's own word
+  admin    administer Office OS: export and verify the audit log, see who
+           has which role (identity.py). Never needed to use the office.
 
 Tokens live in <state>/tokens.json (mode 0600) as SHA-256 hashes, never in
 the clear: `python3 -m office_os token add NAME --scopes read,submit` prints
@@ -31,8 +33,8 @@ from typing import Deque, Dict, FrozenSet, Iterable, List, Optional
 
 from .config import Settings
 
-READ, SUBMIT, APPROVE = "read", "submit", "approve"
-SCOPES = (READ, SUBMIT, APPROVE)
+READ, SUBMIT, APPROVE, ADMIN = "read", "submit", "approve", "admin"
+SCOPES = (READ, SUBMIT, APPROVE, ADMIN)
 LEGACY_SCOPES = frozenset({READ, SUBMIT})
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
 TOKEN_PREFIX = "oos_"
@@ -103,23 +105,36 @@ def _save(settings: Settings, tokens: Dict[str, dict]) -> None:
 
 
 def add_token(settings: Settings, name: str, scopes: Iterable[str] | str,
-              now: Optional[float] = None) -> str:
-    """Make a token, keep its hash, and return the token. It can't be shown again."""
+              now: Optional[float] = None, expires_days: Optional[float] = None,
+              owner: Optional[str] = None) -> str:
+    """Make a token, keep its hash, and return the token. It can't be shown again.
+
+    expires_days: the token stops working after this many days (None = never).
+    owner: who the token was made for (an email), so the audit log can say so.
+    """
     if not NAME_RE.match(name or ""):
         raise AuthError("token names are 1-40 letters, digits, '.', '_' or '-'")
     granted = parse_scopes(scopes)
     tokens = _load(settings)
     if name in tokens:
         raise AuthError(f"a token named {name} already exists; revoke it first")
+    if expires_days is not None and expires_days <= 0:
+        raise AuthError("expires_days must be more than 0")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    tokens[name] = {"sha256": _hash(token), "scopes": sorted(granted),
-                    "created_at": time.time() if now is None else now}
+    made = time.time() if now is None else now
+    entry = {"sha256": _hash(token), "scopes": sorted(granted), "created_at": made}
+    if expires_days is not None:
+        entry["expires_at"] = made + expires_days * 86400
+    if owner:
+        entry["owner"] = owner
+    tokens[name] = entry
     _save(settings, tokens)
     return token
 
 
 def list_tokens(settings: Settings) -> List[dict]:
-    return [{"name": n, "scopes": v.get("scopes", []), "created_at": v.get("created_at")}
+    return [{"name": n, "scopes": v.get("scopes", []), "created_at": v.get("created_at"),
+             "expires_at": v.get("expires_at"), "owner": v.get("owner")}
             for n, v in sorted(_load(settings).items())]
 
 
@@ -131,14 +146,20 @@ def revoke_token(settings: Settings, name: str) -> bool:
     return True
 
 
-def verify(settings: Settings, presented: Optional[str], via: str = "http") -> Optional[Principal]:
-    """The principal a bearer token belongs to, or None."""
+def verify(settings: Settings, presented: Optional[str], via: str = "http",
+           now: Optional[float] = None) -> Optional[Principal]:
+    """The principal a bearer token belongs to, or None. Expired tokens are None."""
     if not presented:
         return None
     got = _hash(presented)
+    now = time.time() if now is None else now
     match: Optional[Principal] = None
     for name, entry in _load(settings).items():
         if hmac.compare_digest(got, str(entry.get("sha256", ""))):
+            expires = entry.get("expires_at")
+            if expires is not None and now >= float(expires):
+                match = None
+                continue
             try:
                 match = Principal(name, parse_scopes(entry.get("scopes", [])), via)
             except AuthError:
@@ -154,6 +175,11 @@ def bearer(header: Optional[str]) -> Optional[str]:
         return None
     kind, _, value = header.strip().partition(" ")
     return value.strip() if kind.lower() == "bearer" and value.strip() else None
+
+
+def auth_configured(settings: Settings) -> bool:
+    """Is there any way to sign in: a token, or single sign-on through a proxy?"""
+    return settings.sso is not None or tokens_configured(settings)
 
 
 def tokens_configured(settings: Settings) -> bool:

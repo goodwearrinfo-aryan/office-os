@@ -23,6 +23,8 @@
 <body>
 <h1>Office OS</h1>
 <div class="muted" id="stamp">loading…</div>
+<form id="search-form" style="margin-top:10px"><input id="q" placeholder="Search tasks" style="width:260px"> <button>Search</button></form>
+<table id="search" style="margin-top:6px"></table>
 
 <div class="grid">
   <section><h2>Health</h2><table id="checks"></table></section>
@@ -86,6 +88,14 @@ async function refresh() {
   } catch (e) {}
   try { const b = await get("/api/brief"); $("brief").textContent = b.text; } catch (e) { $("brief").textContent = "No brief yet."; }
 }
+$("search-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const q = $("q").value.trim(); if (q.length < 2) return;
+  try {
+    const r = await get("/api/search?q=" + encodeURIComponent(q));
+    rows($("search"), ["Task", "Status", "Agent", "Updated"], r, (tr, x) => { cell(tr, x.title); cell(tr, x.status); cell(tr, x.assigned_to); cell(tr, ago(x.updated_at)); });
+  } catch (e) { $("search").textContent = e.message; }
+});
 refresh(); setInterval(refresh, 30000);
 </script>
 </body>

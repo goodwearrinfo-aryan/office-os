@@ -6,6 +6,8 @@
   python3 -m office_os brain "Title" [--body B] [--category C]
   python3 -m office_os mini "prompt" [--type T] [--priority P]
   python3 -m office_os result <id>            a mini worker answer
+  python3 -m office_os search "text"          find brain tasks
+  python3 -m office_os digest [--out FILE]    markdown snapshot of the office
   python3 -m office_os serve [--port N]       HTTP API + dashboard
   python3 -m office_os mcp [--read-only]      MCP server on stdio
 Add --json to any read command for raw JSON.
@@ -17,9 +19,10 @@ import dataclasses
 import json
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any, List, Optional
 
-from . import api, bridge, config, mcp_server, status
+from . import api, bridge, config, digest, mcp_server, status
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -65,6 +68,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--priority", type=int, default=3)
     p.add_argument("--repeat", choices=bridge.REPEATS); p.add_argument("--chain")
     p = sub.add_parser("result"); p.add_argument("id")
+    p = sub.add_parser("search"); p.add_argument("text")
+    p.add_argument("--limit", type=int, default=20); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("digest"); p.add_argument("--hours", type=float, default=24)
+    p.add_argument("--out", help="write the digest to this file instead of printing it")
     p = sub.add_parser("serve"); p.add_argument("--port", type=int); p.add_argument("--host")
     p = sub.add_parser("mcp"); p.add_argument("--read-only", action="store_true")
 
@@ -108,6 +115,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.cmd == "result":
             _print(bridge.mini_result(settings, args.id), True)
             return 0
+        if args.cmd == "search":
+            rows = status.reader(settings).search_tasks(args.text, args.limit)
+            if args.json:
+                _print(rows)
+            else:
+                for t in rows:
+                    print(f"{t['status']:11s} {_when(t['updated_at'])}  {t['task_id']:16s} {t['title']}")
+                if not rows:
+                    print("No tasks match.")
+            return 0
+        if args.cmd == "digest":
+            text = digest.build(settings, args.hours)
+            if args.out:
+                bridge._atomic_write(Path(args.out).expanduser(), text)
+                print(f"wrote {args.out}")
+            else:
+                print(text, end="")
+            return 0
         if args.cmd == "serve":
             changes = {}
             if args.port is not None:
@@ -119,7 +144,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.cmd == "mcp":
             mcp_server.serve(settings, read_only=args.read_only)
             return 0
-    except (BrainUnavailable, bridge.BridgeError, api.ConfigError) as exc:
+    except (BrainUnavailable, bridge.BridgeError, api.ConfigError, ValueError) as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

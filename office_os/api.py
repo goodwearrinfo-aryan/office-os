@@ -10,6 +10,7 @@ Read endpoints (GET, JSON):
   /api/mini                mini worker queue
   /api/mini/<id>           one mini worker answer
   /api/agents, /api/throughput?hours=, /api/locks, /api/mini/stats?hours=
+  /api/search?q=&limit=, /api/digest?hours=
   /api/tools               the tool list (same as MCP)
 Write endpoints (POST, JSON body, need `Authorization: Bearer <OFFICE_OS_TOKEN>`):
   /api/brain/tasks         {"title", "body"?, "category"?}
@@ -90,6 +91,11 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
             return run("office_events", {k: v for k, v in query.items() if k in ("agent", "limit")})
         if parts == ["api", "brief"]:
             return run("office_brief", {})
+        if parts == ["api", "search"]:
+            return run("office_search", {"text": query.get("q", ""),
+                                         **({"limit": query["limit"]} if "limit" in query else {})})
+        if parts == ["api", "digest"]:
+            return run("office_digest", {k: v for k, v in query.items() if k == "hours"})
         if parts == ["api", "agents"]:
             return run("office_agents", {})
         if parts == ["api", "throughput"]:

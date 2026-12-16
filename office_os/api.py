@@ -165,6 +165,8 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
             return run("office_approvals", {k: v for k, v in query.items() if k == "recent"})
         if parts == ["api", "rules"]:
             return run("office_rules", {})
+        if parts == ["api", "audit"]:
+            return run("office_audit", {k: v for k, v in query.items() if k in ("tool", "limit")})
         if parts == ["api", "tools"]:
             return HTTPStatus.OK, [
                 {"name": t.name, "description": t.description, "writes": t.writes,
@@ -216,7 +218,7 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
 
         def _host_ok(self) -> bool:
             if settings.host not in LOOPBACK:
-                return True  # token required for every write in that mode
+                return True  # token required for every read and write in that mode
             host = (self.headers.get("Host") or "").strip().lower()
             if host.startswith("["):
                 name = host[1:host.find("]")] if "]" in host else host
@@ -275,7 +277,15 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                                   headers={"Allow": "POST, DELETE"})
             if path in ("/", "/index.html"):
                 return self._send(HTTPStatus.OK, _dashboard_html(), "text/html; charset=utf-8")
-            status, payload = route(settings, "GET", path, query, None)
+            principal = None
+            if settings.host not in LOOPBACK:
+                # Beyond this Mac, reading the office needs a token with the read scope.
+                principal = self._principal()
+                if principal is None:
+                    return self._unauthorized()
+                if not principal.can(auth.READ):
+                    return self._send(HTTPStatus.FORBIDDEN, {"error": "this token can't read"})
+            status, payload = route(settings, "GET", path, query, None, principal)
             self._send(status, payload)
 
         def do_POST(self):  # noqa: N802

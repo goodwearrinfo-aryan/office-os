@@ -62,7 +62,10 @@ GET: `/api/health`, `/api/needs-you`, `/api/tasks?status=&limit=`,
 `/api/tasks/<task_id>`, `/api/events?agent=&limit=`, `/api/brief`,
 `/api/mini`, `/api/mini/<id>`, `/api/search?q=`, `/api/digest?hours=`,
 `/api/agents`, `/api/throughput?hours=`, `/api/locks`, `/api/mini/stats`,
-`/api/tools`. `/` is the dashboard.
+`/api/approvals?recent=`, `/api/rules`, `/api/audit?tool=&limit=`,
+`/api/tools`. `/` is the dashboard: health, needs-you, Duet requests, your
+rules, agents, the mini worker, recent tasks, the brief and Office OS's own
+activity log.
 
 POST (JSON, `Authorization: Bearer $OFFICE_OS_TOKEN`): `/api/brain/tasks`
 `{"title", "body", "category"}` and `/api/mini/tasks` `{"prompt", "type",
@@ -70,7 +73,9 @@ POST (JSON, `Authorization: Bearer $OFFICE_OS_TOKEN`): `/api/brain/tasks`
 
 Safety: writes are off unless `OFFICE_OS_TOKEN` is set (32+ characters).
 Listening on anything other than loopback needs a token, or the server refuses
-to start. On loopback, requests with a non-localhost `Host` header are refused
+to start, and in that mode every `/api/` read needs a token with the `read`
+scope too (the dashboard asks for one and keeps it for that browser tab). On
+loopback, requests with a non-localhost `Host` header are refused
 (DNS rebinding).
 
 ## Run it as a service on the Mac

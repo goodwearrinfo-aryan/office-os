@@ -1,0 +1,85 @@
+# Office OS
+
+Office OS is the owner's side of the office agent system. The **office brain**
+(the `office` repo) runs the agents and owns its SQLite database. The **mini
+worker** (`~/ai-office`) answers prompts with a local model. Office OS sits on
+top of both:
+
+* a **dashboard** and **HTTP API** that show health, tasks, events, Duet
+  approvals, the daily brief and the mini worker queue
+* an **MCP server** (stdio) so Claude Code or any MCP client can read the
+  office and queue work
+* a **front door** that hands new work to the brain and the mini worker
+  through their file inboxes, the same way they already take work
+
+It never writes the brain database (it opens it read-only), never approves or
+declines anything (that stays in Duet), and never trades, sends or deletes.
+Standard library only, Python 3.9+.
+
+## Quick start
+
+```
+python3 -m office_os status            # health at a glance
+python3 -m office_os needs-you         # approvals, failed and stuck tasks
+python3 -m office_os tasks --status FAILED
+python3 -m office_os brain "Audit the screener" --category audit
+python3 -m office_os mini "Summarise today's paper P&L" --type summary
+python3 -m office_os result <id>       # the mini worker's answer
+python3 -m office_os serve             # dashboard on http://127.0.0.1:4747
+python3 -m office_os mcp               # MCP server on stdio
+```
+
+Add it to Claude Code: `claude mcp add office-os -- python3 -m office_os mcp`
+(add `--read-only` to hide the two submit tools).
+
+## Where it looks
+
+| What | Default | Override |
+|---|---|---|
+| Brain database | `~/office/brain/brain.db` | `OFFICE_BRAIN_DB` |
+| Brain inbox | `~/office/brain/inbox/` | `OFFICE_BRAIN_INBOX` |
+| Daily briefs | `~/office/reports/brief-YYYY-MM-DD.md` | `OFFICE_REPORTS` |
+| Mini worker | `~/ai-office/data/office-inbox`, `office-outbox` | `MINI_OFFICE_ROOT` |
+| Office tree | `~/office` | `OFFICE_TREE` |
+
+If `~/office/brain/config.yaml` has a `paths:` block, its `db`, `inbox` and
+`reports` are used before the defaults. Environment variables win over both.
+
+## HTTP API
+
+Server: `OFFICE_OS_HOST` (default `127.0.0.1`), `OFFICE_OS_PORT` (default
+`4747`). The office reports show Tailscale holding 4747 on the Mac mini; use
+`OFFICE_OS_PORT=4748` or `serve --port 4748` there.
+
+GET: `/api/health`, `/api/needs-you`, `/api/tasks?status=&limit=`,
+`/api/tasks/<task_id>`, `/api/events?agent=&limit=`, `/api/brief`,
+`/api/mini`, `/api/mini/<id>`, `/api/tools`. `/` is the dashboard.
+
+POST (JSON, `Authorization: Bearer $OFFICE_OS_TOKEN`): `/api/brain/tasks`
+`{"title", "body", "category"}` and `/api/mini/tasks` `{"prompt", "type",
+"priority", "repeat", "chain"}`.
+
+Safety: writes are off unless `OFFICE_OS_TOKEN` is set (32+ characters).
+Listening on anything other than loopback needs a token, or the server refuses
+to start. On loopback, requests with a non-localhost `Host` header are refused
+(DNS rebinding).
+
+## MCP tools
+
+`office_health`, `office_needs_you`, `office_tasks`, `office_task`,
+`office_events`, `office_brief`, `mini_queue`, `mini_result`, and the two
+write tools `submit_brain_task`, `submit_mini_task`.
+
+## services/
+
+Read-only manifest helpers carried over from the OpenAlice fleet office API
+(git status and parity, provider health probes, the Polymarket paper-only
+manifest). `services/init_polymarket.py` needs the fleet's `entity` registry
+and only runs inside that repo.
+
+## Tests
+
+```
+python3 -m pip install pytest
+python3 -m pytest -q
+```

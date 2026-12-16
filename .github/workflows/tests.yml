@@ -1,0 +1,23 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 is the system Python on macOS, so keep it working.
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      # setup-python has no 3.9 build for the newest Ubuntu image; uv fetches one.
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-project --python ${{ matrix.python }} python -m compileall -q office_os services tests
+      - run: uv run --no-project --python ${{ matrix.python }} --with pytest python -m pytest -q

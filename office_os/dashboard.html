@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office OS</title>
+<style>
+  :root { color-scheme: light dark; --muted: #888; --ok: #2e9d5b; --bad: #d0453a; --line: #8884; }
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 16px; }
+  section { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .counts { display: flex; gap: 16px; } .counts div b { display: block; font-size: 20px; }
+  pre { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; margin: 0; max-height: 360px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Office OS</h1>
+<div class="muted" id="stamp">loading…</div>
+
+<div class="grid">
+  <section><h2>Health</h2><table id="checks"></table></section>
+  <section><h2>Brain tasks</h2><div class="counts" id="counts"></div></section>
+  <section><h2>Needs you</h2><table id="needs"></table></section>
+  <section><h2>Mini worker</h2><div id="mini"></div><table id="mini-recent"></table></section>
+  <section style="grid-column: 1 / -1"><h2>Recent tasks</h2><table id="tasks"></table></section>
+  <section style="grid-column: 1 / -1"><h2>Latest brief</h2><pre id="brief"></pre></section>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+function cell(tr, text, cls) { const td = document.createElement("td"); td.textContent = text == null ? "–" : String(text); if (cls) td.className = cls; tr.appendChild(td); }
+function rows(table, head, items, fn) {
+  table.replaceChildren();
+  const h = document.createElement("tr");
+  head.forEach((t) => { const th = document.createElement("th"); th.textContent = t; h.appendChild(th); });
+  table.appendChild(h);
+  if (!items.length) { const tr = document.createElement("tr"); cell(tr, "nothing here", "muted"); table.appendChild(tr); return; }
+  items.forEach((it) => { const tr = document.createElement("tr"); fn(tr, it); table.appendChild(tr); });
+}
+function ago(ts) { if (!ts) return "–"; const s = Math.max(0, Date.now() / 1000 - ts); return s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; }
+async function get(path) { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(path + " " + r.status); return r.json(); }
+
+async function refresh() {
+  try {
+    const h = await get("/api/health");
+    $("stamp").textContent = (h.ok ? "All checks pass" : "Some checks need attention") + " · " + new Date().toLocaleTimeString();
+    rows($("checks"), ["Check", "State", "Why"], h.checks, (tr, c) => { cell(tr, c.name); cell(tr, c.ok ? "ok" : "problem", c.ok ? "ok" : "bad"); cell(tr, c.reason); });
+    const counts = $("counts"); counts.replaceChildren();
+    Object.entries((h.brain && h.brain.tasks) || {}).forEach(([k, v]) => { const d = document.createElement("div"); const b = document.createElement("b"); b.textContent = v; d.appendChild(b); d.append(k.toLowerCase().replace("_", " ")); counts.appendChild(d); });
+    const m = h.mini; $("mini").textContent = m ? `${m.paused ? "Paused (STOP file)" : "Running"} · ${m.waiting} waiting · ${m.answered} answered` : "not found";
+  } catch (e) { $("stamp").textContent = "Can't reach the API: " + e.message; }
+  try {
+    const n = await get("/api/needs-you");
+    const items = [].concat(
+      n.approvals.map((a) => ["approval", a.summary, a.requested_by, a.created_at]),
+      n.failed_last_24h.map((t) => ["failed", t.title, t.assigned_to, t.updated_at]),
+      n.stuck.map((t) => ["stuck", t.title, t.assigned_to, t.updated_at]));
+    rows($("needs"), ["Kind", "What", "Who", "Age"], items, (tr, i) => { cell(tr, i[0]); cell(tr, i[1]); cell(tr, i[2]); cell(tr, ago(i[3])); });
+  } catch (e) { rows($("needs"), ["Needs you"], [], () => {}); }
+  try {
+    const t = await get("/api/tasks?limit=15");
+    rows($("tasks"), ["Task", "Status", "Category", "Agent", "Updated"], t, (tr, x) => { cell(tr, x.title); cell(tr, x.status, x.status === "FAILED" ? "bad" : ""); cell(tr, x.category); cell(tr, x.assigned_to); cell(tr, ago(x.updated_at)); });
+  } catch (e) {}
+  try {
+    const q = await get("/api/mini?limit=8");
+    rows($("mini-recent"), ["Id", "Status", "Type", "Model"], q.recent, (tr, x) => { cell(tr, x.id); cell(tr, x.status); cell(tr, x.type); cell(tr, x.model); });
+  } catch (e) {}
+  try { const b = await get("/api/brief"); $("brief").textContent = b.text; } catch (e) { $("brief").textContent = "No brief yet."; }
+}
+refresh(); setInterval(refresh, 30000);
+</script>
+</body>
+</html>

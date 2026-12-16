@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "office-os"
+version = "0.1.0"
+description = "Owner-facing layer over the office brain and the mini worker: dashboard, HTTP API, MCP server, task front door."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+office-os = "office_os.__main__:main"
+
+[tool.setuptools]
+packages = ["office_os", "services"]
+
+[tool.setuptools.package-data]
+office_os = ["dashboard.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

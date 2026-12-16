@@ -12,7 +12,8 @@ def main():
         name="Polymarket Profitability Research",
         description="Research and analysis of Polymarket profitability",
         mode="PAPER_ONLY",
-        path="/Users/aryanagarwal/Documents/polymarket.research/",
+        path=os.environ.get("POLYMARKET_RESEARCH_PATH",
+                            os.path.expanduser("~/Documents/polymarket.research/")),
         status="ACTIVE"
     )
     created_project = registry.create(project)

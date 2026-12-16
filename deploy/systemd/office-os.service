@@ -1,0 +1,48 @@
+# Office OS on a Linux host without containers.
+#   sudo useradd --system --home /var/lib/office-os --shell /usr/sbin/nologin office-os
+#   sudo pip install /path/to/office-os    (or a venv; set ExecStart to match)
+#   sudo cp deploy/systemd/office-os.service /etc/systemd/system/
+#   sudo install -m 600 -o office-os /dev/null /etc/office-os/env   # then fill it in
+#   sudo systemctl daemon-reload && sudo systemctl enable --now office-os
+# /etc/office-os/env holds OFFICE_TREE, OFFICE_OS_SSO, OFFICE_OS_SSO_SECRET_FILE, ...
+[Unit]
+Description=Office OS (dashboard, HTTP API, MCP server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=office-os
+Group=office-os
+EnvironmentFile=/etc/office-os/env
+Environment=OFFICE_OS_STATE=/var/lib/office-os
+Environment=OFFICE_OS_HOST=127.0.0.1
+Environment=OFFICE_OS_PORT=4747
+ExecStart=/usr/local/bin/office-os serve
+Restart=on-failure
+RestartSec=5
+StateDirectory=office-os
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# The brain's inbox must be writable for new tasks; list it here.
+ReadWritePaths=/var/lib/office-os
+# ReadWritePaths=/srv/office/brain/inbox
+
+[Install]
+WantedBy=multi-user.target

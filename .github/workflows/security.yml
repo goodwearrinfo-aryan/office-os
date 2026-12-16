@@ -1,0 +1,62 @@
+name: security
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"   # weekly, so new advisories show up without a push
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: Static analysis (bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # Medium and high severity, medium and high confidence, in the shipped package.
+      - run: uvx bandit==1.8.6 -r office_os -ll -ii
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz \
+            | tar -xz gitleaks
+          ./gitleaks git --redact --no-banner --exit-code 1 .
+
+  dependencies:
+    name: Dependencies (none at runtime)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Office OS has no runtime dependencies; fail if one is ever added without
+      # a decision, because it changes the licence and supply-chain review.
+      - run: |
+          python3 - <<'PY'
+          import tomllib, sys
+          deps = tomllib.load(open("pyproject.toml", "rb"))["project"].get("dependencies", [])
+          sys.exit(f"runtime dependencies added: {deps}; update docs/SECURITY-OVERVIEW.md" if deps else 0)
+          PY
+
+  container:
+    name: Container builds and starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t office-os:ci .
+      - name: starts, refuses to listen without sign-in, serves /healthz with a token
+        run: |
+          set -eu
+          if docker run --rm office-os:ci serve 2>err.txt; then echo "started without sign-in"; exit 1; fi
+          grep -q "refusing to listen" err.txt
+          docker run -d --name oos -p 4747:4747 -e OFFICE_OS_TOKEN=$(openssl rand -hex 24) office-os:ci
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4747/healthz && break; sleep 1; done
+          test "$(docker inspect -f '{{.Config.User}}' oos)" = "office"

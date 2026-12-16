@@ -18,7 +18,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Mapping, Optional
+from typing import Dict, Mapping, Optional, Tuple
 
 
 def _home() -> Path:
@@ -78,6 +78,26 @@ def brain_agent_cycles(office_tree: Path) -> Dict[str, int]:
     return out
 
 
+MIN_SSO_SECRET = 32
+
+
+@dataclass(frozen=True)
+class SSOConfig:
+    """Single sign-on through an identity-aware proxy (see identity.py).
+
+    The proxy (oauth2-proxy, Pomerium, Cloudflare Access, an ingress with OIDC or
+    SAML) signs people in against the company's identity provider and forwards
+    their email and groups in headers. Office OS believes those headers only
+    when the request comes from a trusted proxy address AND carries the shared
+    secret the proxy adds, so nobody can sign in by typing a header themselves.
+    """
+    user_header: str = "X-Forwarded-Email"
+    groups_header: str = "X-Forwarded-Groups"
+    secret_header: str = "X-Office-OS-Proxy-Secret"
+    secret: str = ""
+    trusted_proxies: Tuple[str, ...] = ("127.0.0.1/32", "::1/128")
+
+
 @dataclass(frozen=True)
 class Settings:
     office_tree: Path
@@ -92,6 +112,9 @@ class Settings:
     state_dir: Optional[Path] = None
     duet_cli: Optional[Path] = None
     duet_python: Optional[str] = None
+    sso: Optional[SSOConfig] = None
+    allowed_hosts: Tuple[str, ...] = ()
+    audit_retain_days: int = 365
 
     @property
     def state(self) -> Path:
@@ -165,6 +188,9 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
         raise ValueError(f"OFFICE_OS_PORT must be a number, got {port_raw!r}")
 
     return Settings(
+        sso=_load_sso(env),
+        allowed_hosts=_csv(env.get("OFFICE_OS_ALLOWED_HOSTS", "")),
+        audit_retain_days=_int(env, "OFFICE_OS_AUDIT_RETAIN_DAYS", 365),
         office_tree=office_tree,
         brain_db=pick("OFFICE_BRAIN_DB", "db", office_tree / "brain" / "brain.db"),
         brain_inbox=pick("OFFICE_BRAIN_INBOX", "inbox", office_tree / "brain" / "inbox"),
@@ -177,4 +203,50 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
         home / ".office-os",
         duet_cli=Path(env["OFFICE_DUET_CLI"]).expanduser() if env.get("OFFICE_DUET_CLI") else None,
         duet_python=env.get("OFFICE_DUET_PYTHON") or None,
+    )
+
+
+def _csv(text: str) -> Tuple[str, ...]:
+    return tuple(x.strip().lower() for x in (text or "").split(",") if x.strip())
+
+
+def _flag(text: Optional[str]) -> bool:
+    return (text or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw in (None, ""):
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, got {raw!r}")
+
+
+def _load_sso(env: Mapping[str, str]) -> Optional[SSOConfig]:
+    """SSO is on when OFFICE_OS_SSO=proxy. It then needs a 32+ character secret."""
+    mode = (env.get("OFFICE_OS_SSO") or "").strip().lower()
+    if not mode or mode in ("off", "none", "0", "false"):
+        return None
+    if mode != "proxy":
+        raise ValueError(f"OFFICE_OS_SSO must be 'proxy' or 'off', got {mode!r}")
+    secret = env.get("OFFICE_OS_SSO_SECRET") or _read_token_file(env.get("OFFICE_OS_SSO_SECRET_FILE")) or ""
+    if len(secret) < MIN_SSO_SECRET:
+        raise ValueError("OFFICE_OS_SSO=proxy needs OFFICE_OS_SSO_SECRET (or _FILE) of "
+                         f"{MIN_SSO_SECRET}+ characters, which only the proxy adds to requests")
+    base = SSOConfig()
+    trusted = _csv(env.get("OFFICE_OS_SSO_TRUSTED_PROXIES", "")) or base.trusted_proxies
+    import ipaddress
+    for net in trusted:
+        try:
+            ipaddress.ip_network(net, strict=False)
+        except ValueError:
+            raise ValueError(f"OFFICE_OS_SSO_TRUSTED_PROXIES has a bad address: {net!r}")
+    return SSOConfig(
+        user_header=env.get("OFFICE_OS_SSO_USER_HEADER") or base.user_header,
+        groups_header=env.get("OFFICE_OS_SSO_GROUPS_HEADER") or base.groups_header,
+        secret_header=env.get("OFFICE_OS_SSO_SECRET_HEADER") or base.secret_header,
+        secret=secret,
+        trusted_proxies=tuple(trusted),
     )

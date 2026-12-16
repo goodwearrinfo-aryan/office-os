@@ -42,10 +42,11 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__, auth, mcp_server, metrics, tools
+from . import __version__, audit, auth, identity, mcp_server, metrics, tools
 from .bridge import BridgeError
 from .brain import BrainUnavailable
 from .config import Settings
@@ -62,10 +63,32 @@ class ConfigError(RuntimeError):
 def check_settings(settings: Settings) -> None:
     if settings.token is not None and len(settings.token) < MIN_TOKEN:
         raise ConfigError(f"OFFICE_OS_TOKEN must be at least {MIN_TOKEN} characters")
-    if settings.host not in LOOPBACK and not auth.tokens_configured(settings):
+    if settings.host not in LOOPBACK and not auth.auth_configured(settings):
         raise ConfigError(
-            f"refusing to listen on {settings.host} without a token; "
-            "use 127.0.0.1, or make one with `office_os token add NAME`")
+            f"refusing to listen on {settings.host} without a token or single sign-on; "
+            "use 127.0.0.1, make a token with `office_os token add NAME`, or set OFFICE_OS_SSO=proxy")
+
+
+def reads_need_sign_in(settings: Settings) -> bool:
+    """Off loopback, or with single sign-on on, every /api read needs a principal."""
+    return settings.host not in LOOPBACK or settings.sso is not None
+
+
+def _parse_time(value: Optional[str]) -> Optional[float]:
+    """A Unix time or an ISO date/time (UTC if no zone) from a query string."""
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"not a time: {value!r} (use Unix seconds or ISO 8601)")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
 
 
 SESSION_TTL = 24 * 3600
@@ -167,6 +190,14 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
             return run("office_rules", {})
         if parts == ["api", "audit"]:
             return run("office_audit", {k: v for k, v in query.items() if k in ("tool", "limit")})
+        if parts == ["api", "me"]:
+            who = principal or tools.SYSTEM
+            return HTTPStatus.OK, {"name": who.name, "via": who.via,
+                                   "scopes": sorted(who.scopes)}
+        if parts == ["api", "audit", "verify"]:
+            if principal is not None and not principal.can(auth.ADMIN):
+                return HTTPStatus.FORBIDDEN, {"error": "verifying the audit log needs the admin scope"}
+            return HTTPStatus.OK, audit.verify(settings)
         if parts == ["api", "tools"]:
             return HTTPStatus.OK, [
                 {"name": t.name, "description": t.description, "writes": t.writes,
@@ -217,23 +248,39 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             self.wfile.write(data)
 
         def _host_ok(self) -> bool:
-            if settings.host not in LOOPBACK:
-                return True  # token required for every read and write in that mode
+            if settings.host not in LOOPBACK and not settings.allowed_hosts:
+                return True  # sign-in required for every read and write in that mode
             host = (self.headers.get("Host") or "").strip().lower()
             if host.startswith("["):
                 name = host[1:host.find("]")] if "]" in host else host
             else:
                 name = host.rsplit(":", 1)[0]
-            return name in LOOPBACK
+            if settings.host not in LOOPBACK and name == settings.host:
+                return True
+            return name in LOOPBACK or name in settings.allowed_hosts
 
         def _origin_ok(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip().lower()
             if not origin or origin == "null":
-                return not origin
+                # A browser signed in through the proxy always sends Origin on a
+                # POST; one without it is a script, which must use a token.
+                return not origin and not self._sso_attempt()
             host = urlsplit(origin).hostname or ""
-            return host in LOOPBACK
+            return host in LOOPBACK or host in settings.allowed_hosts
+
+        def _sso_attempt(self) -> bool:
+            return settings.sso is not None and bool(self.headers.get(settings.sso.user_header))
 
         def _principal(self) -> Optional[auth.Principal]:
+            if self._sso_attempt():
+                principal, reason = identity.sso_principal(
+                    settings, self.headers, self.client_address[0])
+                if principal is None:
+                    sys.stderr.write(f"office-os: single sign-on refused: {reason}\n")
+                    audit.record(settings, "anonymous", "sso", "sign_in",
+                                 {"user": self.headers.get(settings.sso.user_header),
+                                  "from": self.client_address[0]}, False, reason)
+                return principal
             try:
                 return auth.verify(settings, auth.bearer(self.headers.get("Authorization")))
             except auth.AuthError as exc:
@@ -278,13 +325,15 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if path in ("/", "/index.html"):
                 return self._send(HTTPStatus.OK, _dashboard_html(), "text/html; charset=utf-8")
             principal = None
-            if settings.host not in LOOPBACK:
-                # Beyond this Mac, reading the office needs a token with the read scope.
+            if reads_need_sign_in(settings):
+                # Beyond this Mac, or with SSO on, reading needs a signed-in principal.
                 principal = self._principal()
                 if principal is None:
                     return self._unauthorized()
                 if not principal.can(auth.READ):
                     return self._send(HTTPStatus.FORBIDDEN, {"error": "this token can't read"})
+            if path == "/api/audit/export":
+                return self._export(principal, query)
             if path == "/metrics":
                 try:
                     text = metrics.render(settings)
@@ -300,7 +349,7 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if not self._origin_ok():
                 return self._send(HTTPStatus.FORBIDDEN, {"error": "cross-site request refused"})
             path, query = self._query()
-            if not auth.tokens_configured(settings):
+            if not auth.auth_configured(settings):
                 return self._send(HTTPStatus.FORBIDDEN, {
                     "error": "writes are off; make a token with `office_os token add NAME`"})
             principal = self._principal()
@@ -327,6 +376,26 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if not sessions.close(sid, principal):
                 return self._send(HTTPStatus.NOT_FOUND, {"error": "no such session"})
             self._send(HTTPStatus.NO_CONTENT, None)
+
+        def _export(self, principal: Optional[auth.Principal], query: Dict[str, str]) -> None:
+            """The audit log for a SIEM or an auditor. Admin only, and itself audited."""
+            who = principal or tools.SYSTEM
+            if not who.can(auth.ADMIN):
+                return self._send(HTTPStatus.FORBIDDEN,
+                                  {"error": "exporting the audit log needs the admin scope"})
+            fmt = (query.get("format") or "jsonl").lower()
+            try:
+                body = audit.export(settings, fmt, since=_parse_time(query.get("since")),
+                                    until=_parse_time(query.get("until")),
+                                    tool=query.get("tool") or None, who=query.get("who") or None)
+            except ValueError as exc:
+                return self._send(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            audit.record(settings, who.name, who.via, "audit_export",
+                         {k: v for k, v in query.items() if k in ("format", "since", "until", "tool", "who")},
+                         True)
+            ctype = "text/csv; charset=utf-8" if fmt == "csv" else "application/x-ndjson"
+            self._send(HTTPStatus.OK, body.encode(), ctype, headers={
+                "Content-Disposition": f'attachment; filename="office-os-audit.{fmt}"'})
 
         def _mcp(self, principal: auth.Principal, payload: Any) -> None:
             version = self.headers.get("MCP-Protocol-Version")
@@ -374,7 +443,7 @@ def make_server(settings: Settings) -> ThreadingHTTPServer:
 
 def serve(settings: Settings) -> None:
     server = make_server(settings)
-    writes = "on" if auth.tokens_configured(settings) else "off"
+    writes = "on" if auth.auth_configured(settings) else "off"
     sys.stderr.write(f"office-os listening on http://{settings.host}:{server.server_port} "
                      f"(writes and /mcp {writes})\n")
     try:

@@ -43,10 +43,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__, audit, auth, identity, mcp_server, metrics, tenants, tools
+from . import __version__, audit, auth, identity, mcp_server, metrics, tenants, tools, upgrades
 from .bridge import BridgeError
 from .brain import BrainUnavailable
 from .config import Settings
@@ -201,6 +201,8 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
             if principal is not None and not principal.can(auth.ADMIN):
                 return HTTPStatus.FORBIDDEN, {"error": "verifying the audit log needs the admin scope"}
             return HTTPStatus.OK, audit.verify(settings)
+        if parts == ["api", "upgrades"]:
+            return HTTPStatus.OK, upgrades.status(settings)
         if parts == ["api", "tools"]:
             return HTTPStatus.OK, [
                 {"name": t.name, "description": t.description, "writes": t.writes,
@@ -218,9 +220,39 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
         if parts == ["api", "mini", "tasks"]:
             status, value = run("submit_mini_task", body)
             return (HTTPStatus.CREATED if status == HTTPStatus.OK else status), value
+        if parts[:2] == ["api", "upgrades"]:
+            return _upgrade_route(settings, parts[2:], body, principal)
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
 
     return HTTPStatus.METHOD_NOT_ALLOWED, {"error": "method not allowed"}
+
+
+def _upgrade_route(settings: Settings, rest: List[str], body: Dict[str, Any],
+                   principal: auth.Principal) -> Tuple[int, Any]:
+    """Upgrades: approving needs the approve scope; everything else needs admin."""
+    need = auth.APPROVE if len(rest) == 2 and rest[1] in ("approve", "refuse") else auth.ADMIN
+    if not principal.can(need):
+        audit.record(settings, principal.name, principal.via, "upgrade_" + (rest[-1] if rest else ""),
+                     {}, False, f"needs the {need} scope")
+        return HTTPStatus.FORBIDDEN, {"error": f"this needs the '{need}' scope"}
+    who, via = principal.name, principal.via
+    try:
+        if rest == ["check"]:
+            return HTTPStatus.OK, upgrades.check(settings, who, via)
+        if rest == ["policy"]:
+            return HTTPStatus.OK, upgrades.set_policy(settings, who, via, **body)
+        if rest == ["apply"]:
+            return HTTPStatus.OK, upgrades.apply(settings, who, via, pid=body.get("id"),
+                                                 ignore_window=bool(body.get("ignore_window")))
+        if rest == ["rollback"]:
+            return HTTPStatus.OK, upgrades.rollback(settings, who, via,
+                                                    reason=str(body.get("reason", "")))
+        if len(rest) == 2 and rest[1] in ("approve", "refuse"):
+            return HTTPStatus.OK, upgrades.decide(settings, rest[0], rest[1] == "approve", who, via,
+                                                  note=str(body.get("note", "")))
+    except upgrades.UpgradeError as exc:
+        return HTTPStatus.CONFLICT, {"error": str(exc)}
+    return HTTPStatus.NOT_FOUND, {"error": "not found"}
 
 
 def make_handler(settings: Settings, sessions: Optional[Sessions] = None):

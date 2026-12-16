@@ -25,6 +25,9 @@
   python3 -m office_os tenant add ID --tree DIR [--name N]   a customer, kept apart
   python3 -m office_os tenant list | remove ID
   python3 -m office_os --tenant ID <command>  any command, for one tenant
+  python3 -m office_os upgrade status | check | run   releases this office runs
+  python3 -m office_os upgrade policy [--mode M --ring R --pin V --window HH:MM-HH:MM ...]
+  python3 -m office_os upgrade approve|refuse ID | apply [ID] | rollback | stage FILE --version V
   python3 -m office_os approvals              pending Duet requests
   python3 -m office_os audit [--tool T]       who called what, newest first
 Add --json to any read command for raw JSON.
@@ -41,7 +44,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from . import (api, audit, auth, backup, bridge, config, digest, doctor, identity, mcp_server,
-               metrics, notify, service, status, tenants)
+               metrics, notify, service, status, tenants, upgrades)
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -174,6 +177,33 @@ def main(argv: Optional[List[str]] = None) -> int:
     t = tsub2.add_parser("list"); t.add_argument("--json", action="store_true")
     t = tsub2.add_parser("remove"); t.add_argument("id")
 
+    p = sub.add_parser("upgrade", help="which release this office runs, and how it moves on")
+    usub = p.add_subparsers(dest="upgrade_cmd", required=True)
+    u = usub.add_parser("status"); u.add_argument("--json", action="store_true")
+    u = usub.add_parser("policy", help="show or change how this office upgrades")
+    u.add_argument("--mode", choices=upgrades.MODES)
+    u.add_argument("--ring", choices=upgrades.RINGS)
+    u.add_argument("--pin", help="a version (1.4.2) or a line (1.4); 'none' to unpin")
+    u.add_argument("--window", help="HH:MM-HH:MM in UTC; 'none' for any time")
+    u.add_argument("--two-person", choices=["on", "off"])
+    u.add_argument("--soak-hours", type=float)
+    u.add_argument("--feed", help="https:// address or full local path of the release feed")
+    u.add_argument("--component")
+    u.add_argument("--health-cmd", help="command run in a new release before it goes live")
+    u.add_argument("--restart-cmd", help="command run after the switch")
+    usub.add_parser("check", help="read the feed and offer what this office may take")
+    usub.add_parser("run", help="check, then apply what's approved (for a timer)")
+    u = usub.add_parser("approve"); u.add_argument("id"); u.add_argument("--note", default="")
+    u = usub.add_parser("refuse"); u.add_argument("id"); u.add_argument("--note", default="")
+    u = usub.add_parser("apply"); u.add_argument("id", nargs="?")
+    u.add_argument("--now", action="store_true", help="ignore the upgrade window")
+    u = usub.add_parser("rollback"); u.add_argument("--reason", default="")
+    u = usub.add_parser("stage", help="offer a release from an archive on this machine")
+    u.add_argument("file"); u.add_argument("--version", required=True); u.add_argument("--notes", default="")
+    for u in usub.choices.values():
+        u.add_argument("--as", dest="actor", default=None,
+                       help="your name, for the audit log (default: your login)")
+
     args = ap.parse_args(argv)
     try:
         settings = config.load()
@@ -197,6 +227,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"office-os: no tenant {args.tenant}", file=sys.stderr)
             return 2
         settings = tenant_settings
+
+    if args.cmd == "upgrade":
+        return _upgrade_cmd(settings, args)
 
     try:
         if args.cmd == "status":
@@ -399,6 +432,70 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
     except (BrainUnavailable, bridge.BridgeError, api.ConfigError, auth.AuthError,
             identity.IdentityError, backup.BackupError, ValueError) as exc:
+        print(f"office-os: {exc}", file=sys.stderr)
+        return 2
+    return 1
+
+
+def _upgrade_cmd(settings, args) -> int:
+    import getpass
+    who = args.actor or f"local:{getpass.getuser()}"
+    try:
+        c = args.upgrade_cmd
+        if c == "status":
+            st = upgrades.status(settings)
+            if args.json:
+                _print(st)
+                return 0
+            pol = st["policy"]
+            print(f"live:      {st['current'] or 'nothing installed yet'}"
+                  + (f"  (rollback goes to {st['previous']})" if st["previous"] else ""))
+            print(f"policy:    mode {pol['mode']}, ring {pol['ring']}, pin {pol['pin'] or 'none'}, "
+                  f"window {pol['window'] or 'any time'}, two-person {'on' if pol['two_person'] else 'off'}")
+            for r in st["waiting"]:
+                print(f"{r['status']:9s}  {r['id']}  {r['version']}  asked by {r['created_by']} "
+                      f"{_when(r['created'])}")
+            if not st["waiting"]:
+                print("Nothing waiting.")
+            return 0
+        if c == "policy":
+            changes = {}
+            for key in ("mode", "ring", "pin", "window", "feed", "component", "health_cmd",
+                        "restart_cmd", "soak_hours"):
+                value = getattr(args, key)
+                if value is not None:
+                    changes[key] = value
+            if args.two_person is not None:
+                changes["two_person"] = args.two_person == "on"
+            pol = upgrades.set_policy(settings, who, "cli", **changes) if changes \
+                else upgrades.load_policy(settings)
+            _print(pol)
+            return 0
+        if c == "check":
+            _print(upgrades.check(settings, who, "cli"))
+            return 0
+        if c == "run":
+            _print(upgrades.run(settings))
+            return 0
+        if c in ("approve", "refuse"):
+            row = upgrades.decide(settings, args.id, c == "approve", who, "cli", note=args.note)
+            print(f"{row['id']} ({row['version']}) is {row['status']}")
+            return 0
+        if c == "apply":
+            row = upgrades.apply(settings, who, "cli", pid=args.id, ignore_window=args.now)
+            print(f"{row['version']} is live (was {row.get('from') or 'nothing'})")
+            return 0
+        if c == "rollback":
+            out = upgrades.rollback(settings, who, "cli", reason=args.reason)
+            print(f"back on {out['to']}; {out['from']} is held"
+                  + ("" if out["restarted"] else " (the restart command failed; check the service)"))
+            return 0 if out["restarted"] else 1
+        if c == "stage":
+            row = upgrades.stage(settings, Path(args.file), args.version, who, "cli", notes=args.notes)
+            print(f"staged {row['version']} as {row['id']}; approve it with: "
+                  f"office-os upgrade approve {row['id']}")
+            return 0
+    except upgrades.UpgradeError as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

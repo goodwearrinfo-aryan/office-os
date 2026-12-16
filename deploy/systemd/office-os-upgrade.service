@@ -1,0 +1,23 @@
+# One upgrade pass: read the feed, offer what the policy allows, apply what's
+# approved inside the window. Started by office-os-upgrade.timer.
+#   sudo cp deploy/systemd/office-os-upgrade.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now office-os-upgrade.timer
+# For several tenants, copy this unit once per tenant and add --tenant ID.
+[Unit]
+Description=Office OS upgrade pass
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=office-os
+Group=office-os
+EnvironmentFile=/etc/office-os/env
+Environment=OFFICE_OS_STATE=/var/lib/office-os
+ExecStart=/usr/local/bin/office-os upgrade run
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/var/lib/office-os

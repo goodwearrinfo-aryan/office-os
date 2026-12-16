@@ -48,6 +48,33 @@ def _brain_yaml_paths(office_tree: Path) -> Dict[str, str]:
     return out
 
 
+def brain_agent_cycles(office_tree: Path) -> Dict[str, int]:
+    """agents.<name>.cycle_seconds from brain/config.yaml, without PyYAML."""
+    try:
+        text = (office_tree / "brain" / "config.yaml").read_text()
+    except OSError:
+        return {}
+    out: Dict[str, int] = {}
+    in_agents = False
+    current: Optional[str] = None
+    for line in text.splitlines():
+        if re.match(r"^agents:\s*(#.*)?$", line):
+            in_agents = True
+            continue
+        if not in_agents:
+            continue
+        if line and not line[0].isspace() and not line.lstrip().startswith("#"):
+            break
+        m = re.match(r"^  (\w+):\s*(#.*)?$", line)
+        if m:
+            current = m.group(1)
+            continue
+        m = re.match(r"^\s{4,}cycle_seconds:\s*(\d+)", line)
+        if m and current:
+            out[current] = int(m.group(1))
+    return out
+
+
 @dataclass(frozen=True)
 class Settings:
     office_tree: Path

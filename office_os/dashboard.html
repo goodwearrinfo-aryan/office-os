@@ -29,6 +29,8 @@
   <section><h2>Brain tasks</h2><div class="counts" id="counts"></div></section>
   <section><h2>Needs you</h2><table id="needs"></table></section>
   <section><h2>Mini worker</h2><div id="mini"></div><table id="mini-recent"></table></section>
+  <section><h2>Agents</h2><table id="agents"></table></section>
+  <section><h2>Last 24 hours</h2><div id="tput"></div><table id="tput-agents"></table></section>
   <section style="grid-column: 1 / -1"><h2>Recent tasks</h2><table id="tasks"></table></section>
   <section style="grid-column: 1 / -1"><h2>Latest brief</h2><pre id="brief"></pre></section>
 </div>
@@ -72,6 +74,15 @@ async function refresh() {
   try {
     const q = await get("/api/mini?limit=8");
     rows($("mini-recent"), ["Id", "Status", "Type", "Model"], q.recent, (tr, x) => { cell(tr, x.id); cell(tr, x.status); cell(tr, x.type); cell(tr, x.model); });
+  } catch (e) {}
+  try {
+    const ag = await get("/api/agents");
+    rows($("agents"), ["Agent", "State", "Last event", "Working on"], ag, (tr, a) => { cell(tr, a.agent); cell(tr, a.state, a.state === "active" ? "ok" : "muted"); cell(tr, a.last_event_minutes_ago == null ? "–" : a.last_event_minutes_ago + "m ago"); cell(tr, a.in_progress); });
+  } catch (e) {}
+  try {
+    const t = await get("/api/throughput?hours=24");
+    $("tput").textContent = `${t.created} created · ${t.done} done · ${t.failed} failed` + (t.failure_rate == null ? "" : ` · ${Math.round(t.failure_rate * 100)}% failed`);
+    rows($("tput-agents"), ["Agent", "Done", "Failed"], Object.entries(t.by_agent), (tr, [k, v]) => { cell(tr, k); cell(tr, v.done); cell(tr, v.failed, v.failed ? "bad" : ""); });
   } catch (e) {}
   try { const b = await get("/api/brief"); $("brief").textContent = b.text; } catch (e) { $("brief").textContent = "No brief yet."; }
 }

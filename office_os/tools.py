@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
-from . import bridge, status
+from . import bridge, insights, status
 from .brain import STATUSES
 from .config import Settings
 
@@ -31,6 +31,16 @@ def _obj(props: Dict[str, Any], required: List[str] = ()) -> Dict[str, Any]:
 
 def _limit(args: Dict[str, Any], default: int = 20) -> int:
     return int(args.get("limit", default))
+
+
+def _hours(args: Dict[str, Any], default: float = 24) -> float:
+    try:
+        value = float(args.get("hours", default))
+    except (TypeError, ValueError):
+        raise bridge.BridgeError("hours must be a number")
+    if not 1 <= value <= 720:
+        raise bridge.BridgeError("hours must be between 1 and 720")
+    return value
 
 
 TOOLS: List[Tool] = [
@@ -89,6 +99,34 @@ TOOLS: List[Tool] = [
         "The answer to one mini worker task, or whether it is still waiting.",
         _obj({"id": {"type": "string"}}, ["id"]),
         lambda s, a: bridge.mini_result(s, str(a["id"])),
+    ),
+    Tool(
+        "office_agents",
+        "Brain agent roster: each agent's cycle, when it last logged an event, whether it "
+        "looks active or quiet, and how many tasks it has in progress.",
+        _obj({}),
+        lambda s, a: insights.agents(s, status.reader(s)),
+    ),
+    Tool(
+        "office_throughput",
+        "Brain tasks created, done and failed over the last N hours, with failure rate "
+        "and a split by category and by agent.",
+        _obj({"hours": {"type": "number", "minimum": 1, "maximum": 720, "default": 24}}),
+        lambda s, a: insights.throughput(status.reader(s), _hours(a)),
+    ),
+    Tool(
+        "office_locks",
+        "Advisory locks the brain holds, flagging any held longer than an hour.",
+        _obj({}),
+        lambda s, a: {"locks": status.reader(s).locks(),
+                      "stale": insights.stale_locks(status.reader(s))},
+    ),
+    Tool(
+        "mini_stats",
+        "Mini worker answers over the last N hours: completion rate, and counts by "
+        "status, model and task type.",
+        _obj({"hours": {"type": "number", "minimum": 1, "maximum": 720, "default": 24}}),
+        lambda s, a: insights.mini_stats(s, _hours(a)),
     ),
     Tool(
         "submit_brain_task",

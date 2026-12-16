@@ -33,6 +33,13 @@ their database.
   configured; it refuses to start on a network address without it. Writes are
   off entirely when no sign-in method exists.
 
+## Customers kept apart
+
+One install can serve several customers (tenants). Each has its own office
+data, tokens, roles and audit log in separate files, its own address prefix,
+and MCP sessions that can't cross tenants. Unknown and hidden tenants give the
+same answer. See [TENANTS.md](TENANTS.md).
+
 ## Web protections
 
 * `Host` header allowlist against DNS rebinding.

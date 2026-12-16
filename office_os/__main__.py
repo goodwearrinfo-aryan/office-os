@@ -8,6 +8,8 @@
   python3 -m office_os result <id>            a mini worker answer
   python3 -m office_os search "text"          find brain tasks
   python3 -m office_os digest [--out FILE]    markdown snapshot of the office
+  python3 -m office_os doctor                 setup checks
+  python3 -m office_os service-plist          launchd plist (see deploy/install.sh)
   python3 -m office_os serve [--port N]       HTTP API + dashboard
   python3 -m office_os mcp [--read-only]      MCP server on stdio
 Add --json to any read command for raw JSON.
@@ -22,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import api, bridge, config, digest, mcp_server, status
+from . import api, bridge, config, digest, doctor, mcp_server, service, status
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -72,11 +74,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--limit", type=int, default=20); p.add_argument("--json", action="store_true")
     p = sub.add_parser("digest"); p.add_argument("--hours", type=float, default=24)
     p.add_argument("--out", help="write the digest to this file instead of printing it")
+    p = sub.add_parser("doctor"); p.add_argument("--no-port", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("service-plist"); p.add_argument("--port", type=int, default=4748)
+    p.add_argument("--python"); p.add_argument("--token-file")
     p = sub.add_parser("serve"); p.add_argument("--port", type=int); p.add_argument("--host")
     p = sub.add_parser("mcp"); p.add_argument("--read-only", action="store_true")
 
     args = ap.parse_args(argv)
-    settings = config.load()
+    try:
+        settings = config.load()
+    except ValueError as exc:
+        print(f"office-os: {exc}", file=sys.stderr)
+        return 2
 
     try:
         if args.cmd == "status":
@@ -132,6 +142,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(f"wrote {args.out}")
             else:
                 print(text, end="")
+            return 0
+        if args.cmd == "doctor":
+            report = doctor.run(settings, check_port=not args.no_port)
+            print(json.dumps(report, indent=2) if args.json else doctor.text(report))
+            return 0 if report["ok"] else 1
+        if args.cmd == "service-plist":
+            print(service.render(args.port, args.python, token_file=args.token_file), end="")
             return 0
         if args.cmd == "serve":
             changes = {}

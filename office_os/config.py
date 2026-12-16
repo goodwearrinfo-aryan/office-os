@@ -104,6 +104,17 @@ class Settings:
         return self.mini_root / "STOP"
 
 
+def _read_token_file(path: Optional[str]) -> Optional[str]:
+    """Read the API token from a file, so it never has to sit in a plist or a shell rc."""
+    if not path:
+        return None
+    try:
+        token = Path(path).expanduser().read_text().strip()
+    except OSError as exc:
+        raise ValueError(f"can't read OFFICE_OS_TOKEN_FILE: {exc}")
+    return token or None
+
+
 def load(env: Optional[Mapping[str, str]] = None) -> Settings:
     env = os.environ if env is None else env
     home = Path(env.get("HOME") or _home())
@@ -131,5 +142,5 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
         mini_root=Path(env.get("MINI_OFFICE_ROOT", str(home / "ai-office"))).expanduser(),
         host=env.get("OFFICE_OS_HOST", "127.0.0.1"),
         port=port,
-        token=env.get("OFFICE_OS_TOKEN") or None,
+        token=env.get("OFFICE_OS_TOKEN") or _read_token_file(env.get("OFFICE_OS_TOKEN_FILE")),
     )

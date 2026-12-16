@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-import requests
+from urllib import error as urlerror
+from urllib import request as urlrequest
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -86,30 +87,32 @@ def _probe_provider(probe: dict[str, Any]) -> dict[str, Any]:
         }
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     started = time.monotonic()
+    req = urlrequest.Request(str(probe["url"]), headers=headers, method="GET")
+    http_status = None
     try:
-        response = requests.get(str(probe["url"]), headers=headers, timeout=_probe_timeout_seconds())
-        latency_ms = int((time.monotonic() - started) * 1000)
-        status = "connected" if response.status_code == 200 else "http_error"
-        return {
-            "model": str(probe.get("model") or "unknown"),
-            "status": status,
-            "http_status": response.status_code,
-            "latency_ms": latency_ms,
-        }
-    except requests.Timeout:
-        return {
-            "model": str(probe.get("model") or "unknown"),
-            "status": "timeout",
-            "http_status": None,
-            "latency_ms": int((time.monotonic() - started) * 1000),
-        }
-    except requests.RequestException:
-        return {
-            "model": str(probe.get("model") or "unknown"),
-            "status": "unreachable",
-            "http_status": None,
-            "latency_ms": int((time.monotonic() - started) * 1000),
-        }
+        with urlrequest.urlopen(req, timeout=_probe_timeout_seconds()) as response:
+            http_status = response.status
+    except urlerror.HTTPError as exc:
+        http_status = exc.code
+    except (TimeoutError, socket.timeout):
+        return _probe_result(probe, "timeout", None, started)
+    except urlerror.URLError as exc:
+        status = "timeout" if isinstance(exc.reason, (TimeoutError, socket.timeout)) else "unreachable"
+        return _probe_result(probe, status, None, started)
+    except (OSError, ValueError):
+        return _probe_result(probe, "unreachable", None, started)
+    status = "connected" if http_status == 200 else "http_error"
+    return _probe_result(probe, status, http_status, started)
+
+
+def _probe_result(probe: dict[str, Any], status: str, http_status: int | None,
+                  started: float) -> dict[str, Any]:
+    return {
+        "model": str(probe.get("model") or "unknown"),
+        "status": status,
+        "http_status": http_status,
+        "latency_ms": int((time.monotonic() - started) * 1000),
+    }
 
 
 def get_live_polymarket_health(force: bool = False) -> dict[str, Any]:

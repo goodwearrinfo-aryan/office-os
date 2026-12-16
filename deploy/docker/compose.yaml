@@ -1,0 +1,71 @@
+# Office OS behind single sign-on, for a Linux host.
+#
+#   1. Put the shared secret in ./secrets/sso_secret (32+ random characters):
+#        openssl rand -hex 32 > secrets/sso_secret && chmod 600 secrets/sso_secret
+#   2. Fill in the OIDC settings in oauth2-proxy.yaml (issuer, client id) and put
+#      the client secret and a cookie secret in ./secrets/. Any OIDC provider works: Okta, Entra ID, Google,
+#      Keycloak. For SAML, use a SAML-capable proxy instead; Office OS only needs
+#      the three headers.
+#   3. docker compose up -d, then give people roles:
+#        docker compose exec office-os office-os role set group office-admins admin
+#
+# Only oauth2-proxy is published. Office OS listens on the internal network and
+# trusts identity headers only from the proxy's address with the secret.
+services:
+  office-os:
+    build: ../..
+    image: office-os:local
+    restart: unless-stopped
+    environment:
+      OFFICE_OS_SSO: proxy
+      OFFICE_OS_SSO_SECRET_FILE: /run/secrets/sso_secret
+      OFFICE_OS_SSO_TRUSTED_PROXIES: 172.30.0.10/32
+      OFFICE_OS_ALLOWED_HOSTS: office.example.com
+      OFFICE_OS_AUDIT_RETAIN_DAYS: "365"
+    volumes:
+      - ${OFFICE_TREE_HOST:-/srv/office}:/office:ro      # the brain's tree: reports and config
+      # brain/ is writable for two reasons only: SQLite in WAL mode needs its
+      # -shm file even for a read-only connection (Office OS opens the db with
+      # mode=ro and never writes it), and new tasks are dropped into brain/inbox.
+      - ${OFFICE_TREE_HOST:-/srv/office}/brain:/office/brain
+      - office-os-state:/state                         # tokens, roles, audit log
+    secrets: [sso_secret]
+    networks:
+      office:
+        ipv4_address: 172.30.0.20
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.6.0
+    restart: unless-stopped
+    ports: ["443:4180"]          # put TLS in front, or add tls settings to the proxy
+    command: ["--alpha-config=/etc/oauth2-proxy/alpha.yaml"]
+    environment:
+      OAUTH2_PROXY_COOKIE_SECRET_FILE: /run/secrets/cookie_secret
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_EMAIL_DOMAINS: example.com
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+    volumes:
+      # Providers, the upstream and the injected headers (email, groups and the
+      # shared secret Office OS checks) are in this file.
+      - ./oauth2-proxy.yaml:/etc/oauth2-proxy/alpha.yaml:ro
+    secrets: [sso_secret, oidc_client_secret, cookie_secret]
+    networks:
+      office:
+        ipv4_address: 172.30.0.10
+
+secrets:
+  sso_secret: {file: ./secrets/sso_secret}
+  oidc_client_secret: {file: ./secrets/oidc_client_secret}
+  cookie_secret: {file: ./secrets/cookie_secret}
+
+volumes:
+  office-os-state:
+
+networks:
+  office:
+    ipam:
+      config: [{subnet: 172.30.0.0/24}]

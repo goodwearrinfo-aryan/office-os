@@ -1,0 +1,38 @@
+# oauth2-proxy alpha configuration for Office OS (oauth2-proxy v7.6+).
+# Signs people in with your OIDC provider and forwards who they are, their
+# groups, and the shared secret Office OS checks. Fill in the provider block.
+# Check the options against the oauth2-proxy version you run.
+server:
+  BindAddress: 0.0.0.0:4180
+
+upstreamConfig:
+  upstreams:
+    - id: office-os
+      path: /
+      uri: http://172.30.0.20:4747/
+
+injectRequestHeaders:
+  - name: X-Office-OS-Proxy-Secret
+    values:
+      - secretSource:
+          fromFile: /run/secrets/sso_secret
+  - name: X-Forwarded-Email
+    values:
+      - claimSource:
+          claim: email
+  - name: X-Forwarded-Groups
+    values:
+      - claimSource:
+          claim: groups
+
+providers:
+  - id: corp-idp
+    provider: oidc
+    clientID: office-os
+    clientSecretFile: /run/secrets/oidc_client_secret
+    oidcConfig:
+      issuerURL: https://login.example.com/
+      emailClaim: email
+      groupsClaim: groups
+      audienceClaims: [aud]
+    scope: "openid email profile groups"

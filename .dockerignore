@@ -1,0 +1,7 @@
+# Only the package goes into the image. services/ (the owner's own fleet and
+# paper-trading helpers), tests, docs and git history stay out.
+*
+!pyproject.toml
+!README.md
+!office_os/
+office_os/**/__pycache__

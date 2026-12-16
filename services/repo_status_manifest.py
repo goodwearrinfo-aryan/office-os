@@ -11,8 +11,10 @@ except ImportError:
     from git_status_manifest import repo_git_status
 
 
-DEFAULT_SOURCE_PATH = Path("/Users/aryanagarwal/openalice-fleet")
-DEFAULT_CLONE_PATH = Path("/Users/aryanagarwal/openalice-fleet-clone")
+# Owner-only helpers, not part of the Office OS package. Override with
+# OPENALICE_SOURCE_PATH / OPENALICE_CLONE_PATH.
+DEFAULT_SOURCE_PATH = Path.home() / "openalice-fleet"
+DEFAULT_CLONE_PATH = Path.home() / "openalice-fleet-clone"
 
 PARITY_FILES: tuple[str, ...] = (
     "office/api.py",

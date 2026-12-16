@@ -17,7 +17,9 @@ test = ["pytest>=7"]
 office-os = "office_os.__main__:main"
 
 [tool.setuptools]
-packages = ["office_os", "services"]
+# services/ holds the owner's own fleet and paper-trading helpers. They are not
+# part of the product and are left out of the package and the container image.
+packages = ["office_os"]
 
 [tool.setuptools.package-data]
 office_os = ["dashboard.html"]

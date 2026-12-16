@@ -10,7 +10,8 @@ except ImportError:
     from git_status_manifest import repo_git_status
 
 
-DEFAULT_CLONE_PATH = Path("/Users/aryanagarwal/openalice-fleet-clone")
+# Owner-only helper, not part of the Office OS package. Override with OPENALICE_CLONE_PATH.
+DEFAULT_CLONE_PATH = Path.home() / "openalice-fleet-clone"
 
 
 def get_openalice_clone_manifest() -> dict[str, Any]:

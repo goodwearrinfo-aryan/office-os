@@ -86,6 +86,15 @@ a role (viewer, operator, approver, admin). The audit log is hash-chained,
 exportable as CSV or JSON lines, and kept for `OFFICE_OS_AUDIT_RETAIN_DAYS`.
 See [docs/IDENTITY.md](docs/IDENTITY.md).
 
+## Run it for a team (Linux, Docker)
+
+`deploy/docker/compose.yaml` runs Office OS behind oauth2-proxy so people sign
+in with your identity provider; `deploy/systemd/office-os.service` is a
+hardened unit for hosts without containers. `office-os backup` and
+`office-os restore` cover state. See [docs/ADMIN.md](docs/ADMIN.md),
+[docs/PRODUCT.md](docs/PRODUCT.md) and
+[docs/SECURITY-OVERVIEW.md](docs/SECURITY-OVERVIEW.md).
+
 ## Run it as a service on the Mac
 
 ```
@@ -122,8 +131,9 @@ connect over stdio or HTTP.
 
 Read-only manifest helpers carried over from the OpenAlice fleet office API
 (git status and parity, provider health probes, the Polymarket paper-only
-manifest). `services/init_polymarket.py` needs the fleet's `entity` registry
-and only runs inside that repo.
+manifest). They are the owner's own tooling: they are not part of the
+installed package or the container image. `services/init_polymarket.py` needs
+the fleet's `entity` registry and only runs inside that repo.
 
 ## Tests
 

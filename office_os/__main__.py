@@ -20,6 +20,8 @@
   python3 -m office_os role list | remove user|group WHO
   python3 -m office_os audit export [--format csv] [--since T] [--until T] [--out FILE]
   python3 -m office_os audit verify             check the log's hash chain
+  python3 -m office_os backup --out DIR         tokens, roles and audit log as a .tar.gz
+  python3 -m office_os restore FILE             put a backup back (keeps the old files)
   python3 -m office_os approvals              pending Duet requests
   python3 -m office_os audit [--tool T]       who called what, newest first
 Add --json to any read command for raw JSON.
@@ -35,8 +37,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import (api, audit, auth, bridge, config, digest, doctor, identity, mcp_server, metrics,
-               notify, service, status)
+from . import (api, audit, auth, backup, bridge, config, digest, doctor, identity, mcp_server,
+               metrics, notify, service, status)
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -146,6 +148,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--until", help="Unix seconds or ISO 8601 (UTC if no zone)")
     p.add_argument("--who", help="only this caller (token name or sso:email)")
     p.add_argument("--out", help="write here instead of stdout")
+    p = sub.add_parser("backup", help="tokens, roles and the audit log as a .tar.gz")
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("restore", help="put a backup made by `backup` back")
+    p.add_argument("archive")
     p = sub.add_parser("role", help="who may do what, for people signed in through SSO")
     rsub = p.add_subparsers(dest="role_cmd", required=True)
     r = rsub.add_parser("set"); r.add_argument("kind", choices=["user", "group"])
@@ -295,6 +301,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if not rows:
                     print("No requests waiting.")
             return 0
+        if args.cmd == "backup":
+            result = backup.backup(settings, Path(args.out))
+            print(f"Wrote {result['path']} ({len(result['files'])} files).")
+            return 0
+        if args.cmd == "restore":
+            result = backup.restore(settings, Path(args.archive))
+            print(f"Restored {', '.join(result['restored']) or 'nothing'} into {result['into']}.")
+            return 0
         if args.cmd == "role":
             if args.role_cmd == "set":
                 identity.set_role(settings, args.kind, args.who, args.role)
@@ -352,7 +366,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print("Nothing logged yet.")
             return 0
     except (BrainUnavailable, bridge.BridgeError, api.ConfigError, auth.AuthError,
-            identity.IdentityError, ValueError) as exc:
+            identity.IdentityError, backup.BackupError, ValueError) as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

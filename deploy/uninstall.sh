@@ -1,7 +1,9 @@
 #!/bin/sh
-# Stop the Office OS LaunchAgent and remove its plist. Leaves logs and the repo alone.
+# Stop the Office OS LaunchAgents (API and notices) and remove their plists.
+# Leaves logs, tokens and the repo alone.
 set -eu
-LABEL="com.aryan.office-os"
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
-echo "Office OS LaunchAgent removed."
+for LABEL in com.aryan.office-os com.aryan.office-os.notify; do
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+  rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
+done
+echo "Office OS LaunchAgents removed."

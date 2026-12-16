@@ -31,7 +31,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional
 
-from . import api, audit, auth, bridge, config, digest, doctor, mcp_server, service, status
+from . import (api, audit, auth, bridge, config, digest, doctor, mcp_server, metrics, notify,
+               service, status)
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -124,6 +125,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     tsub.add_parser("list")
     t = tsub.add_parser("revoke"); t.add_argument("name")
     p = sub.add_parser("approvals"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("notify", help="desktop notices for new things that need you")
+    p.add_argument("--every", type=float, help="keep checking every N seconds (30 or more)")
+    p.add_argument("--print", action="store_true", help="print notices instead of showing them")
+    p.add_argument("--dry-run", action="store_true", help="list what's new without showing or marking it")
+    p = sub.add_parser("notify-plist", help="LaunchAgent plist that runs notify on a timer")
+    p.add_argument("--every", type=int, default=300); p.add_argument("--python")
+    p = sub.add_parser("metrics", help="the /metrics numbers, in Prometheus text format")
     p = sub.add_parser("audit"); p.add_argument("--tool"); p.add_argument("--limit", type=int, default=30)
     p.add_argument("--json", action="store_true")
 
@@ -208,6 +216,24 @@ def main(argv: Optional[List[str]] = None) -> int:
             raw = args.scopes or os.environ.get("OFFICE_OS_MCP_SCOPES")
             scopes = auth.parse_scopes(raw) if raw and not args.read_only else None
             mcp_server.serve(settings, read_only=args.read_only, scopes=scopes)
+            return 0
+        if args.cmd == "notify":
+            send = notify.print_sender if args.print else None
+            if args.every:
+                notify.loop(settings, args.every, send)
+                return 0
+            fresh = notify.run_once(settings, send, dry_run=args.dry_run)
+            if args.dry_run:
+                for i in fresh:
+                    print(f"{i['title']}: {i['text']}")
+            if not fresh:
+                print("Nothing new needs you.")
+            return 0
+        if args.cmd == "notify-plist":
+            print(service.render_notify(args.every, args.python), end="")
+            return 0
+        if args.cmd == "metrics":
+            print(metrics.render(settings), end="")
             return 0
         if args.cmd == "mcp-config":
             print(_mcp_config(args.http, args.port))

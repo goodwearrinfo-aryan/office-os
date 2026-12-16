@@ -25,6 +25,9 @@ python3 -m office_os tasks --status FAILED
 python3 -m office_os brain "Audit the screener" --category audit
 python3 -m office_os mini "Summarise today's paper P&L" --type summary
 python3 -m office_os result <id>       # the mini worker's answer
+python3 -m office_os search "screener" # find brain tasks by text
+python3 -m office_os digest            # one markdown page on the whole office
+python3 -m office_os doctor            # setup checks
 python3 -m office_os serve             # dashboard on http://127.0.0.1:4747
 python3 -m office_os mcp               # MCP server on stdio
 ```
@@ -53,7 +56,9 @@ Server: `OFFICE_OS_HOST` (default `127.0.0.1`), `OFFICE_OS_PORT` (default
 
 GET: `/api/health`, `/api/needs-you`, `/api/tasks?status=&limit=`,
 `/api/tasks/<task_id>`, `/api/events?agent=&limit=`, `/api/brief`,
-`/api/mini`, `/api/mini/<id>`, `/api/tools`. `/` is the dashboard.
+`/api/mini`, `/api/mini/<id>`, `/api/search?q=`, `/api/digest?hours=`,
+`/api/agents`, `/api/throughput?hours=`, `/api/locks`, `/api/mini/stats`,
+`/api/tools`. `/` is the dashboard.
 
 POST (JSON, `Authorization: Bearer $OFFICE_OS_TOKEN`): `/api/brain/tasks`
 `{"title", "body", "category"}` and `/api/mini/tasks` `{"prompt", "type",
@@ -64,10 +69,23 @@ Listening on anything other than loopback needs a token, or the server refuses
 to start. On loopback, requests with a non-localhost `Host` header are refused
 (DNS rebinding).
 
+## Run it as a service on the Mac
+
+```
+deploy/install.sh          # LaunchAgent com.aryan.office-os on 127.0.0.1:4748
+deploy/uninstall.sh        # stop it and remove the plist
+```
+
+Writes stay off. To turn them on, put a 32+ character token in a file only
+you can read and set `OFFICE_OS_TOKEN_FILE` to it before running
+`install.sh`; the token itself never goes into the plist.
+
 ## MCP tools
 
 `office_health`, `office_needs_you`, `office_tasks`, `office_task`,
-`office_events`, `office_brief`, `mini_queue`, `mini_result`, and the two
+`office_events`, `office_brief`, `office_search`, `office_digest`,
+`office_agents`, `office_throughput`, `office_locks`, `mini_queue`,
+`mini_result`, `mini_stats`, and the two
 write tools `submit_brain_task`, `submit_mini_task`.
 
 ## services/

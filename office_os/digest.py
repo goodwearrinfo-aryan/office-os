@@ -74,9 +74,13 @@ def build(settings: Settings, hours: float = 24, now: Optional[float] = None) ->
         out.append("## Agents")
         out.append(f"{len(roster) - len(quiet)} of {len(roster)} active.")
         for a in quiet:
-            when = ("never logged" if a["last_event_minutes_ago"] is None
-                    else f"last event {a['last_event_minutes_ago']}m ago")
-            out.append(f"- {a['agent']}: {a['state']}, {when}")
+            if a["last_event_minutes_ago"] is None:
+                line = f"- {a['agent']}: no events logged yet"
+            else:
+                line = f"- {a['agent']}: quiet, last event {a['last_event_minutes_ago']}m ago"
+            if a["in_progress"]:
+                line += f", {a['in_progress']} task(s) in progress"
+            out.append(line)
         out.append("")
     except BrainUnavailable as exc:
         out += ["## Brain", f"Can't read the brain database: {exc}", ""]

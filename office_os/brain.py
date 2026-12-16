@@ -97,6 +97,26 @@ class BrainReader:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def search_tasks(self, text: str, limit: int = 20) -> List[Dict[str, Any]]:
+        """Tasks whose title, body or result contains `text` (case-insensitive)."""
+        text = (text or "").strip()
+        if len(text) < 2:
+            raise ValueError("search text must be at least 2 characters")
+        pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        limit = _clamp(limit, 1, 200)
+        with self._conn() as conn:
+            if not self._has_table(conn, "tasks"):
+                return []
+            rows = conn.execute(
+                "SELECT task_id,title,status,category,assigned_to,updated_at,"
+                "substr(coalesce(result,''),1,300) AS result_preview FROM tasks "
+                "WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' "
+                "OR coalesce(result,'') LIKE ? ESCAPE '\\' "
+                "ORDER BY updated_at DESC LIMIT ?",
+                (pattern, pattern, pattern, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     # --- events --------------------------------------------------------------
     def events(self, agent: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
         limit = _clamp(limit, 1, 500)

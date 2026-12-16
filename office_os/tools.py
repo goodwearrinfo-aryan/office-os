@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
-from . import bridge, insights, status
+from . import bridge, digest, insights, status
 from .brain import STATUSES
 from .config import Settings
 
@@ -99,6 +99,22 @@ TOOLS: List[Tool] = [
         "The answer to one mini worker task, or whether it is still waiting.",
         _obj({"id": {"type": "string"}}, ["id"]),
         lambda s, a: bridge.mini_result(s, str(a["id"])),
+    ),
+    Tool(
+        "office_search",
+        "Find brain tasks whose title, body or result contains some text.",
+        _obj({
+            "text": {"type": "string", "minLength": 2},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+        }, ["text"]),
+        lambda s, a: status.reader(s).search_tasks(str(a["text"]), _limit(a)),
+    ),
+    Tool(
+        "office_digest",
+        "A markdown snapshot of the office: failing checks, what needs the owner, the last "
+        "N hours of work, quiet agents and the mini worker.",
+        _obj({"hours": {"type": "number", "minimum": 1, "maximum": 720, "default": 24}}),
+        lambda s, a: digest.summary(s, _hours(a)),
     ),
     Tool(
         "office_agents",

@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional
 
-from . import __version__, bridge
+from . import __version__, bridge, insights
 from .brain import BrainReader, BrainUnavailable
 from .config import Settings
 
@@ -48,6 +48,10 @@ def health(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
                 "no events logged yet" if quiet_min is None
                 else f"last event {quiet_min} minutes ago"),
         })
+        stale = insights.stale_locks(br, now=now)
+        checks.append({"name": "stale_locks", "ok": not stale,
+                       "reason": ", ".join(f"{l['name']} held {l['held_minutes']}m by {l['owner']}"
+                                           for l in stale) or None})
         checks.append({"name": "stuck_tasks", "ok": not stuck,
                        "reason": f"{len(stuck)} task(s) in progress over 6h" if stuck else None})
     except BrainUnavailable as exc:

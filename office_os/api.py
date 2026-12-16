@@ -46,7 +46,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__, audit, auth, identity, mcp_server, metrics, tools
+from . import __version__, audit, auth, identity, mcp_server, metrics, tenants, tools
 from .bridge import BridgeError
 from .brain import BrainUnavailable
 from .config import Settings
@@ -70,8 +70,9 @@ def check_settings(settings: Settings) -> None:
 
 
 def reads_need_sign_in(settings: Settings) -> bool:
-    """Off loopback, or with single sign-on on, every /api read needs a principal."""
-    return settings.host not in LOOPBACK or settings.sso is not None
+    """Off loopback, with single sign-on on, or for any tenant, every /api read
+    needs a principal. Tenants share a host, so loopback is no proof of who."""
+    return settings.host not in LOOPBACK or settings.sso is not None or settings.tenant is not None
 
 
 def _parse_time(value: Optional[str]) -> Optional[float]:
@@ -113,19 +114,21 @@ class Sessions:
             self._items[sid] = (server.principal.name, now, server)
         return sid
 
-    def get(self, sid: str, principal: auth.Principal) -> Optional["mcp_server.Server"]:
+    def get(self, sid: str, principal: auth.Principal,
+            tenant: Optional[str] = None) -> Optional["mcp_server.Server"]:
         with self._lock:
             item = self._items.get(sid)
-            if not item or item[0] != principal.name or time.time() - item[1] >= SESSION_TTL:
+            if (not item or item[0] != principal.name or item[2].settings.tenant != tenant
+                    or time.time() - item[1] >= SESSION_TTL):
                 return None
             server = item[2]
         server.principal = principal  # scopes follow the token as it is now
         return server
 
-    def close(self, sid: str, principal: auth.Principal) -> bool:
+    def close(self, sid: str, principal: auth.Principal, tenant: Optional[str] = None) -> bool:
         with self._lock:
             item = self._items.get(sid)
-            if not item or item[0] != principal.name:
+            if not item or item[0] != principal.name or item[2].settings.tenant != tenant:
                 return False
             del self._items[sid]
             return True
@@ -222,10 +225,12 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
 
 def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
     sessions = sessions or Sessions()
+    base = settings
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "office-os"
         sys_version = ""
+        s = base   # this request's office: the base one, or a tenant's (see _tenant)
 
         def log_message(self, fmt, *args):  # to stderr, without query strings
             sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -248,16 +253,16 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             self.wfile.write(data)
 
         def _host_ok(self) -> bool:
-            if settings.host not in LOOPBACK and not settings.allowed_hosts:
+            if self.s.host not in LOOPBACK and not self.s.allowed_hosts:
                 return True  # sign-in required for every read and write in that mode
             host = (self.headers.get("Host") or "").strip().lower()
             if host.startswith("["):
                 name = host[1:host.find("]")] if "]" in host else host
             else:
                 name = host.rsplit(":", 1)[0]
-            if settings.host not in LOOPBACK and name == settings.host:
+            if self.s.host not in LOOPBACK and name == self.s.host:
                 return True
-            return name in LOOPBACK or name in settings.allowed_hosts
+            return name in LOOPBACK or name in self.s.allowed_hosts
 
         def _origin_ok(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip().lower()
@@ -266,23 +271,23 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                 # POST; one without it is a script, which must use a token.
                 return not origin and not self._sso_attempt()
             host = urlsplit(origin).hostname or ""
-            return host in LOOPBACK or host in settings.allowed_hosts
+            return host in LOOPBACK or host in self.s.allowed_hosts
 
         def _sso_attempt(self) -> bool:
-            return settings.sso is not None and bool(self.headers.get(settings.sso.user_header))
+            return self.s.sso is not None and bool(self.headers.get(self.s.sso.user_header))
 
         def _principal(self) -> Optional[auth.Principal]:
             if self._sso_attempt():
                 principal, reason = identity.sso_principal(
-                    settings, self.headers, self.client_address[0])
+                    self.s, self.headers, self.client_address[0])
                 if principal is None:
                     sys.stderr.write(f"office-os: single sign-on refused: {reason}\n")
-                    audit.record(settings, "anonymous", "sso", "sign_in",
-                                 {"user": self.headers.get(settings.sso.user_header),
+                    audit.record(self.s, "anonymous", "sso", "sign_in",
+                                 {"user": self.headers.get(self.s.sso.user_header),
                                   "from": self.client_address[0]}, False, reason)
                 return principal
             try:
-                return auth.verify(settings, auth.bearer(self.headers.get("Authorization")))
+                return auth.verify(self.s, auth.bearer(self.headers.get("Authorization")))
             except auth.AuthError as exc:
                 sys.stderr.write(f"office-os: {exc}\n")
                 return None
@@ -306,6 +311,28 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             self._send(HTTPStatus.UNAUTHORIZED, {"error": "missing or wrong token"},
                        headers={"WWW-Authenticate": 'Bearer realm="office-os"'})
 
+        def _tenant(self, path: str) -> Optional[str]:
+            """Pick this request's office from a /t/<id>/ prefix. None means 404 sent."""
+            self.s = base
+            tenant_id, rest = tenants.split_path(path)
+            if tenant_id is None:
+                if base.tenants_only and path != "/healthz":
+                    self._send(HTTPStatus.NOT_FOUND, {"error": "not found"})
+                    return None
+                return path
+            try:
+                tenant = tenants.settings_for(base, tenant_id)
+            except tenants.TenantError as exc:
+                sys.stderr.write(f"office-os: {exc}\n")
+                tenant = None
+            if tenant is None:
+                # The same answer for a tenant that doesn't exist and one you
+                # can't see, so ids can't be probed.
+                self._send(HTTPStatus.NOT_FOUND, {"error": "not found"})
+                return None
+            self.s = tenant
+            return rest
+
         def _query(self) -> Tuple[str, Dict[str, str]]:
             split = urlsplit(self.path)
             q = {k: v[-1] for k, v in parse_qs(split.query).items()}
@@ -316,6 +343,9 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if not self._host_ok():
                 return self._send(HTTPStatus.FORBIDDEN, {"error": "bad Host header"})
             path, query = self._query()
+            path = self._tenant(path)
+            if path is None:
+                return None
             if path == "/healthz":
                 return self._send(HTTPStatus.OK, {"ok": True, "version": __version__})
             if path == "/mcp":
@@ -325,7 +355,7 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if path in ("/", "/index.html"):
                 return self._send(HTTPStatus.OK, _dashboard_html(), "text/html; charset=utf-8")
             principal = None
-            if reads_need_sign_in(settings):
+            if reads_need_sign_in(self.s):
                 # Beyond this Mac, or with SSO on, reading needs a signed-in principal.
                 principal = self._principal()
                 if principal is None:
@@ -336,11 +366,11 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                 return self._export(principal, query)
             if path == "/metrics":
                 try:
-                    text = metrics.render(settings)
+                    text = metrics.render(self.s)
                 except Exception as exc:  # the scrape should say why, not drop the socket
                     return self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
                 return self._send(HTTPStatus.OK, text.encode(), metrics.CONTENT_TYPE)
-            status, payload = route(settings, "GET", path, query, None, principal)
+            status, payload = route(self.s, "GET", path, query, None, principal)
             self._send(status, payload)
 
         def do_POST(self):  # noqa: N802
@@ -349,7 +379,10 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if not self._origin_ok():
                 return self._send(HTTPStatus.FORBIDDEN, {"error": "cross-site request refused"})
             path, query = self._query()
-            if not auth.auth_configured(settings):
+            path = self._tenant(path)
+            if path is None:
+                return None
+            if not auth.auth_configured(self.s):
                 return self._send(HTTPStatus.FORBIDDEN, {
                     "error": "writes are off; make a token with `office_os token add NAME`"})
             principal = self._principal()
@@ -360,11 +393,14 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                 return None
             if path == "/mcp":
                 return self._mcp(principal, body)
-            status, payload = route(settings, "POST", path, query, body, principal)
+            status, payload = route(self.s, "POST", path, query, body, principal)
             self._send(status, payload)
 
         def do_DELETE(self):  # noqa: N802
             path, _ = self._query()
+            path = self._tenant(path)
+            if path is None:
+                return None
             if path != "/mcp":
                 return self._send(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "method not allowed"})
             if not self._host_ok() or not self._origin_ok():
@@ -373,7 +409,7 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if principal is None:
                 return self._unauthorized()
             sid = self.headers.get("Mcp-Session-Id") or ""
-            if not sessions.close(sid, principal):
+            if not sessions.close(sid, principal, self.s.tenant):
                 return self._send(HTTPStatus.NOT_FOUND, {"error": "no such session"})
             self._send(HTTPStatus.NO_CONTENT, None)
 
@@ -385,12 +421,12 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                                   {"error": "exporting the audit log needs the admin scope"})
             fmt = (query.get("format") or "jsonl").lower()
             try:
-                body = audit.export(settings, fmt, since=_parse_time(query.get("since")),
+                body = audit.export(self.s, fmt, since=_parse_time(query.get("since")),
                                     until=_parse_time(query.get("until")),
                                     tool=query.get("tool") or None, who=query.get("who") or None)
             except ValueError as exc:
                 return self._send(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            audit.record(settings, who.name, who.via, "audit_export",
+            audit.record(self.s, who.name, who.via, "audit_export",
                          {k: v for k, v in query.items() if k in ("format", "since", "until", "tool", "who")},
                          True)
             ctype = "text/csv; charset=utf-8" if fmt == "csv" else "application/x-ndjson"
@@ -411,10 +447,10 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                 if len(messages) != 1:
                     return self._send(HTTPStatus.BAD_REQUEST,
                                       {"error": "initialize must be sent on its own"})
-                server = mcp_server.Server(settings, principal=principal)
+                server = mcp_server.Server(self.s, principal=principal)
                 headers["Mcp-Session-Id"] = sessions.open(server)
             elif sid:
-                server = sessions.get(sid, principal)
+                server = sessions.get(sid, principal, self.s.tenant)
                 if server is None:
                     return self._send(HTTPStatus.NOT_FOUND, {"error": "session expired or unknown; "
                                                                       "initialize again"})

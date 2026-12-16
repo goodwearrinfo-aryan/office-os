@@ -115,6 +115,8 @@ class Settings:
     sso: Optional[SSOConfig] = None
     allowed_hosts: Tuple[str, ...] = ()
     audit_retain_days: int = 365
+    tenant: Optional[str] = None      # set on a tenant's Settings (see tenants.py)
+    tenants_only: bool = False        # OFFICE_OS_TENANTS_ONLY: no unprefixed office
 
     @property
     def state(self) -> Path:
@@ -191,6 +193,7 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
         sso=_load_sso(env),
         allowed_hosts=_csv(env.get("OFFICE_OS_ALLOWED_HOSTS", "")),
         audit_retain_days=_int(env, "OFFICE_OS_AUDIT_RETAIN_DAYS", 365),
+        tenants_only=_flag(env.get("OFFICE_OS_TENANTS_ONLY")),
         office_tree=office_tree,
         brain_db=pick("OFFICE_BRAIN_DB", "db", office_tree / "brain" / "brain.db"),
         brain_inbox=pick("OFFICE_BRAIN_INBOX", "inbox", office_tree / "brain" / "inbox"),

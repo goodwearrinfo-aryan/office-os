@@ -57,9 +57,11 @@ function rows(table, head, items, fn) {
   items.forEach((it) => { const tr = document.createElement("tr"); fn(tr, it); table.appendChild(tr); });
 }
 function ago(ts) { if (!ts) return "–"; const s = Math.max(0, Date.now() / 1000 - ts); return s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; }
-function headers() { const t = sessionStorage.getItem("oos-token"); return t ? { Authorization: "Bearer " + t } : {}; }
+// Under /t/<tenant>/ every call, and the saved token, belong to that tenant.
+const BASE = (location.pathname.match(/^\/t\/[a-z0-9-]+/) || [""])[0];
+function headers() { const t = sessionStorage.getItem("oos-token" + BASE); return t ? { Authorization: "Bearer " + t } : {}; }
 async function get(path) {
-  const r = await fetch(path, { cache: "no-store", headers: headers() });
+  const r = await fetch(BASE + path, { cache: "no-store", headers: headers() });
   if (r.status === 401) { $("token-form").hidden = false; throw new Error("needs a token"); }
   if (!r.ok) throw new Error(path + " " + r.status);
   return r.json();
@@ -127,7 +129,7 @@ $("search-form").addEventListener("submit", async (ev) => {
 $("token-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const t = $("token").value.trim(); if (!t) return;
-  sessionStorage.setItem("oos-token", t); $("token").value = ""; $("token-form").hidden = true; refresh();
+  sessionStorage.setItem("oos-token" + BASE, t); $("token").value = ""; $("token-form").hidden = true; refresh();
 });
 refresh(); setInterval(refresh, 30000);
 </script>

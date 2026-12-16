@@ -86,6 +86,12 @@ a role (viewer, operator, approver, admin). The audit log is hash-chained,
 exportable as CSV or JSON lines, and kept for `OFFICE_OS_AUDIT_RETAIN_DAYS`.
 See [docs/IDENTITY.md](docs/IDENTITY.md).
 
+## Several customers on one install
+
+`office-os tenant add acme --tree /srv/acme/office` gives a customer its own
+office, tokens, roles and audit log at `/t/acme/`. See
+[docs/TENANTS.md](docs/TENANTS.md).
+
 ## Run it for a team (Linux, Docker)
 
 `deploy/docker/compose.yaml` runs Office OS behind oauth2-proxy so people sign

@@ -22,6 +22,9 @@
   python3 -m office_os audit verify             check the log's hash chain
   python3 -m office_os backup --out DIR         tokens, roles and audit log as a .tar.gz
   python3 -m office_os restore FILE             put a backup back (keeps the old files)
+  python3 -m office_os tenant add ID --tree DIR [--name N]   a customer, kept apart
+  python3 -m office_os tenant list | remove ID
+  python3 -m office_os --tenant ID <command>  any command, for one tenant
   python3 -m office_os approvals              pending Duet requests
   python3 -m office_os audit [--tool T]       who called what, newest first
 Add --json to any read command for raw JSON.
@@ -38,7 +41,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from . import (api, audit, auth, backup, bridge, config, digest, doctor, identity, mcp_server,
-               metrics, notify, service, status)
+               metrics, notify, service, status, tenants)
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -96,6 +99,8 @@ def _mcp_config(http: bool, port: int) -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="office_os", description="Office OS")
+    ap.add_argument("--tenant", default=os.environ.get("OFFICE_OS_TENANT") or None,
+                    help="work on this tenant's office (see `tenant list`)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("status"); p.add_argument("--json", action="store_true")
@@ -159,12 +164,39 @@ def main(argv: Optional[List[str]] = None) -> int:
     r = rsub.add_parser("remove"); r.add_argument("kind", choices=["user", "group"]); r.add_argument("who")
     r = rsub.add_parser("list"); r.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("tenant", help="customers served by this Office OS, each kept apart")
+    tsub2 = p.add_subparsers(dest="tenant_cmd", required=True)
+    t = tsub2.add_parser("add"); t.add_argument("id"); t.add_argument("--tree", required=True,
+                                                                      help="the tenant's office folder")
+    t.add_argument("--name", default="")
+    for key in tenants.PATH_KEYS:
+        t.add_argument("--" + key.replace("_", "-"), dest=key)
+    t = tsub2.add_parser("list"); t.add_argument("--json", action="store_true")
+    t = tsub2.add_parser("remove"); t.add_argument("id")
+
     args = ap.parse_args(argv)
     try:
         settings = config.load()
     except ValueError as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
+
+    if args.cmd == "tenant":
+        return _tenant_cmd(settings, args)
+    if args.tenant:
+        if args.cmd == "serve":
+            print("office-os: serve answers every tenant at /t/<id>/; leave out --tenant",
+                  file=sys.stderr)
+            return 2
+        try:
+            tenant_settings = tenants.settings_for(settings, tenants.check_id(args.tenant))
+        except tenants.TenantError as exc:
+            print(f"office-os: {exc}", file=sys.stderr)
+            return 2
+        if tenant_settings is None:
+            print(f"office-os: no tenant {args.tenant}", file=sys.stderr)
+            return 2
+        settings = tenant_settings
 
     try:
         if args.cmd == "status":
@@ -370,6 +402,38 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1
+
+
+def _tenant_cmd(base, args) -> int:
+    try:
+        if args.tenant_cmd == "add":
+            paths = {k: getattr(args, k) for k in tenants.PATH_KEYS}
+            entry = tenants.add(base, args.id, args.tree, args.name, **paths)
+            audit.record(base, "local", "cli", "tenant_add", {"id": entry["id"],
+                                                              "office_tree": entry["office_tree"]}, True)
+            print(f"added tenant {entry['id']}: {entry['office_tree']}")
+            print(f"  give it people:  office-os --tenant {entry['id']} role set group GROUP admin")
+            print(f"  open it at:      /t/{entry['id']}/")
+            return 0
+        if args.tenant_cmd == "remove":
+            gone = tenants.remove(base, args.id)
+            if gone:
+                audit.record(base, "local", "cli", "tenant_remove", {"id": args.id}, True)
+            print(f"removed tenant {args.id} (its state folder is kept)" if gone
+                  else f"no tenant {args.id}")
+            return 0 if gone else 1
+        rows = tenants.list_all(base)
+        if args.json:
+            _print(rows)
+        else:
+            for r in rows:
+                print(f"{r['id']:20s} {r['name']:24s} {r['office_tree']}")
+            if not rows:
+                print("No tenants. Office OS serves one office.")
+        return 0
+    except tenants.TenantError as exc:
+        print(f"office-os: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

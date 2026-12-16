@@ -82,12 +82,26 @@ loopback, requests with a non-localhost `Host` header are refused
 
 ```
 deploy/install.sh          # LaunchAgent com.aryan.office-os on 127.0.0.1:4748
-deploy/uninstall.sh        # stop it and remove the plist
+deploy/install-notify.sh   # optional: desktop notices, checking every 300 seconds
+deploy/uninstall.sh        # stop both and remove their plists
 ```
 
-Writes stay off. To turn them on, put a 32+ character token in a file only
-you can read and set `OFFICE_OS_TOKEN_FILE` to it before running
-`install.sh`; the token itself never goes into the plist.
+Writes and `/mcp` need a token: `python3 -m office_os token add NAME`. The
+older single token still works: put a 32+ character token in a file only you
+can read and set `OFFICE_OS_TOKEN_FILE` to it before running `install.sh`; the
+token itself never goes into the plist.
+
+## Notices and metrics
+
+`python3 -m office_os notify` shows a macOS notice for each new Duet request,
+task that failed in the last day, or task stuck in progress, once each (seen
+items are kept in `~/.office-os/notified.json`). `--print` prints instead,
+`--dry-run` lists what's new without marking it, `--every 300` keeps checking.
+`deploy/install-notify.sh` runs it on a timer. It only reads.
+
+`GET /metrics` (and `python3 -m office_os metrics`) gives the office's numbers
+in Prometheus text format: checks, tasks by status, what needs you, 24-hour
+throughput per agent, mini worker state. Counts only, no titles or prompts.
 
 ## MCP
 

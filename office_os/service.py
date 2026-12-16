@@ -36,3 +36,23 @@ def render(port: int = 4748, python: Optional[str] = None, repo: Path = REPO,
         "StandardErrorPath": str(home / "Library" / "Logs" / "office-os.log"),
     }
     return plistlib.dumps(plist).decode()
+
+
+NOTIFY_LABEL = "com.aryan.office-os.notify"
+
+
+def render_notify(every: int = 300, python: Optional[str] = None, repo: Path = REPO,
+                  home: Optional[Path] = None) -> str:
+    """A LaunchAgent that runs `office_os notify` once every `every` seconds."""
+    home = home or Path.home()
+    plist = {
+        "Label": NOTIFY_LABEL,
+        "ProgramArguments": [python or sys.executable, "-m", "office_os", "notify"],
+        "WorkingDirectory": str(repo),
+        "EnvironmentVariables": {"PYTHONPATH": str(repo), "HOME": str(home)},
+        "RunAtLoad": True,
+        "StartInterval": max(60, int(every)),
+        "StandardOutPath": str(home / "Library" / "Logs" / "office-os-notify.log"),
+        "StandardErrorPath": str(home / "Library" / "Logs" / "office-os-notify.log"),
+    }
+    return plistlib.dumps(plist).decode()

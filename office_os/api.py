@@ -45,7 +45,7 @@ from importlib import resources
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import __version__, auth, mcp_server, tools
+from . import __version__, auth, mcp_server, metrics, tools
 from .bridge import BridgeError
 from .brain import BrainUnavailable
 from .config import Settings
@@ -285,6 +285,12 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                     return self._unauthorized()
                 if not principal.can(auth.READ):
                     return self._send(HTTPStatus.FORBIDDEN, {"error": "this token can't read"})
+            if path == "/metrics":
+                try:
+                    text = metrics.render(settings)
+                except Exception as exc:  # the scrape should say why, not drop the socket
+                    return self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
+                return self._send(HTTPStatus.OK, text.encode(), metrics.CONTENT_TYPE)
             status, payload = route(settings, "GET", path, query, None, principal)
             self._send(status, payload)
 

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Install the Office OS API as a LaunchAgent on macOS (loopback only).
 #   deploy/install.sh [port]          default port 4748 (Tailscale holds 4747 on the mini)
-# Writes stay off unless OFFICE_OS_TOKEN_FILE is set when you run this.
+# It listens on 127.0.0.1 only. Writes and /mcp need a token: make one with
+# `python3 -m office_os token add NAME` (or set OFFICE_OS_TOKEN_FILE for the older single token).
 set -eu
 PORT="${1:-4748}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

@@ -89,6 +89,8 @@ claude mcp add --transport http office-os http://127.0.0.1:4748/mcp \
 - Requests with a browser `Origin` other than localhost are refused, and on
   loopback a `Host` that isn't localhost is refused too (DNS rebinding).
 - `GET /healthz` answers `{"ok": true}` with no office data and no sign-in.
+- Bound to anything but loopback, the `/api/` reads need a `read` token as
+  well, and those reads are logged under the token's name.
 
 The server binds to 127.0.0.1. It refuses another address unless a token
 exists. Reaching it from outside the Mac (a tunnel, Tailscale Funnel) is a

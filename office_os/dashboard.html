@@ -25,6 +25,10 @@
 <div class="muted" id="stamp">loading…</div>
 <form id="search-form" style="margin-top:10px"><input id="q" placeholder="Search tasks" style="width:260px"> <button>Search</button></form>
 <table id="search" style="margin-top:6px"></table>
+<form id="token-form" hidden style="margin-top:10px">
+  <span class="muted">This server is open beyond this Mac, so reading needs a token.</span>
+  <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:260px"> <button>Use token</button>
+</form>
 
 <div class="grid">
   <section><h2>Health</h2><table id="checks"></table></section>
@@ -33,8 +37,11 @@
   <section><h2>Mini worker</h2><div id="mini"></div><table id="mini-recent"></table></section>
   <section><h2>Agents</h2><table id="agents"></table></section>
   <section><h2>Last 24 hours</h2><div id="tput"></div><table id="tput-agents"></table></section>
+  <section><h2>Duet requests</h2><table id="approvals"></table><table id="decided" style="margin-top:8px"></table></section>
+  <section><h2>Your rules</h2><table id="rules"></table></section>
   <section style="grid-column: 1 / -1"><h2>Recent tasks</h2><table id="tasks"></table></section>
   <section style="grid-column: 1 / -1"><h2>Latest brief</h2><pre id="brief"></pre></section>
+  <section style="grid-column: 1 / -1"><h2>Office OS activity</h2><table id="audit"></table></section>
 </div>
 
 <script>
@@ -50,7 +57,14 @@ function rows(table, head, items, fn) {
   items.forEach((it) => { const tr = document.createElement("tr"); fn(tr, it); table.appendChild(tr); });
 }
 function ago(ts) { if (!ts) return "–"; const s = Math.max(0, Date.now() / 1000 - ts); return s < 3600 ? Math.round(s / 60) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; }
-async function get(path) { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(path + " " + r.status); return r.json(); }
+function headers() { const t = sessionStorage.getItem("oos-token"); return t ? { Authorization: "Bearer " + t } : {}; }
+async function get(path) {
+  const r = await fetch(path, { cache: "no-store", headers: headers() });
+  if (r.status === 401) { $("token-form").hidden = false; throw new Error("needs a token"); }
+  if (!r.ok) throw new Error(path + " " + r.status);
+  return r.json();
+}
+function when(ts) { return ts ? new Date(ts * 1000).toLocaleString() : "–"; }
 
 async function refresh() {
   try {
@@ -86,6 +100,20 @@ async function refresh() {
     $("tput").textContent = `${t.created} created · ${t.done} done · ${t.failed} failed` + (t.failure_rate == null ? "" : ` · ${Math.round(t.failure_rate * 100)}% failed`);
     rows($("tput-agents"), ["Agent", "Done", "Failed"], Object.entries(t.by_agent), (tr, [k, v]) => { cell(tr, k); cell(tr, v.done); cell(tr, v.failed, v.failed ? "bad" : ""); });
   } catch (e) {}
+  try {
+    const a = await get("/api/approvals?recent=5");
+    rows($("approvals"), ["Waiting", "Asked by", "Age"], a.pending, (tr, x) => { cell(tr, x.summary); cell(tr, x.requested_by); cell(tr, ago(x.created_at)); });
+    rows($("decided"), ["Decided", "Answer", "When"], a.recent, (tr, x) => { cell(tr, x.summary); cell(tr, x.status, /^APPROVED$/i.test(x.status) ? "ok" : /^DECLINED$/i.test(x.status) ? "bad" : ""); cell(tr, ago(x.decided_at || x.created_at)); });
+  } catch (e) {}
+  try {
+    const r = await get("/api/rules");
+    const list = Array.isArray(r) ? r : Object.entries(r).map(([key, value]) => ({ key, value }));
+    rows($("rules"), ["Rule", "Value"], list, (tr, x) => { cell(tr, x.key); cell(tr, x.value); });
+  } catch (e) {}
+  try {
+    const au = await get("/api/audit?limit=15");
+    rows($("audit"), ["When", "Who", "Via", "Tool", "Result"], au, (tr, x) => { cell(tr, when(x.ts)); cell(tr, x.who); cell(tr, x.via); cell(tr, x.tool); cell(tr, x.ok ? "ok" : (x.error || "failed"), x.ok ? "ok" : "bad"); });
+  } catch (e) {}
   try { const b = await get("/api/brief"); $("brief").textContent = b.text; } catch (e) { $("brief").textContent = "No brief yet."; }
 }
 $("search-form").addEventListener("submit", async (ev) => {
@@ -95,6 +123,11 @@ $("search-form").addEventListener("submit", async (ev) => {
     const r = await get("/api/search?q=" + encodeURIComponent(q));
     rows($("search"), ["Task", "Status", "Agent", "Updated"], r, (tr, x) => { cell(tr, x.title); cell(tr, x.status); cell(tr, x.assigned_to); cell(tr, ago(x.updated_at)); });
   } catch (e) { $("search").textContent = e.message; }
+});
+$("token-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const t = $("token").value.trim(); if (!t) return;
+  sessionStorage.setItem("oos-token", t); $("token").value = ""; $("token-form").hidden = true; refresh();
 });
 refresh(); setInterval(refresh, 30000);
 </script>

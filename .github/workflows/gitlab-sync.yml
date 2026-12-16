@@ -1,0 +1,35 @@
+name: gitlab-sync
+
+# Keeps the GitLab copy of this repository in step with GitHub. See
+# docs/GITLAB.md for setup. Fast-forward only, both ways; never forces, never
+# deletes. Stays green with a notice until GITLAB_URL and GITLAB_TOKEN are set.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  schedule:
+    - cron: "23 * * * *"   # hourly: picks up commits made on GitLab
+  workflow_dispatch:
+
+permissions:
+  contents: write          # only to bring GitLab commits back to GitHub
+
+concurrency:
+  group: gitlab-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync with GitLab
+        env:
+          GITLAB_URL: ${{ vars.GITLAB_URL }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          SYNC_BACK: ${{ vars.GITLAB_SYNC_BACK || '1' }}
+        run: python3 .github/scripts/gitlab_sync.py

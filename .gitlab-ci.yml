@@ -1,0 +1,64 @@
+# GitLab CI for Office OS. Mirrors .github/workflows/tests.yml and the scan jobs
+# in security.yml (the container check still runs on GitHub only).
+#
+# Every GitHub branch is copied here by the gitlab-sync workflow, so pipelines
+# run only where they matter: the default branch, merge requests, tags and
+# manual runs. That keeps the free CI minutes for real work.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"
+
+default:
+  interruptible: true
+
+stages: [test, security]
+
+tests:
+  stage: test
+  parallel:
+    matrix:
+      # 3.9 is the system Python on macOS, so keep it working.
+      - PYTHON: ["3.9", "3.12"]
+  image: python:${PYTHON}
+  script:
+    - python -m compileall -q office_os services tests
+    - python -m pip install -q pytest
+    - python -m pytest -q
+
+bandit:
+  stage: security
+  image: python:3.12
+  script:
+    # Medium and high severity, medium and high confidence, in the shipped package.
+    - python -m pip install -q bandit==1.8.6
+    - bandit -r office_os -ll -ii
+
+gitleaks:
+  stage: security
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.24.3
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - gitleaks git --redact --no-banner --exit-code 1 .
+
+no-runtime-dependencies:
+  stage: security
+  image: python:3.12
+  script:
+    # Office OS has no runtime dependencies; fail if one is ever added without
+    # a decision, because it changes the licence and supply-chain review.
+    - |
+      python3 - <<'PY'
+      import tomllib, sys
+      deps = tomllib.load(open("pyproject.toml", "rb"))["project"].get("dependencies", [])
+      sys.exit(f"runtime dependencies added: {deps}; update docs/SECURITY-OVERVIEW.md" if deps else 0)
+      PY

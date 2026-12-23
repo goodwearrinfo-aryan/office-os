@@ -3,5 +3,6 @@
 *
 !pyproject.toml
 !README.md
+!LICENSE
 !office_os/
 office_os/**/__pycache__

@@ -22,7 +22,7 @@ RUN groupadd --system --gid 10001 office \
  && chown office:office /state && chmod 700 /state
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY office_os ./office_os
 RUN pip install --no-cache-dir --no-deps . && rm -rf /app/office_os /root/.cache
 

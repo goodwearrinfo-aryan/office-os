@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "office-os"
 version = "0.1.0"
 description = "Owner-facing layer over the office brain and the mini worker: dashboard, HTTP API, MCP server, task front door."
 readme = "README.md"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 dependencies = []
 

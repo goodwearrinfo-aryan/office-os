@@ -6,8 +6,12 @@ Nothing here sends, pays or deploys; it records your yes or no, in your words.
 import gradio as gr
 
 from office_os.agency import releases, space
+from office_os.agency.space_sync import StateSync
 
 S = space.settings_for_space()
+SYNC = StateSync(S.state)
+SYNC.pull()
+EDITOR = space.editor_dir()
 
 
 def who(request: gr.Request) -> str:
@@ -36,12 +40,17 @@ def approvals_tab():
         gr.Textbox(value="\n\n".join(space.gaps_text(p) for p in releases.PIECES),
                    lines=18, show_label=False, interactive=False)
     brain = gr.Markdown(space.brain_text(S))
+    with gr.Row():
+        test_btn = gr.Button("Test brain")
+        test_out = gr.Markdown()
+    saved = gr.Markdown(SYNC.status())
     msg = gr.Markdown()
     outs = [checks_tbl, releases_tbl, brain]
     show_all.change(refresh, [show_all], outs)
     c_btn.click(on_check, [c_id, c_said, c_verb, show_all], [msg] + outs)
     r_btn.click(on_release, [r_id, r_said, r_verb, r_over, show_all], [msg] + outs)
-    gr.Timer(30).tick(refresh, [show_all], outs)
+    test_btn.click(lambda: (space.test_brain(S), space.brain_text(S)), None, [test_out, brain])
+    gr.Timer(60).tick(tick, [show_all], outs + [saved])
 
 
 def refresh(show_all):
@@ -50,12 +59,19 @@ def refresh(show_all):
 
 def on_check(n, said, verb, show_all, request: gr.Request):
     msg = space.decide_check(S, n, verb == "Approve", said, who(request))
+    SYNC.push(f"check {n} {verb.lower()}")
     return (msg, *refresh(show_all))
 
 
 def on_release(n, said, verb, override, show_all, request: gr.Request):
     msg = space.decide_release(S, n, verb == "Approve", said, who(request), override)
+    SYNC.push(f"release {n} {verb.lower()}")
     return (msg, *refresh(show_all))
+
+
+def tick(show_all):
+    SYNC.push("timer")
+    return (*refresh(show_all), SYNC.status())
 
 
 
@@ -84,6 +100,9 @@ with gr.Blocks(title="Office") as demo:
         gst_out = gr.JSON(label="GST checks")
         gr.Button("Check GST").click(lambda f: space.gst_file(f) if f else {"error": "add a file"}, inv, gst_out)
     with gr.Tab("Agent pipelines"):
+        gr.HTML(f'<iframe src="/gradio_api/file={EDITOR}/index.html" style="width:100%;height:560px;border:0"></iframe>')
+        spec = gr.Code(label="Paste the editor's JSON to check it", language="json")
+        gr.Button("Check pipeline").click(space.check_pipeline, spec, gr.Markdown())
         runs = gr.Dataframe(headers=["#", "Pipeline", "Status", "Brain calls", "Note"],
                             value=space.run_rows(S), interactive=False)
         gr.Button("Refresh").click(lambda: space.run_rows(S), None, runs)
@@ -109,4 +128,4 @@ with gr.Blocks(title="Office") as demo:
         gr.Button("Refresh").click(lambda: space.browser_rows(S), None, br)
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(allowed_paths=[EDITOR])

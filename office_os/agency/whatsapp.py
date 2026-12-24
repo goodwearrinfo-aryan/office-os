@@ -114,8 +114,17 @@ class CloudAPISender:
         self.transport = transport
 
     def __call__(self, to: str, text: str) -> Dict[str, Any]:
-        body = {"messaging_product": "whatsapp", "to": to, "type": "text",
-                "text": {"preview_url": False, "body": text}}
+        return self._send({"messaging_product": "whatsapp", "to": to, "type": "text",
+                           "text": {"preview_url": False, "body": text}})
+
+    def template(self, to: str, name: str, lang: str = "en", params: Optional[List[str]] = None):
+        """An approved template message: the only kind WhatsApp allows outside the 24-hour window."""
+        tpl: Dict[str, Any] = {"name": name, "language": {"code": lang}}
+        if params:
+            tpl["components"] = [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in params]}]
+        return self._send({"messaging_product": "whatsapp", "to": to, "type": "template", "template": tpl})
+
+    def _send(self, body: Dict[str, Any]) -> Dict[str, Any]:
         headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
         if self.transport:
             return self.transport(self.url, headers, body)
@@ -136,6 +145,10 @@ class AgentConfig:
     auto_intents: Dict[str, str] = field(default_factory=dict)  # intent -> owner's own words
     auto_confidence: float = 0.85
     notify_owner: bool = False         # send the owner a "check #n" message on WhatsApp
+    followup_template: str = ""        # an approved template to offer once the 24-hour window has closed
+    template_lang: str = "en"
+    crm: Any = None                    # a crm.py back end, or None
+    crm_auto: str = ""                 # the owner's own words that let CRM notes go in without asking
 
 
 SYSTEM = (
@@ -204,6 +217,8 @@ class WhatsAppAgent:
         if person.get("opted_out"):
             return {"skipped": "opted out", "who": mask(msg.sender)}
         person = self._note_turn(msg.sender, "customer", msg.text or f"[{msg.kind}]", msg.ts)
+        if msg.name and not person.get("name"):
+            person = self.people.update(person["id"], lambda i: dict(i, name=msg.name))
         if not msg.text:
             c = checks.ask(self.s, "whatsapp", "whatsapp.handoff", {"to": msg.sender, "kind": msg.kind},
                            f"{msg.name or mask(msg.sender)} sent a {msg.kind}; a person should look",
@@ -261,6 +276,10 @@ class WhatsAppAgent:
         c = checks.claim(self.s, n)
         if c["action"] == "whatsapp.handoff":
             return checks.finish(self.s, n, True, "handed to a person")
+        if c["action"] == "crm.sync":
+            return self._crm_now(n, c["args"])
+        if c["action"] == "whatsapp.template":
+            return self._template_now(n, c["args"])
         if c["action"] != "whatsapp.send":
             return checks.finish(self.s, n, False, f"not a WhatsApp action: {c['action']}")
         to, text = c["args"]["to"], c["args"]["text"]
@@ -268,7 +287,15 @@ class WhatsAppAgent:
         if person.get("opted_out"):
             return checks.finish(self.s, n, False, "the customer opted out")
         if self.clock() - float(person.get("last_inbound", 0)) > WINDOW:
-            return checks.finish(self.s, n, False, "outside WhatsApp's 24-hour window; needs a template")
+            done = checks.finish(self.s, n, False, "outside WhatsApp's 24-hour window; needs a template")
+            if self.cfg.followup_template:
+                t = checks.ask(self.s, "whatsapp", "whatsapp.template",
+                               {"to": to, "name": self.cfg.followup_template, "lang": self.cfg.template_lang,
+                                "params": [person.get("name") or "there"]},
+                               f"The 24-hour window closed; send {mask(to)} the approved "
+                               f"'{self.cfg.followup_template}' template instead?", risk="low", ref=f"tpl:{n}")
+                done = dict(done, template_check=t["id"])
+            return done
         if not self.send:
             return checks.finish(self.s, n, False, "no WhatsApp sender configured")
         try:
@@ -276,6 +303,42 @@ class WhatsAppAgent:
         except Exception as exc:  # the API said no: keep the reason, don't retry blindly
             return checks.finish(self.s, n, False, f"send failed: {exc}")
         self._note_turn(to, "business", text)
+        done = checks.finish(self.s, n, True, {"message_id": ((sent or {}).get("messages") or [{}])[0].get("id")})
+        self._crm(to, f"WhatsApp reply sent ({c['args'].get('intent', 'reply')}): {text}", ref=f"crm:{n}")
+        return done
+
+    # --- CRM and templates ---
+    def _crm(self, to: str, note: str, ref: str) -> Optional[Dict[str, Any]]:
+        if not self.cfg.crm:
+            return None
+        person = self._person(to)
+        args = {"to": to, "name": person.get("name", ""), "note": note}
+        c = checks.ask(self.s, "whatsapp", "crm.sync", args, f"Log in the CRM for {mask(to)}: {note[:120]}",
+                       risk="low", ref=ref)
+        if self.cfg.crm_auto and c["status"] == checks.PENDING:
+            checks.decide(self.s, c["id"], True, self.cfg.crm_auto, "policy")
+            return self.carry_out(c["id"])
+        return c
+
+    def _crm_now(self, n: int, args: Dict[str, Any]) -> Dict[str, Any]:
+        if not self.cfg.crm:
+            return checks.finish(self.s, n, False, "no CRM configured")
+        try:
+            self.cfg.crm.upsert_contact(args["to"], args.get("name", ""))
+            out = self.cfg.crm.add_note(args["to"], args["note"])
+        except Exception as exc:
+            return checks.finish(self.s, n, False, f"CRM refused: {exc}")
+        return checks.finish(self.s, n, True, out)
+
+    def _template_now(self, n: int, args: Dict[str, Any]) -> Dict[str, Any]:
+        if self._person(args["to"]).get("opted_out"):
+            return checks.finish(self.s, n, False, "the customer opted out")
+        if not self.send or not hasattr(self.send, "template"):
+            return checks.finish(self.s, n, False, "this sender can't send templates")
+        try:
+            sent = self.send.template(args["to"], args["name"], args.get("lang", "en"), args.get("params"))
+        except Exception as exc:
+            return checks.finish(self.s, n, False, f"send failed: {exc}")
         return checks.finish(self.s, n, True, {"message_id": ((sent or {}).get("messages") or [{}])[0].get("id")})
 
 

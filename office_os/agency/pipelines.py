@@ -10,7 +10,10 @@ A pipeline is plain JSON: a list of steps that run in order.
   approval  stop and ask a person (a human check). The run waits, saved, and
             `resume` carries on once they decide. A no ends the run
   branch    `if` a simple comparison ("score.value >= 7") go to `then`,
-            else to `else` (a step id, or "end")
+            else to `else` (a step id, or "end"); or `go` to jump unconditionally
+  team      several agents, each with its own role and prompt, answer the
+            same job; their answers are saved under their names, so a later
+            step (a lead, a reviewer) can weigh them
 
 Each run is saved after every step, so a crash or a restart loses nothing,
 and has a budget of brain calls (`max_llm_calls`, default 8). Placeholders and
@@ -28,7 +31,7 @@ from . import checks
 from .brain import BrainError, parse_json
 from .store import Store, agency_root
 
-STEP_TYPES = ("llm", "tool", "approval", "branch")
+STEP_TYPES = ("llm", "tool", "approval", "branch", "team")
 PLACEHOLDER = re.compile(r"\{([a-zA-Z_][\w.]*)\}")
 COND = re.compile(r"^\s*([a-zA-Z_][\w.]*)\s*(==|!=|>=|<=|>|<|in)\s*(.+?)\s*$")
 RUNNING, WAITING, DONE, FAILED, DECLINED = "running", "waiting", "done", "failed", "declined"
@@ -113,12 +116,22 @@ def validate(spec: Dict[str, Any], tools: Dict[str, Tool]) -> None:
             if tool.writes and s.get("requires") not in approvals_before:
                 raise PipelineError(f"step {s['id']}: {s['tool']} writes, so it must "
                                     "require an approval step that comes before it")
+        if t == "team":
+            agents = s.get("agents")
+            if not isinstance(agents, list) or len(agents) < 2:
+                raise PipelineError(f"step {s['id']}: a team needs at least two agents")
+            names = [a.get("name") for a in agents]
+            if len(set(names)) != len(names) or not all(names) or not all(a.get("prompt") for a in agents):
+                raise PipelineError(f"step {s['id']}: every agent needs its own name and a prompt")
         if t == "approval" and not s.get("summary"):
             raise PipelineError(f"step {s['id']}: an approval step needs a summary")
         if t == "approval":
             approvals_before.add(s["id"])
         if t == "branch":
-            for target in (s.get("then"), s.get("else", "end")):
+            if "go" not in s and not s.get("if"):
+                raise PipelineError(f"step {s['id']}: a branch needs an `if` (or `go` to jump)")
+            targets = (s["go"],) if "go" in s else (s.get("then", "end"), s.get("else", "end"))
+            for target in targets:
                 if target != "end" and target not in ids:
                     raise PipelineError(f"step {s['id']}: no step {target!r} to go to")
 
@@ -183,6 +196,22 @@ class Runner:
                         out = self.brain.chat(msgs, tier=tier, purpose=f"{run['pipeline']}:{sid}")
                     run = self._save(run_id, ctx=dict(ctx, **{sid: out}), at=run["at"] + 1,
                                      llm_calls=run["llm_calls"] + 1, log=self._log(run, sid, "brain answered"))
+                elif step["type"] == "team":
+                    agents = step["agents"]
+                    if run["llm_calls"] + len(agents) > budget:
+                        raise PipelineError(f"the run used its {budget} brain calls")
+                    answers: Dict[str, Any] = {}
+                    for agent in agents:
+                        msgs = [{"role": "system", "content": render(agent.get("role", agent["name"]), ctx)},
+                                {"role": "user", "content": render(agent["prompt"], ctx)}]
+                        tier = agent.get("tier", "fast")
+                        purpose = f"{run['pipeline']}:{sid}:{agent['name']}"
+                        answers[agent["name"]] = (self.brain.chat_json(msgs, tier=tier, purpose=purpose)
+                                                  if agent.get("json") else
+                                                  self.brain.chat(msgs, tier=tier, purpose=purpose))
+                    run = self._save(run_id, ctx=dict(ctx, **{sid: answers}), at=run["at"] + 1,
+                                     llm_calls=run["llm_calls"] + len(agents),
+                                     log=self._log(run, sid, f"{len(agents)} agents answered"))
                 elif step["type"] == "tool":
                     tool = self.tools[step["tool"]]
                     if tool.writes and step.get("requires") not in run["approved"]:
@@ -206,7 +235,10 @@ class Runner:
                     return self._save(run_id, status=WAITING, waiting_on=c["id"],
                                       log=self._log(run, sid, f"waiting on check #{c['id']}"))
                 elif step["type"] == "branch":
-                    target = step["then"] if condition(step["if"], ctx) else step.get("else", "end")
+                    if "go" in step:
+                        target = step["go"]
+                    else:
+                        target = step.get("then", "end") if condition(step["if"], ctx) else step.get("else", "end")
                     nxt = len(steps) if target == "end" else index[target]
                     run = self._save(run_id, at=nxt, log=self._log(run, sid, f"went to {target}"))
             except (PipelineError, BrainError) as exc:
@@ -216,6 +248,43 @@ class Runner:
     def get(self, run_id: int) -> Optional[Dict[str, Any]]:
         return self.runs.get(run_id)
 
+
+def http_tool(allowed_hosts, transport=None) -> Tool:
+    """POST JSON to an https webhook on an allowed host: an n8n, Zapier or Make
+    webhook reaches thousands of apps. It writes, so it needs an approval first."""
+    from urllib.parse import urlsplit
+    import urllib.request
+    hosts = {h.lower() for h in allowed_hosts}
+
+    def fn(args: Dict[str, Any], ctx: Dict[str, Any]) -> Any:
+        url = str(args.get("url", ""))
+        parts = urlsplit(url)
+        if parts.scheme != "https" or (parts.hostname or "").lower() not in hosts:
+            raise PipelineError(f"{parts.hostname or url!r} isn't an allowed https webhook host")
+        body = args.get("json", {})
+        if transport:
+            return transport(url, body)
+        req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode()
+        return parse_json(raw) or {"status": resp.status, "body": raw[:500]}
+    return Tool(fn, writes=True)
+
+
+RESEARCH_TEAM = {
+    "name": "research-team",
+    "max_llm_calls": 4,
+    "steps": [
+        {"id": "team", "type": "team", "agents": [
+            {"name": "analyst", "role": "You find the facts and numbers.", "prompt": "Job: {input.job}"},
+            {"name": "critic", "role": "You look for what could go wrong.", "prompt": "Job: {input.job}"},
+            {"name": "writer", "role": "You write it plainly for a busy owner.", "prompt": "Job: {input.job}"}]},
+        {"id": "lead", "type": "llm", "tier": "hard",
+         "prompt": "Combine these into one short answer. Analyst: {team.analyst} Critic: {team.critic} "
+                   "Writer: {team.writer}"},
+    ],
+}
 
 LEAD_FOLLOWUP = {
     "name": "lead-followup",
@@ -235,9 +304,9 @@ LEAD_FOLLOWUP = {
          "args": {"to": "{input.lead.phone}", "text": "{draft.text}"}},
         {"id": "log_hot", "type": "tool", "tool": "crm_note",
          "args": {"lead": "{input.lead.name}", "note": "followed up, score {score.value}"}},
-        {"id": "stop", "type": "branch", "if": "score.value >= 0", "then": "end"},
+        {"id": "stop", "type": "branch", "go": "end"},
         {"id": "note_cold", "type": "tool", "tool": "crm_note",
          "args": {"lead": "{input.lead.name}", "note": "cold lead, score {score.value}: {score.why}"}},
     ],
 }
-EXAMPLES = {"lead-followup": LEAD_FOLLOWUP}
+EXAMPLES = {"lead-followup": LEAD_FOLLOWUP, "research-team": RESEARCH_TEAM}

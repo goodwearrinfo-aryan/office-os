@@ -46,10 +46,10 @@ as proof passed.
 
 | Piece | Tests | Verdict | Still missing |
 |---|---|---|---|
-| dashboard | 11 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
-| whatsapp | 12 passed | not ahead yet | CRM sync, voice agents, templates outside the 24-hour window |
+| dashboard | 18 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
+| whatsapp | 15 passed | not ahead yet | voice agents |
 | accounting | 4 passed | not ahead yet | accounting and ERP app connectors, invoice capture, AP/AR, month-end close, expenses, reports |
-| pipelines | 8 passed | not ahead yet | multi-agent, app integrations, a visual editor, hosted upkeep |
+| pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
 | n8n | 25 passed | not ahead yet: covers 11 of their 12 and adds 7 | hosting it for the client (Satva hosts; ours runs on the client's own server) |
 
 Where ours is already ahead: approvals in the owner's own words, single-use

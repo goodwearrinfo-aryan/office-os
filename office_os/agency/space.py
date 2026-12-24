@@ -138,6 +138,46 @@ def browser_rows(settings, limit: int = 50) -> List[List[Any]]:
     return rows
 
 
+def editor_dir() -> str:
+    return str(Path(__file__).resolve().parent / "editor")
+
+
+def check_pipeline(text: str) -> str:
+    import json as _json
+    from .pipelines import PipelineError, Tool, validate
+    try:
+        spec = _json.loads(text or "")
+    except ValueError as exc:
+        return f"That isn't JSON: {exc}"
+    if not isinstance(spec, dict):
+        return "Not ready: a pipeline is a JSON object with a name and steps"
+    steps = [s for s in spec.get("steps", []) if isinstance(s, dict)]
+    names = {s.get("tool") for s in steps if s.get("type") == "tool"}
+    try:
+        validate(spec, {n: Tool(lambda a, c: None) for n in names if n})
+    except PipelineError as exc:
+        return f"Not ready: {exc}"
+    free = sorted({s["tool"] for s in steps if s.get("type") == "tool" and not s.get("requires")})
+    note = (f" These tools run without asking, so they must only read or log: {', '.join(free)}."
+            if free else " Every tool waits for a yes.")
+    return f"Ready: {len(steps)} steps.{note}"
+
+
+def test_brain(settings, env: Optional[Dict[str, str]] = None, transport=None) -> str:
+    """One short Nemotron call, counted against today's cap. Never shows the key."""
+    from .brain import BrainError
+    b = Brain(settings, env=env, transport=transport)
+    if not b.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet."
+    try:
+        out = b.chat([{"role": "user", "content": "Reply with the single word: ok"}], tier="fast",
+                     purpose="dashboard test", max_tokens=5, temperature=0)
+    except BrainError as exc:
+        return f"The brain didn't answer: {exc}"
+    u = b.usage_today()
+    return (f"The brain works. {b.models['fast']} answered \"{out.strip()[:40]}\". "
+            f"{u['calls']} of {u['cap']} calls used today.")
+
 # --- n8n upkeep and moving from Zapier or Make ---
 def n8n_summary(settings) -> Dict[str, Any]:
     """The last n8n check, the backups on disk, and what waits on a yes."""

@@ -36,3 +36,13 @@ def test_space_tabs_read_everything(office, tmp_path):
     log.parent.mkdir(parents=True)
     log.write_text('{"ts": "12:00", "action": "open", "target": "example.com", "status": "ok"}\nbad\n')
     assert space.browser_rows(office) == [["12:00", "open", "example.com", "ok"]]
+
+
+def test_space_checks_pipeline_text():
+    import json
+    from office_os.agency.pipelines import EXAMPLES
+    out = space.check_pipeline(json.dumps(EXAMPLES["lead-followup"]))
+    assert out.startswith("Ready") and "crm_note" in out and "send_message" not in out
+    bad = {"name": "x", "steps": [{"id": "t", "type": "branch"}]}
+    assert space.check_pipeline(json.dumps(bad)).startswith("Not ready")
+    assert space.check_pipeline("nope").startswith("That isn't JSON")

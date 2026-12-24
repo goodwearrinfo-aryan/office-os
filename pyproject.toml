@@ -25,7 +25,7 @@ packages = ["office_os", "office_os.agency"]
 
 [tool.setuptools.package-data]
 office_os = ["dashboard.html"]
-"office_os.agency" = ["console.html"]
+"office_os.agency" = ["console.html", "editor/index.html", "editor/editor.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

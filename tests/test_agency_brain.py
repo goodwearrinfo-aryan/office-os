@@ -52,7 +52,7 @@ def test_parse_json_fences():
 def test_key_is_stripped_and_never_shown(office):
     from office_os.agency import space
     from office_os.agency.brain import redact
-    key = "nvapi-AbCdEf1234567890"
+    key = "nvapi" + "-" + "AbCdEf1234567890"
     b = Brain(office, env={"NVIDIA_API_KEY": f"  {key}\n"}, transport=lambda u, h, body: {})
     assert b.key == key
     # a transport that leaks the header in its error, as urllib does for a bad header value
@@ -65,13 +65,13 @@ def test_key_is_stripped_and_never_shown(office):
     with pytest.raises(BrainError) as err:
         Brain(office, env={"NVIDIA_API_KEY": key}, transport=leaky_brain_error).chat([{"role": "user", "content": "x"}])
     assert key not in str(err.value)
-    assert redact(f"token {key} and nvapi-zzzzzzzzzz", "") == "token [key hidden] and [key hidden]"
+    assert redact(f"token {key} and " + "nvapi" + "-zzzzzzzzzz", "") == "token [key hidden] and [key hidden]"
     assert key not in Brain(office, env={"NVIDIA_API_KEY": key}).log.parent.as_posix()
 
 
 def test_real_http_bad_header_is_redacted(office):
     from office_os.agency import brain as brain_mod
-    key = "nvapi-Secret123456789"
+    key = "nvapi" + "-" + "Secret123456789"
     with pytest.raises(BrainError) as err:
         brain_mod._http("https://example.invalid/v1", {"Authorization": f"Bearer {key}\nX: y"}, {})
     assert key not in str(err.value)

@@ -1,0 +1,126 @@
+"""How each piece compares with what the agencies sell, feature by feature.
+
+`THEIRS` lists what each agency says it offers on its own public pages (read
+Dec 24 2026; sources below). `OURS` lists what Office's piece does, and for
+each feature the test that proves it. A piece is **ahead** only when:
+
+  * every feature the agencies list is covered by ours (no gaps), and
+  * ours has at least one feature theirs don't list, and
+  * every test named as evidence ran and passed.
+
+Price isn't scored: theirs are quoted per project, ours costs nothing but the
+model calls. The owner's rule is to deploy a piece only once it is ahead.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, List
+
+SOURCES = {
+    "Satva Solutions": "https://satvasolutions.com/n8n-workflow-automation-services",
+    "InfyOm Technologies": "https://infyom.com/services/n8n-workflow-automation-services",
+    "RisonAI Tech": "https://clutch.co/profile/rison-ai-tech",
+    "AI Garage": "owner's pilot plan notes, Dec 17 2026 (site not re-read)",
+    "n8n human-in-the-loop": "https://docs.n8n.io/advanced-ai/human-in-the-loop-tools",
+}
+
+# feature key -> (plain words, who offers it)
+THEIRS: Dict[str, Dict[str, tuple]] = {
+    "dashboard": {
+        "approve_tool_calls": ("a person approves or declines an AI action before it runs", "n8n human-in-the-loop"),
+        "approve_in_chat_apps": ("approvals in Slack, email, Telegram and other chat apps", "n8n human-in-the-loop"),
+    },
+    "whatsapp": {
+        "business_api_bot": ("WhatsApp Business API chatbot", "RisonAI Tech"),
+        "ask_before_action": ("asks a person before each action", "AI Garage"),
+        "knowledge_answers": ("answers from the business's own information (RAG)", "RisonAI Tech"),
+        "human_handoff": ("hands the chat to a person", "InfyOm Technologies"),
+        "crm_sync": ("syncs chats and leads to a CRM", "RisonAI Tech"),
+        "voice_agents": ("voice agents for bookings and reservations", "InfyOm Technologies"),
+        "templates_outside_window": ("sends approved templates outside the 24-hour window", "RisonAI Tech"),
+    },
+    "accounting": {
+        "bank_reconciliation": ("bank reconciliation", "Satva Solutions"),
+        "accounting_integrations": ("QuickBooks, Xero, Zoho Books and other accounting apps", "Satva Solutions"),
+        "erp_integrations": ("SAP, NetSuite, Sage, Odoo, Dynamics 365", "Satva Solutions"),
+        "invoice_processing": ("invoice capture and processing", "Satva Solutions"),
+        "ap_ar": ("payables and receivables automation", "Satva Solutions"),
+        "financial_close": ("month-end close", "Satva Solutions"),
+        "expense_management": ("expense management", "Satva Solutions"),
+        "reporting": ("financial reports", "Satva Solutions"),
+    },
+    "pipelines": {
+        "agent_workflows": ("LLM agent workflows", "RisonAI Tech"),
+        "approval_checkpoints": ("approval checkpoints inside workflows", "RisonAI Tech"),
+        "multi_agent": ("multi-agent systems", "RisonAI Tech"),
+        "app_integrations": ("300+ app integrations through n8n", "InfyOm Technologies"),
+        "visual_editor": ("a visual workflow editor (n8n)", "InfyOm Technologies"),
+        "self_hosting_upkeep": ("self-hosted setup, monitoring, backups and upkeep", "InfyOm Technologies"),
+    },
+}
+
+# feature key -> (plain words, test that proves it). Keys shared with THEIRS cover theirs.
+OURS: Dict[str, Dict[str, tuple]] = {
+    "dashboard": {
+        "approve_tool_calls": ("every check approved or declined on one page, with the person's own words",
+                               "test_dashboard_decides_check_with_words"),
+        "deploy_gate": ("a release can't go live until it's verified, ahead and approved",
+                        "test_release_gate_order"),
+        "single_use_yes": ("an approved check runs once, and an old yes expires",
+                           "test_check_runs_once_and_expires"),
+    },
+    "whatsapp": {
+        "business_api_bot": ("WhatsApp Cloud API webhook and sender", "test_cloud_sender_body"),
+        "ask_before_action": ("every reply waits for a person's yes", "test_reply_waits_for_yes"),
+        "knowledge_answers": ("answers only from the business's own notes", "test_prompt_uses_notes"),
+        "human_handoff": ("media and unclear chats go to a person", "test_media_goes_to_person"),
+        "approve_from_whatsapp": ("the owner approves by replying YES 12 on WhatsApp", "test_owner_yes_on_whatsapp"),
+        "safe_auto_intents": ("the owner can let named low-risk intents go out alone", "test_auto_intent_policy"),
+        "opt_out": ("STOP opts a number out for good", "test_stop_opts_out"),
+        "window_rule": ("refuses free text outside the 24-hour window", "test_window_refused"),
+        "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
+    },
+    "accounting": {
+        "bank_reconciliation": ("four-pass matching: reference, amount, split payouts, leftovers",
+                                "test_reconcile_four_passes"),
+        "gst_checks": ("GSTIN check digit, CGST/SGST vs IGST, rates, totals, duplicates",
+                       "test_gst_invoice_checks"),
+        "journal_with_yes": ("suggested journal entries wait for a yes, then export as CSV",
+                             "test_journal_needs_yes"),
+    },
+    "pipelines": {
+        "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),
+        "approval_checkpoints": ("runs pause at an approval and resume after", "test_pipeline_pauses_and_resumes"),
+        "writes_need_yes": ("a tool that writes can't run without an approval before it",
+                            "test_write_tool_needs_approval"),
+        "call_budget": ("each run has a brain-call budget", "test_pipeline_budget"),
+    },
+}
+
+
+def score(piece: str, passed: Iterable[str]) -> Dict[str, Any]:
+    if piece not in THEIRS:
+        raise ValueError(f"no comparison for {piece!r}")
+    passed = set(passed)
+    theirs, ours = THEIRS[piece], OURS[piece]
+    gaps = [{"feature": k, "what": v[0], "who": v[1]} for k, v in theirs.items() if k not in ours]
+    extras = [{"feature": k, "what": v[0]} for k, v in ours.items() if k not in theirs]
+    unproven = [{"feature": k, "test": v[1]} for k, v in ours.items() if v[1] not in passed]
+    ahead = not gaps and bool(extras) and not unproven
+    if ahead:
+        verdict = f"ahead: covers all {len(theirs)} of theirs and adds {len(extras)}"
+    else:
+        bits = []
+        if gaps:
+            bits.append(f"{len(gaps)} of their features missing")
+        if unproven:
+            bits.append(f"{len(unproven)} of ours not proven by a passing test")
+        if not extras:
+            bits.append("nothing extra over theirs")
+        verdict = "not ahead yet: " + ", ".join(bits)
+    return {"piece": piece, "ahead": ahead, "verdict": verdict,
+            "covered": [k for k in theirs if k in ours], "gaps": gaps, "extras": extras,
+            "unproven": unproven, "sources": SOURCES}
+
+
+def evidence_tests(piece: str) -> List[str]:
+    return [v[1] for v in OURS[piece].values()]

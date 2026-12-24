@@ -1,0 +1,328 @@
+"""WhatsApp Business agent that drafts, then asks a person before it acts.
+
+Flow for each incoming customer message (WhatsApp Cloud API webhook):
+
+  1. The webhook's X-Hub-Signature-256 is checked against the app secret;
+     anything unsigned or wrongly signed is dropped.
+  2. A message seen before (same WhatsApp message id) is skipped, so Meta's
+     retries never draft twice.
+  3. STOP / UNSUBSCRIBE opts the number out: nothing is ever drafted for it
+     again until it writes START.
+  4. The brain reads the last few turns and the business's own knowledge
+     notes and answers in JSON: intent, reply, action (reply, handoff, none)
+     and how sure it is.
+  5. The reply becomes a human check. Nothing reaches the customer until a
+     person approves it on the dashboard, or by replying "YES 12" / "NO 12"
+     from an owner number. The owner can let named low-risk intents (say,
+     opening hours) go out alone by writing a policy; anything else asks.
+  6. Before sending, the 24-hour customer-care window is checked: outside it
+     WhatsApp only allows approved templates, so a free-text reply is refused.
+
+Phone numbers are masked in every summary and log line.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import parse_qs, urlsplit
+
+from . import checks
+from .brain import BrainError
+from .store import Store, agency_root
+
+GRAPH = "https://graph.facebook.com/v21.0"
+WINDOW = 24 * 3600
+STOP_WORDS = {"stop", "unsubscribe", "stop all", "cancel"}
+START_WORDS = {"start", "unstop", "subscribe"}
+ACTIONS = ("reply", "handoff", "none")
+DECIDE_RE = re.compile(r"^\s*(yes|no|y|n|approve|decline)\s*#?(\d+)\b\s*(.*)$", re.I)
+MAX_TURNS = 10
+MAX_BODY = 1_000_000
+
+
+def mask(number: str) -> str:
+    digits = re.sub(r"\D", "", str(number))
+    return ("+" + digits[:2] + "•" * max(0, len(digits) - 6) + digits[-4:]) if len(digits) > 6 else "•••"
+
+
+def verify_signature(app_secret: str, body: bytes, header: Optional[str]) -> bool:
+    if not app_secret or not header or not header.startswith("sha256="):
+        return False
+    want = hmac.new(app_secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, header.split("=", 1)[1].strip())
+
+
+@dataclass
+class Incoming:
+    msg_id: str
+    sender: str
+    name: str
+    text: str
+    ts: float
+    kind: str
+
+
+def parse_webhook(payload: Dict[str, Any]) -> List[Incoming]:
+    """Pull the customer messages out of a Cloud API webhook payload."""
+    out: List[Incoming] = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            value = change.get("value") or {}
+            names = {c.get("wa_id"): (c.get("profile") or {}).get("name", "")
+                     for c in value.get("contacts") or []}
+            for m in value.get("messages") or []:
+                kind = m.get("type", "")
+                if kind == "text":
+                    text = (m.get("text") or {}).get("body", "")
+                elif kind == "button":
+                    text = (m.get("button") or {}).get("text", "")
+                elif kind == "interactive":
+                    i = m.get("interactive") or {}
+                    text = ((i.get("button_reply") or i.get("list_reply") or {}).get("title", ""))
+                else:
+                    text = ""  # media, location, etc.: handed to a person, not drafted
+                try:
+                    ts = float(m.get("timestamp", time.time()))
+                except (TypeError, ValueError):
+                    ts = time.time()
+                out.append(Incoming(str(m.get("id", "")), str(m.get("from", "")),
+                                    names.get(m.get("from"), ""), text.strip(), ts, kind))
+    return out
+
+
+Sender = Callable[[str, str], Dict[str, Any]]
+
+
+class CloudAPISender:
+    """Sends a text through the WhatsApp Cloud API. Token from WHATSAPP_TOKEN."""
+
+    def __init__(self, phone_number_id: str, token: str, transport=None):
+        if not phone_number_id or not token:
+            raise ValueError("set WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TOKEN")
+        self.url = f"{GRAPH}/{phone_number_id}/messages"
+        self.token = token
+        self.transport = transport
+
+    def __call__(self, to: str, text: str) -> Dict[str, Any]:
+        body = {"messaging_product": "whatsapp", "to": to, "type": "text",
+                "text": {"preview_url": False, "body": text}}
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        if self.transport:
+            return self.transport(self.url, headers, body)
+        req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers=headers,
+                                     method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"WhatsApp answered {exc.code}")
+
+
+@dataclass
+class AgentConfig:
+    business: str = "our business"
+    knowledge: str = ""                # the business's own notes: hours, prices, policies
+    owner_numbers: frozenset = frozenset()
+    auto_intents: Dict[str, str] = field(default_factory=dict)  # intent -> owner's own words
+    auto_confidence: float = 0.85
+    notify_owner: bool = False         # send the owner a "check #n" message on WhatsApp
+
+
+SYSTEM = (
+    "You answer WhatsApp messages for {business}. Use only the business notes below; if the "
+    "notes don't answer it, say a person will reply and set action to handoff. Never promise "
+    "prices, refunds or dates the notes don't state. Reply in the customer's language, in at "
+    "most three short sentences. Answer only with JSON: {{\"intent\": short_snake_case, "
+    "\"reply\": text, \"action\": \"reply\"|\"handoff\"|\"none\", \"confidence\": 0..1}}.\n"
+    "Business notes:\n{knowledge}")
+
+
+class WhatsAppAgent:
+    def __init__(self, settings, brain, sender: Optional[Sender], config: AgentConfig,
+                 clock: Callable[[], float] = time.time):
+        self.s, self.brain, self.send, self.cfg, self.clock = settings, brain, sender, config, clock
+        root = agency_root(settings)
+        self.seen = Store(root, "wa_seen")
+        self.people = Store(root, "wa_people")
+
+    # --- people and history ---
+    def _person(self, number: str) -> Dict[str, Any]:
+        found = self.people.find(number=number)
+        if found:
+            return found[0]
+        return self.people.add({"number": number, "opted_out": False, "turns": [],
+                                "last_inbound": 0.0})
+
+    def _note_turn(self, number: str, role: str, text: str, inbound_ts: Optional[float] = None):
+        p = self._person(number)
+
+        def change(item):
+            item["turns"] = (item.get("turns") or [])[-(MAX_TURNS - 1):] + [{"role": role, "text": text}]
+            if inbound_ts:
+                item["last_inbound"] = max(item.get("last_inbound", 0.0), inbound_ts)
+            return item
+        return self.people.update(p["id"], change)
+
+    def _set_opt(self, number: str, out: bool):
+        p = self._person(number)
+        return self.people.update(p["id"], lambda i: dict(i, opted_out=out))
+
+    # --- the webhook ---
+    def handle(self, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+        results = []
+        for msg in parse_webhook(payload):
+            if not msg.msg_id or self.seen.find(msg_id=msg.msg_id):
+                results.append({"skipped": "seen", "msg_id": msg.msg_id})
+                continue
+            self.seen.add({"msg_id": msg.msg_id})
+            results.append(self._one(msg))
+        return results
+
+    def _one(self, msg: Incoming) -> Dict[str, Any]:
+        if msg.sender in self.cfg.owner_numbers:
+            m = DECIDE_RE.match(msg.text)
+            if m:
+                yes = m.group(1).lower() in ("yes", "y", "approve")
+                return self.owner_decides(int(m.group(2)), yes, msg.text, f"whatsapp:{mask(msg.sender)}")
+        low = msg.text.lower().strip()
+        if low in STOP_WORDS:
+            self._set_opt(msg.sender, True)
+            return {"opted_out": mask(msg.sender)}
+        if low in START_WORDS:
+            self._set_opt(msg.sender, False)
+        person = self._person(msg.sender)
+        if person.get("opted_out"):
+            return {"skipped": "opted out", "who": mask(msg.sender)}
+        person = self._note_turn(msg.sender, "customer", msg.text or f"[{msg.kind}]", msg.ts)
+        if not msg.text:
+            c = checks.ask(self.s, "whatsapp", "whatsapp.handoff", {"to": msg.sender, "kind": msg.kind},
+                           f"{msg.name or mask(msg.sender)} sent a {msg.kind}; a person should look",
+                           risk="low", ref=msg.msg_id)
+            return {"check": c["id"], "action": "handoff"}
+        return self._draft(msg, person)
+
+    def _draft(self, msg: Incoming, person: Dict[str, Any]) -> Dict[str, Any]:
+        history = "\n".join(f"{t['role']}: {t['text']}" for t in person.get("turns", []))
+        messages = [{"role": "system", "content": SYSTEM.format(business=self.cfg.business,
+                                                               knowledge=self.cfg.knowledge or "(none)")},
+                    {"role": "user", "content": history}]
+        try:
+            plan = self.brain.chat_json(messages, tier="fast", purpose="whatsapp draft")
+        except BrainError as exc:
+            c = checks.ask(self.s, "whatsapp", "whatsapp.handoff", {"to": msg.sender},
+                           f"Couldn't draft a reply to {msg.name or mask(msg.sender)} ({exc}); "
+                           "a person should answer", risk="low", ref=msg.msg_id)
+            return {"check": c["id"], "action": "handoff"}
+        action = plan.get("action") if plan.get("action") in ACTIONS else "handoff"
+        reply = str(plan.get("reply") or "").strip()[:1000]
+        intent = re.sub(r"[^a-z0-9_]", "", str(plan.get("intent") or "unknown").lower())[:40] or "unknown"
+        try:
+            sure = float(plan.get("confidence", 0))
+        except (TypeError, ValueError):
+            sure = 0.0
+        if action == "none" or not reply:
+            return {"action": "none", "intent": intent}
+        who = msg.name or mask(msg.sender)
+        c = checks.ask(self.s, "whatsapp", "whatsapp.send",
+                       {"to": msg.sender, "text": reply, "intent": intent, "handoff": action == "handoff"},
+                       f"Reply to {who} ({intent}): {reply}", risk="low" if action == "reply" else "medium",
+                       ref=msg.msg_id)
+        out = {"check": c["id"], "action": action, "intent": intent, "confidence": sure}
+        rule = self.cfg.auto_intents.get(intent)
+        if rule and action == "reply" and sure >= self.cfg.auto_confidence:
+            checks.decide(self.s, c["id"], True, rule, "policy")
+            out["sent"] = self.carry_out(c["id"])
+        elif self.cfg.notify_owner and self.send:
+            for owner in self.cfg.owner_numbers:
+                self.send(owner, f"Check #{c['id']}: {c['summary'][:300]}\nReply YES {c['id']} or NO {c['id']}.")
+        return out
+
+    # --- deciding and sending ---
+    def owner_decides(self, n: int, yes: bool, said: str, who: str) -> Dict[str, Any]:
+        try:
+            c = checks.decide(self.s, n, yes, said, who)
+        except checks.CheckError as exc:
+            return {"error": str(exc)}
+        if yes:
+            return {"check": n, "approved": True, "sent": self.carry_out(n)}
+        return {"check": n, "approved": False}
+
+    def carry_out(self, n: int) -> Dict[str, Any]:
+        c = checks.claim(self.s, n)
+        if c["action"] == "whatsapp.handoff":
+            return checks.finish(self.s, n, True, "handed to a person")
+        if c["action"] != "whatsapp.send":
+            return checks.finish(self.s, n, False, f"not a WhatsApp action: {c['action']}")
+        to, text = c["args"]["to"], c["args"]["text"]
+        person = self._person(to)
+        if person.get("opted_out"):
+            return checks.finish(self.s, n, False, "the customer opted out")
+        if self.clock() - float(person.get("last_inbound", 0)) > WINDOW:
+            return checks.finish(self.s, n, False, "outside WhatsApp's 24-hour window; needs a template")
+        if not self.send:
+            return checks.finish(self.s, n, False, "no WhatsApp sender configured")
+        try:
+            sent = self.send(to, text)
+        except Exception as exc:  # the API said no: keep the reason, don't retry blindly
+            return checks.finish(self.s, n, False, f"send failed: {exc}")
+        self._note_turn(to, "business", text)
+        return checks.finish(self.s, n, True, {"message_id": ((sent or {}).get("messages") or [{}])[0].get("id")})
+
+
+# --- a small webhook server, separate from the dashboard so its auth stays strict ---
+def make_webhook_handler(agent: WhatsAppAgent, app_secret: str, verify_token: str):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, status, body=b"", ctype="text/plain"):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):  # Meta's subscription check
+            q = {k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            if (q.get("hub.mode") == "subscribe" and verify_token
+                    and hmac.compare_digest(q.get("hub.verify_token", ""), verify_token)):
+                return self._send(HTTPStatus.OK, q.get("hub.challenge", "").encode())
+            return self._send(HTTPStatus.FORBIDDEN)
+
+        def do_POST(self):
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                n = -1
+            if n < 0 or n > MAX_BODY:
+                return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            body = self.rfile.read(n)
+            if not verify_signature(app_secret, body, self.headers.get("X-Hub-Signature-256")):
+                return self._send(HTTPStatus.UNAUTHORIZED)
+            try:
+                payload = json.loads(body.decode())
+            except ValueError:
+                return self._send(HTTPStatus.BAD_REQUEST)
+            results = agent.handle(payload if isinstance(payload, dict) else {})
+            return self._send(HTTPStatus.OK, json.dumps({"handled": len(results)}).encode(),
+                              "application/json")
+    return Handler
+
+
+def serve_webhook(agent: WhatsAppAgent, host: str = "127.0.0.1", port: int = 4790,
+                  env: Optional[Dict[str, str]] = None) -> ThreadingHTTPServer:
+    env = dict(os.environ if env is None else env)
+    secret, token = env.get("WHATSAPP_APP_SECRET", ""), env.get("WHATSAPP_VERIFY_TOKEN", "")
+    if not secret or not token:
+        raise ValueError("set WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN")
+    return ThreadingHTTPServer((host, port), make_webhook_handler(agent, secret, token))

@@ -1,0 +1,129 @@
+"""python3 -m office_os.agency <command>
+
+  checks [--status pending]          what waits on a person
+  decide ID approve|decline --said "your words"
+  releases                           every release and where it stands
+  verify PIECE [--repo DIR]          run PIECE's tests, score it, record a release
+  release-decide ID approve|decline --said "your words" [--override]
+  reconcile BANK.csv BOOKS.csv [--ask]   match a bank statement to the books
+  gst INVOICES.csv                   check GST invoices
+  whatsapp-webhook [--port 4790]     run the WhatsApp webhook (needs its env vars)
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import List, Optional
+
+from .. import config
+from . import accounting, checks, comparison, releases
+
+
+def _print(v) -> None:
+    print(json.dumps(v, indent=2, default=str))
+
+
+def run_tests(repo: Path, piece: str):
+    test_file = repo / "tests" / f"test_agency_{piece}.py"
+    if not test_file.is_file():
+        raise SystemExit(f"no tests at {test_file}")
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "junit.xml"
+        proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                               str(test_file), f"--junitxml={report}"], cwd=str(repo),
+                              capture_output=True, text=True)
+        passed, failed = [], []
+        if report.is_file():
+            for case in ET.parse(report).getroot().iter("testcase"):
+                bad = any(child.tag in ("failure", "error") for child in case)
+                skipped = any(child.tag == "skipped" for child in case)
+                if skipped:
+                    continue
+                (failed if bad else passed).append(case.get("name", "").split("[")[0])
+    if not passed and not failed:
+        failed = ["pytest didn't run: " + (proc.stdout + proc.stderr).strip()[-200:]]
+    return passed, failed
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(prog="office_os.agency")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("checks"); p.add_argument("--status")
+    p = sub.add_parser("decide"); p.add_argument("id"); p.add_argument("verb", choices=["approve", "decline"])
+    p.add_argument("--said", required=True)
+    sub.add_parser("releases")
+    p = sub.add_parser("verify"); p.add_argument("piece", choices=releases.PIECES)
+    p.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
+    p = sub.add_parser("release-decide"); p.add_argument("id")
+    p.add_argument("verb", choices=["approve", "decline"]); p.add_argument("--said", required=True)
+    p.add_argument("--override", action="store_true")
+    p = sub.add_parser("reconcile"); p.add_argument("bank"); p.add_argument("books")
+    p.add_argument("--window", type=int, default=3); p.add_argument("--ask", action="store_true")
+    p = sub.add_parser("gst"); p.add_argument("invoices")
+    p = sub.add_parser("whatsapp-webhook"); p.add_argument("--port", type=int, default=4790)
+    p.add_argument("--host", default="127.0.0.1")
+    args = ap.parse_args(argv)
+    s = config.load()
+    who = os.environ.get("USER", "owner") + "@cli"
+    try:
+        if args.cmd == "checks":
+            _print(checks.listing(s, args.status))
+        elif args.cmd == "decide":
+            _print(checks.decide(s, args.id, args.verb == "approve", args.said, who))
+        elif args.cmd == "releases":
+            _print(releases.listing(s))
+        elif args.cmd == "verify":
+            repo = Path(args.repo)
+            commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo), capture_output=True,
+                                    text=True).stdout.strip() or "unknown"
+            passed, failed = run_tests(repo, args.piece)
+            comp = comparison.score(args.piece, passed)
+            r = releases.register(s, args.piece, commit)
+            tests = {"passed": len(passed), "failed": len(failed), "failures": failed[:20]}
+            try:
+                _print(releases.verify(s, r["id"], tests, comp))
+            except releases.ReleaseError as exc:
+                print(f"not verified: {exc}", file=sys.stderr)
+                _print({"release": r["id"], "tests": tests, "comparison": comp})
+                return 1
+        elif args.cmd == "release-decide":
+            _print(releases.decide(s, args.id, args.verb == "approve", args.said, who, args.override))
+        elif args.cmd == "reconcile":
+            bank = accounting.read_lines(Path(args.bank).read_text(), "bank")
+            books = accounting.read_lines(Path(args.books).read_text(), "books")
+            out = accounting.reconcile(bank, books, args.window)
+            if args.ask:
+                out["checks"] = [c["id"] for c in accounting.ask_to_post(s, out)]
+            _print(out)
+        elif args.cmd == "gst":
+            with open(args.invoices, newline="") as fh:
+                _print(accounting.check_invoices(csv.DictReader(fh)))
+        elif args.cmd == "whatsapp-webhook":
+            from .brain import Brain
+            from .whatsapp import AgentConfig, CloudAPISender, WhatsAppAgent, serve_webhook
+            owners = frozenset(n.strip() for n in os.environ.get("WHATSAPP_OWNER_NUMBERS", "").split(",") if n.strip())
+            notes_file = os.environ.get("WHATSAPP_NOTES_FILE", "")
+            notes = Path(notes_file).read_text() if notes_file else ""
+            sender = CloudAPISender(os.environ.get("WHATSAPP_PHONE_NUMBER_ID", ""),
+                                    os.environ.get("WHATSAPP_TOKEN", ""))
+            agent = WhatsAppAgent(s, Brain(s), sender, AgentConfig(
+                business=os.environ.get("WHATSAPP_BUSINESS_NAME", "our business"),
+                knowledge=notes, owner_numbers=owners))
+            server = serve_webhook(agent, args.host, args.port)
+            print(f"WhatsApp webhook on http://{args.host}:{args.port}/ (put it behind HTTPS)")
+            server.serve_forever()
+    except (checks.CheckError, releases.ReleaseError, accounting.AccountingError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

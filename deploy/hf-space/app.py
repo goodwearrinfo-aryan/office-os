@@ -78,6 +78,57 @@ def tick(show_all):
 
 
 
+def _safe(fn):
+    def run(*a):
+        try:
+            return fn(*a)
+        except Exception as exc:  # shown to the owner, never a stack trace
+            return {"error": str(exc)}
+    return run
+
+
+def accounting_more():
+    from office_os.agency import accounting_tab as acct
+    with gr.Accordion("Capture an invoice or bill (PDF, text or photo)", open=False):
+        doc = gr.File(label="Invoice or bill", type="filepath")
+        kind = gr.Radio(["bill", "invoice"], value="bill", label="It is a")
+        cap = gr.JSON(label="What was read, and what needs a look")
+        gr.Button("Read it").click(_safe(lambda f, k: acct.capture_file(S, f, k) if f else {"error": "add a file"}),
+                                   [doc, kind], cap)
+    with gr.Accordion("Receivables and payables", open=False):
+        side = gr.Radio(["invoice", "bill"], value="invoice", label="Who owes")
+        age = gr.JSON(label="Aging")
+        gr.Button("Show aging").click(_safe(lambda k: acct.aging(S, k)), side, age)
+        bank2 = gr.File(label="Bank statement (CSV) to match against open invoices and bills", type="filepath")
+        m = gr.JSON(label="Matched receipts and payments (each waits on Approvals)")
+        gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
+        rem = gr.JSON(label="Reminders")
+        gr.Button("Draft reminders for late customers").click(_safe(lambda: acct.draft_reminders(S)), None, rem)
+    with gr.Accordion("Expenses", open=False):
+        with gr.Row():
+            emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")
+        cat, desc = gr.Textbox(label="Category (blank to guess)"), gr.Textbox(label="What for")
+        rec = gr.File(label="Receipt", type="filepath")
+        eo = gr.JSON(label="Claim")
+        gr.Button("Submit claim").click(_safe(lambda *a: acct.submit_expense(S, *a)), [emp, day, amt, cat, desc, rec], eo)
+    with gr.Accordion("Reports", open=False):
+        name = gr.Dropdown(list(acct.REPORTS), value="profit and loss", label="Report")
+        with gr.Row():
+            a, b = gr.Textbox(label="From (blank: 1 April)"), gr.Textbox(label="To (blank: today)")
+        ro = gr.JSON(label="Report")
+        gr.Button("Run").click(_safe(lambda n, x, y: acct.report(S, n, x, y)), [name, a, b], ro)
+    with gr.Accordion("Month-end close", open=False):
+        month = gr.Textbox(label="Month (YYYY-MM)")
+        askit = gr.Checkbox(label="Put suggested accruals and depreciation on the Approvals tab", value=False)
+        co = gr.JSON(label="Checklist")
+        gr.Button("Run the checklist").click(_safe(lambda mo, q: acct.month_close(S, mo, q)), [month, askit], co)
+    with gr.Accordion("Connected apps (Tally, Zoho Books, QuickBooks, Xero, Odoo, ERPNext, Business Central)",
+                      open=False):
+        cs = gr.JSON(label="Which apps have their settings (Space secrets)")
+        gr.Button("Check").click(_safe(lambda: acct.connectors_status()), None, cs)
+        gr.Markdown("Pushing an entry into an app always waits on the Approvals tab first.")
+
+
 with gr.Blocks(title="Office") as demo:
     gr.Markdown("# Office\nEverything in one place. Nothing runs, sends or goes live until you say yes here, "
                 "in your own words.")
@@ -99,6 +150,7 @@ with gr.Blocks(title="Office") as demo:
         inv = gr.File(label="Invoices (CSV) for GST checks", type="filepath")
         gst_out = gr.JSON(label="GST checks")
         gr.Button("Check GST").click(lambda f: space.gst_file(f) if f else {"error": "add a file"}, inv, gst_out)
+        accounting_more()
     with gr.Tab("Agent pipelines"):
         gr.HTML(f'<iframe src="/gradio_api/file={EDITOR}/index.html" style="width:100%;height:560px;border:0"></iframe>')
         spec = gr.Code(label="Paste the editor's JSON to check it", language="json")

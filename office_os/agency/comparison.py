@@ -97,6 +97,27 @@ OURS: Dict[str, Dict[str, tuple]] = {
                        "test_gst_invoice_checks"),
         "journal_with_yes": ("suggested journal entries wait for a yes, then export as CSV",
                              "test_journal_needs_yes"),
+        "accounting_integrations": ("Tally (XML), Zoho Books, QuickBooks and Xero: read invoices and bills, "
+                                    "push approved journals", "test_tally_voucher_xml"),
+        "erp_integrations": ("Odoo, ERPNext and Business Central built in; SAP, NetSuite, Sage and others "
+                             "through an n8n, Zapier or Make webhook", "test_erp_webhook_bridge"),
+        "invoice_processing": ("invoice and bill capture from PDF, text or photo (NIM vision); code re-checks "
+                               "every figure the model reads", "test_invoice_capture_checks_the_model"),
+        "ap_ar": ("receivables and payables aging, bank receipts matched to invoices and bills, pay plan",
+                  "test_ap_ar_aging_and_receipts"),
+        "financial_close": ("month-end checklist with accruals and depreciation, then the month locks after a yes",
+                            "test_month_close_locks_after_yes"),
+        "expense_management": ("expense claims checked against a policy (limits, receipts, age, duplicates)",
+                               "test_expense_policy_rules"),
+        "reporting": ("trial balance, P&L, balance sheet, cash flow and a monthly GST summary",
+                      "test_reports_balance"),
+        "capture_without_model": ("invoice capture still works with no model or key, by rules",
+                                  "test_invoice_capture_without_model"),
+        "pushes_need_yes": ("nothing goes into Tally, Zoho or an ERP without an approved check, and only once",
+                            "test_push_needs_approved_check"),
+        "reminders_as_drafts": ("payment reminders are drafted for a yes, never sent on their own",
+                                "test_reminders_are_drafts"),
+        "expense_needs_yes": ("each claim and each reimbursement waits for a yes", "test_expense_needs_yes"),
     },
     "pipelines": {
         "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),

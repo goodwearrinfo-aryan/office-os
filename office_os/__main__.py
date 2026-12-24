@@ -34,6 +34,9 @@
                                               one model call on NVIDIA NIM
   python3 -m office_os think-usage            today's calls and tokens, by level
   python3 -m office_os think-models           model names the NIM endpoint serves
+  python3 -m office_os browse "goal" --url URL [--level fast|medium|deep]
+                                              the brain drives Office's browser
+  python3 -m office_os browse-log [--job ID]  what the browser did
 Add --json to any read command for raw JSON.
 """
 from __future__ import annotations
@@ -49,6 +52,7 @@ from typing import Any, List, Optional
 
 from . import (api, audit, auth, backup, bridge, config, digest, doctor, identity, mcp_server,
                metrics, notify, service, status, tenants, think, upgrades)
+from . import browser
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -214,6 +218,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("think-usage", help="today's model calls and tokens, by level")
     p.add_argument("--day"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("think-models", help="model names the NIM endpoint serves")
+    p = sub.add_parser("browse", help="the NIM brain drives Office's browser toward a goal")
+    p.add_argument("goal"); p.add_argument("--url", required=True)
+    p.add_argument("--level", choices=think.LEVELS, default="fast")
+    p = sub.add_parser("browse-log", help="what the browser did, newest last")
+    p.add_argument("--job"); p.add_argument("--limit", type=int, default=40)
 
     args = ap.parse_args(argv)
     try:
@@ -321,6 +330,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.cmd == "think-models":
             for name in think.models():
                 print(name)
+            return 0
+        if args.cmd == "browse":
+            result = browser.run_job(settings, args.goal, args.url, browser.PlaywrightBackend(),
+                                     level=args.level)
+            _print(result)
+            return 0 if result["status"] in ("done", "needs_you") else 1
+        if args.cmd == "browse-log":
+            path = settings.state / "browser.jsonl"
+            rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()] \
+                if path.is_file() else []
+            if args.job:
+                rows = [r for r in rows if r.get("job") == args.job]
+            for r in rows[-args.limit:]:
+                print(f"{_when(r.get('ts'))}  {r.get('job')} #{r.get('step')} "
+                      f"{'ok ' if r.get('ok') else 'NO '} {r.get('action'):6s} {r.get('host', '')} "
+                      f"{r.get('label', '')}" + (f"  ({r['detail']})" if r.get("detail") else ""))
+            if not rows:
+                print("Nothing logged yet.")
             return 0
         if args.cmd == "doctor":
             report = doctor.run(settings, check_port=not args.no_port)
@@ -467,7 +494,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print("Nothing logged yet.")
             return 0
     except (BrainUnavailable, bridge.BridgeError, api.ConfigError, auth.AuthError,
-            identity.IdentityError, backup.BackupError, think.ThinkError, ValueError) as exc:
+            identity.IdentityError, backup.BackupError, think.ThinkError, browser.BrowserError, ValueError) as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

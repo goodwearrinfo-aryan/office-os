@@ -14,6 +14,9 @@ top of both:
 * a **brain**: model calls to NVIDIA NIM (Nemotron 3.5 for everyday work,
   Kimi K3.1 Pro for hard thinking) with daily caps and a token log. See
   [docs/THINK.md](docs/THINK.md).
+* a **browser** the brain drives (Playwright, optional), with allowed sites,
+  no passwords and a stop before anything that pays, sends or signs. See
+  [docs/BROWSER.md](docs/BROWSER.md).
 * a **front door** that hands new work to the brain and the mini worker
   through their file inboxes, the same way they already take work
 

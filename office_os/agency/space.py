@@ -195,3 +195,45 @@ def reports_file(path: str) -> Dict[str, Any]:
     from . import books
     with open(path, newline="") as fh:
         return books.reports(csv.DictReader(fh))
+
+
+# --- the models at work ---
+def models_now(settings) -> str:
+    from . import orchestra
+    return orchestra.now_line(settings)
+
+
+def activity_rows(settings) -> List[List[Any]]:
+    import time as _t
+    from . import orchestra
+    return [[_t.strftime("%H:%M:%S", _t.gmtime(a["ts"])) + " UTC", a.get("model") or "-", a.get("kind", ""),
+             a.get("status", ""), a.get("note", "")] for a in orchestra.activity(settings)]
+
+
+def job_rows(settings) -> List[List[Any]]:
+    from . import orchestra
+    return [[j["id"], j["kind"], j["title"], j["status"], j.get("model", ""),
+             (j.get("output") or j.get("error") or "")[:600]] for j in orchestra.jobs(settings)]
+
+
+def plan_jobs(settings, check_pages: bool = False) -> str:
+    from . import orchestra, watch
+    made = orchestra.plan(settings, watch.check(settings) if check_pages else None)
+    return f"Queued {len(made)} new job(s)." if made else "Nothing new to queue."
+
+
+def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, transport=None) -> str:
+    """Hand up to n queued jobs to the models. Stops at the daily cap or when nothing waits."""
+    from . import orchestra
+    brain = Brain(settings, env=env, transport=transport)
+    if not brain.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet, so the models can't start."
+    done = 0
+    for _ in range(max(1, n)):
+        job = orchestra.run_next(settings, brain)
+        if job is None:
+            break
+        done += 1
+        if job["status"] == "failed" and "cap" in job.get("error", ""):
+            break
+    return f"Ran {done} job(s). " + orchestra.now_line(settings)

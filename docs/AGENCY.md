@@ -100,3 +100,15 @@ default branch, so it starts once this is merged.
 
 The Space works in a phone browser, and it can be added to the home screen
 as an app (the app serves a web-app manifest).
+
+## The models at work
+
+`orchestra.py` hands jobs to the free NIM models and logs what each does.
+Kimi (hard) writes build plans for every gap against the agencies, and for
+the next upgrade of pieces already ahead; Nemotron (fast) reads what's new on
+the agencies' pages and sums up checks waiting on you. The models only write
+plans and summaries; they never send, merge or deploy. The Space's "Models at
+work" tab shows the live log, runs one job a minute while it's open, and the
+keep-awake job runs three every half hour. All calls count against the daily
+cap. `compare-daily` re-scores every piece and re-reads the agencies' pages
+each morning, as its run summary.

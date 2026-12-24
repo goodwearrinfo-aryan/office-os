@@ -1,0 +1,43 @@
+from office_os.agency import checks, orchestra
+from office_os.agency.brain import BrainError, ScriptedBrain
+
+
+class Brainy(ScriptedBrain):
+    models = {"fast": "nvidia/nemotron-3.5-lightning-30b-a3b", "hard": "moonshotai/kimi-k3.1-pro"}
+    key = "nvapi" + "-" + "Zz9988776655"
+
+
+def test_models_get_jobs_and_the_log_says_what_they_do(office):
+    checks.ask(office, "whatsapp", "whatsapp.send", {}, "Reply to Priya: we open at 10", risk="low")
+    made = orchestra.plan(office, [{"agency": "InfyOm Technologies", "new": ["New: voice AI receptionist"]}])
+    kinds = [j["kind"] for j in made]
+    assert "upgrade" in kinds and "watch" in kinds and "triage" in kinds
+    assert orchestra.plan(office) == []  # nothing is planned twice
+    assert "waiting for a model" in orchestra.now_line(office)
+    answers = ["1. Add calls.py\n2. Test it"] * len(made)
+    brain = Brainy(answers)
+    while orchestra.run_next(office, brain):
+        pass
+    tiers = {c["purpose"]: c["tier"] for c in brain.calls}
+    assert tiers["orchestra:upgrade"] == "hard" and tiers["orchestra:watch"] == "fast"
+    log = orchestra.activity(office)
+    assert log[0]["status"] == "done"
+    assert any(a["model"] == "moonshotai/kimi-k3.1-pro" for a in log)
+    assert any(a["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b" for a in log)
+    assert any("is working on" in a["note"] for a in log)
+    assert all(j["status"] == "done" for j in orchestra.jobs(office))
+    assert "idle" in orchestra.now_line(office)
+
+
+def test_failed_job_is_logged_without_the_key(office):
+    orchestra.add(office, "triage", "Sum up checks", {"items": "#1 x"}, ref="t1")
+    brain = Brainy([BrainError("NIM answered 401 for " + Brainy.key, 401)])
+    job = orchestra.run_next(office, brain)
+    assert job["status"] == "failed" and Brainy.key not in job["error"]
+    assert Brainy.key not in str(orchestra.activity(office))
+    assert orchestra.run_next(office, brain) is None
+
+
+def test_same_job_is_not_planned_twice(office):
+    assert orchestra.add(office, "upgrade", "x", {"piece": "a", "goal": "b"}, ref="r")
+    assert orchestra.add(office, "upgrade", "x", {"piece": "a", "goal": "b"}, ref="r") is None

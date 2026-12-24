@@ -1,0 +1,154 @@
+"""Put the free NIM models to work, and keep a live log of what each one does.
+
+Jobs come from what Office already knows:
+  upgrade   a gap against the agencies (or, for a piece that's ahead, the next
+            upgrade): Kimi, the hard tier, writes a short build plan
+  watch     new lines on an agency's page: Nemotron, the fast tier, says
+            whether they're a new service and what it means for Office
+  triage    checks waiting on a person: Nemotron sums up what's waiting and
+            what looks risky
+
+The models only write: plans, summaries and advice, kept with the job and
+shown on the dashboard. They never send, book, merge or deploy anything.
+Every call counts against the brain's daily cap, so a busy day stops cleanly.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import checks, comparison
+from .brain import BrainError, redact
+from .store import Store, agency_root
+
+KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
+MAX_OUT = 4000
+
+PROMPTS = {
+    "upgrade": ("You are Office's lead engineer. Office is an open-source automation suite (Python, standard "
+                "library, NVIDIA NIM models). Write a short build plan, at most 8 numbered steps, to {goal} in "
+                "the {piece} piece. Name the files and tests to add. Plain words, no code."),
+    "watch": ("An automation agency, {agency}, added these lines to its public page:\n{lines}\n"
+              "In two sentences: is this a new service, and does Office's {piece} piece need an upgrade to match?"),
+    "triage": ("These actions wait for the owner's yes:\n{items}\nIn three short lines: what is waiting, "
+               "which one looks riskiest and why, and which can wait."),
+}
+
+
+def _jobs(settings) -> Store:
+    return Store(agency_root(settings), "jobs")
+
+
+def _log_path(settings) -> Path:
+    return Path(agency_root(settings)) / "activity.jsonl"
+
+
+def log(settings, job: Dict[str, Any], status: str, note: str, model: str = "") -> None:
+    p = _log_path(settings)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a") as fh:
+        fh.write(json.dumps({"ts": time.time(), "job": job.get("id"), "kind": job.get("kind"),
+                             "model": model, "status": status, "note": note[:300]}) + "\n")
+
+
+def activity(settings, limit: int = 50) -> List[Dict[str, Any]]:
+    try:
+        lines = _log_path(settings).read_text().splitlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for ln in reversed(lines):
+        try:
+            out.append(json.loads(ln))
+        except ValueError:
+            continue
+    return out
+
+
+def add(settings, kind: str, title: str, inputs: Dict[str, Any], ref: str) -> Optional[Dict[str, Any]]:
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+    store = _jobs(settings)
+    if any(j.get("ref") == ref and j["status"] in ("queued", "running", "done") for j in store.all()):
+        return None  # already planned or done
+    job = store.add({"kind": kind, "title": title, "inputs": inputs, "ref": ref, "status": "queued",
+                     "tier": KINDS[kind], "output": "", "model": "", "error": ""})
+    log(settings, job, "queued", title)
+    return job
+
+
+def plan(settings, watch_results: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Queue the jobs Office should give the models now. Returns the new ones."""
+    made = []
+    for piece in comparison.THEIRS:
+        s = comparison.score(piece, comparison.evidence_tests(piece))
+        if s["gaps"]:
+            for g in s["gaps"]:
+                made.append(add(settings, "upgrade", f"Plan how {piece} gets {g['what']}",
+                                {"piece": piece, "goal": f"add {g['what']} (offered by {g['who']})"},
+                                ref=f"upgrade:{piece}:{g['feature']}"))
+        else:
+            made.append(add(settings, "upgrade", f"Plan the next upgrade for {piece}",
+                            {"piece": piece, "goal": "add one feature none of the agencies offer yet, "
+                             "that a small Indian business would pay for"},
+                            ref=f"upgrade:{piece}:next:{time.strftime('%Y-%m-%d')}"))
+    for w in watch_results or []:
+        if w.get("new"):
+            made.append(add(settings, "watch", f"Read what's new on {w['agency']}'s page",
+                            {"agency": w["agency"], "lines": "\n".join(w["new"][:15]), "piece": "whole suite"},
+                            ref=f"watch:{w['agency']}:{hash(tuple(w['new']))}"))
+    waiting = checks.listing(settings, checks.PENDING)
+    if waiting:
+        made.append(add(settings, "triage", f"Sum up the {len(waiting)} check(s) waiting on you",
+                        {"items": "\n".join(f"#{c['id']} ({c['risk']}): {c['summary'][:160]}" for c in waiting[:20])},
+                        ref=f"triage:{','.join(str(c['id']) for c in waiting[:20])}"))
+    return [m for m in made if m]
+
+
+def run_next(settings, brain) -> Optional[Dict[str, Any]]:
+    """Give the oldest queued job to its model. Returns the finished job, or None if nothing waits."""
+    store = _jobs(settings)
+    queued = [j for j in store.all() if j["status"] == "queued"]
+    if not queued:
+        return None
+    job = queued[0]
+    model = getattr(brain, "models", {}).get(job["tier"], job["tier"])
+    store.update(job["id"], lambda j: dict(j, status="running", started_at=time.time(), model=model))
+    log(settings, job, "running", f"{model} is working on: {job['title']}", model)
+    prompt = PROMPTS[job["kind"]].format(**{k: v for k, v in job["inputs"].items()})
+    key = getattr(brain, "key", "")
+    try:
+        out = brain.chat([{"role": "user", "content": prompt}], tier=job["tier"],
+                         purpose=f"orchestra:{job['kind']}", max_tokens=700 if job["tier"] == "hard" else 250)
+    except BrainError as exc:
+        err = redact(str(exc), key)
+        done = store.update(job["id"], lambda j: dict(j, status="failed", error=err, finished_at=time.time()))
+        log(settings, job, "failed", err, model)
+        return done
+    model = getattr(brain, "models", {}).get(job["tier"], model)  # the model that answered
+    text = redact(out.strip(), key)[:MAX_OUT]
+    done = store.update(job["id"], lambda j: dict(j, status="done", output=text, model=model,
+                                                  finished_at=time.time()))
+    first = text.splitlines()[0] if text else "(no words)"
+    log(settings, job, "done", f"{model} finished: {first}", model)
+    return done
+
+
+def jobs(settings, limit: int = 30) -> List[Dict[str, Any]]:
+    return list(reversed(_jobs(settings).all()))[:limit]
+
+
+def now_line(settings) -> str:
+    """One plain sentence on what the models are doing right now."""
+    js = _jobs(settings).all()
+    running = [j for j in js if j["status"] == "running"]
+    queued = [j for j in js if j["status"] == "queued"]
+    done = [j for j in js if j["status"] == "done"]
+    if running:
+        j = running[-1]
+        return f"{j['model'] or j['tier']} is working on: {j['title']}. {len(queued)} more waiting, {len(done)} done."
+    if queued:
+        return f"{len(queued)} job(s) waiting for a model, {len(done)} done."
+    return f"The models are idle. {len(done)} job(s) done so far."

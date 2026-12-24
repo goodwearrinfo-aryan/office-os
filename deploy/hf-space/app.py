@@ -70,11 +70,26 @@ def on_release(n, said, verb, override, show_all, request: gr.Request):
 
 
 def run_jobs():
-    """Called by the keep-awake workflow: run due jobs, then save. Returns counts only."""
+    """Called by the keep-awake workflow: run due jobs, give the models work, then save."""
     from office_os.agency import approvers
     out = approvers.run_due(S, approvers.channels_from_env(S))
+    space.plan_jobs(S, check_pages=True)
+    models = space.run_models(S, n=3)
     SYNC.push("jobs")
-    return {"waiting": out["waiting"], "notified": len(out["notified"]), "channels": out["channels"]}
+    return {"waiting": out["waiting"], "notified": len(out["notified"]), "channels": out["channels"],
+            "models": models}
+
+
+def run_one():
+    msg = space.run_models(S, 1)
+    SYNC.push("models")
+    return space.models_now(S), space.activity_rows(S), space.job_rows(S), msg
+
+
+def models_tick():
+    msg = space.run_models(S, n=1) if space.Brain(S).key else space.models_now(S)
+    SYNC.push("models")
+    return space.models_now(S), space.activity_rows(S), space.job_rows(S), msg
 
 
 def tick(show_all):
@@ -93,6 +108,21 @@ CSS = """
 with gr.Blocks(title="Office") as demo:
     gr.Markdown("# Office\nEverything in one place. Nothing runs, sends or goes live until you say yes here, "
                 "in your own words.")
+    with gr.Tab("Models at work"):
+        now = gr.Markdown(space.models_now(S))
+        with gr.Row():
+            plan_btn = gr.Button("Find work for the models")
+            run_btn = gr.Button("Run one job now", variant="primary")
+        m_msg = gr.Markdown()
+        act = gr.Dataframe(headers=["When", "Model", "Job", "Status", "What it's doing"],
+                           value=space.activity_rows(S), interactive=False, label="Live log")
+        jobs_tbl = gr.Dataframe(headers=["#", "Kind", "Job", "Status", "Model", "What it wrote"],
+                                value=space.job_rows(S), interactive=False, label="Jobs", wrap=True)
+        m_outs = [now, act, jobs_tbl, m_msg]
+        plan_btn.click(lambda: (space.models_now(S), space.activity_rows(S), space.job_rows(S),
+                                space.plan_jobs(S, check_pages=True)), None, m_outs)
+        run_btn.click(run_one, None, m_outs)
+        gr.Timer(60).tick(models_tick, None, m_outs)
     with gr.Tab("Approvals"):
         approvals_tab()
     with gr.Tab("WhatsApp agent"):

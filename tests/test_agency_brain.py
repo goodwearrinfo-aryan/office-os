@@ -95,3 +95,34 @@ def test_retired_model_falls_back(office):
         raise BrainError("NIM answered 410", 410)
     with pytest.raises(BrainError, match="OFFICE_NIM_FAST_MODEL"):
         Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=all_gone).chat([{"role": "user", "content": "x"}])
+
+
+def test_thinking_models_answers_are_found(office):
+    from office_os.agency.brain import answer_text
+    msg = lambda **m: {"choices": [{"message": m, "finish_reason": "stop"}]}
+    assert answer_text(msg(content="ok")) == "ok"
+    assert answer_text(msg(content="<think>hmm</think>\nok")) == "ok"
+    assert answer_text(msg(content="", reasoning_content="Let me see.\nok")) == "ok"
+    assert answer_text(msg(content=None, reasoning='thinking... {"a": 1}')) == '{"a": 1}'
+    assert answer_text(msg(content=[{"type": "text", "text": "ok"}])) == "ok"
+    with pytest.raises(BrainError, match="ran out of tokens"):
+        answer_text({"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
+
+
+def test_fast_calls_turn_thinking_off_and_retry_without(office):
+    bodies = []
+
+    def transport(url, headers, body):
+        bodies.append(dict(body))
+        if "chat_template_kwargs" in body:
+            raise BrainError("NIM answered 400", 400)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}], max_tokens=5) == "ok"
+    assert bodies[0]["chat_template_kwargs"] == {"enable_thinking": False} and bodies[0]["max_tokens"] == 32
+    assert "chat_template_kwargs" not in bodies[1]
+    hard = []
+    Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+          transport=lambda u, h, body: hard.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
+        [{"role": "user", "content": "x"}], tier="hard")
+    assert "chat_template_kwargs" not in hard[0]

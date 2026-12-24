@@ -171,7 +171,7 @@ def test_brain(settings, env: Optional[Dict[str, str]] = None, transport=None) -
         return "No NVIDIA_API_KEY in this Space's secrets yet."
     try:
         out = b.chat([{"role": "user", "content": "Reply with the single word: ok"}], tier="fast",
-                     purpose="dashboard test", max_tokens=5, temperature=0)
+                     purpose="dashboard test", max_tokens=64, temperature=0)
     except Exception as exc:  # whatever went wrong, the page never shows the key
         return redact(f"The brain didn't answer: {exc}", b.key)
     u = b.usage_today()

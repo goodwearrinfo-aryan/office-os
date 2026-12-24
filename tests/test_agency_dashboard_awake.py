@@ -52,3 +52,10 @@ def test_run_due_notifies_and_counts(office):
     out = approvers.run_due(office, {"telegram": Ch()})
     assert out["waiting"] == 1 and out["notified"] == told and out["channels"] == ["telegram"]
     assert approvers.channels_from_env(office, {}) == {}
+
+
+def test_space_sync_workflow_only_from_default_branch():
+    wf = (ROOT / ".github" / "workflows" / "sync-hf-space.yml").read_text()
+    assert "github.ref_name == github.event.repository.default_branch" in wf
+    assert "secrets.HF_TOKEN" in wf and "vars.SPACE_ID" in wf and 'repo_type="space"' in wf
+    assert "$GITHUB_SHA" in wf and "contents: read" in wf

@@ -71,6 +71,18 @@ THEIRS: Dict[str, Dict[str, tuple]] = {
         "documentation": ("documentation and best practices", "Satva Solutions"),
         "migration": ("moves workflows from Zapier or Make to n8n", "InfyOm Technologies"),
     },
+    # Read Dec 24 2026. Neither page describes these in detail, so this comparison is thin.
+    "sales": {
+        "lead_generation": ("lead generation workflows", "InfyOm Technologies"),
+        "enquiry_capture": ("customers submit enquiries through an AI website", "RisonAI Tech"),
+        "crm": ("custom CRM systems and CRM integration", "RisonAI Tech"),
+        "lead_routing": ("lead routing in chatbot workflows", "InfyOm Technologies"),
+        "appointment_booking": ("books and reschedules appointments (by voice)", "InfyOm Technologies"),
+    },
+    "d2c": {
+        "ecommerce_automation": ("AI automation for e-commerce", "InfyOm Technologies"),
+        "shopify_automation": ("Shopify AI automation (no detail on the page)", "InfyOm Technologies"),
+    },
 }
 
 # feature key -> (plain words, test that proves it). Keys shared with THEIRS cover theirs.
@@ -171,6 +183,43 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "import_with_yes": ("imports a moved workflow, switched off, after a yes", "test_import_waits_for_yes"),
         "keeps_going_without_brain": ("a model outage or the daily cap never stops the check",
                                       "test_brain_failure_does_not_stop_the_check"),
+    },
+    "sales": {
+        "lead_generation": ("website, WhatsApp and Instagram leads in one list, one person one lead",
+                            "test_capture_merges_channels_into_one_lead"),
+        "enquiry_capture": ("website form enquiries captured with their UTM and referral code",
+                            "test_capture_merges_channels_into_one_lead"),
+        "crm": ("a lead list with stages, and duplicate contacts found and merged after a yes",
+                "test_crm_dedupe_proposes_merges"),
+        "lead_routing": ("hot, warm or cold from rules plus the NIM model, rules alone if it's down",
+                         "test_lead_scoring_rules_and_brain"),
+        "appointment_booking": ("free slots from busy times and working hours; booking waits (text, not voice)",
+                                "test_meeting_slots_skip_busy_and_weekends"),
+        "instant_reply": ("a first reply drafted the moment a lead arrives", "test_instant_first_reply_waits_for_yes"),
+        "followups_stop": ("follow-ups stop the moment the lead answers", "test_followups_stop_when_lead_answers"),
+        "opt_out_respected": ("opted-out, won and lost leads get nothing", "test_opt_out_and_closed_leads_get_nothing"),
+        "gst_quotes": ("quotes with CGST and SGST or IGST and Indian number grouping",
+                       "test_quote_gst_split_and_send_waits"),
+        "call_summaries": ("call notes with next steps and a follow-up date", "test_call_summary_by_hard_model"),
+        "quote_nudge": ("one nudge when a quote goes quiet", "test_quiet_quote_gets_one_nudge"),
+        "referrals": ("referral codes with leads and win rate", "test_referral_report_counts_wins"),
+    },
+    "d2c": {
+        "ecommerce_automation": ("COD checks, cart reminders, stock cover, courier choice, reorders",
+                                 "test_cod_confirmation_and_no_asks_to_cancel"),
+        "shopify_automation": ("reads Shopify order, checkout and inventory data as Shopify sends it",
+                               "test_abandoned_cart_needs_consent_and_skips_buyers"),
+        "marketplace_sync": ("Shopify, Myntra and Meesho listings checked against one master",
+                             "test_listing_sync_finds_mismatches"),
+        "low_stock": ("days of cover and reorder amounts from recent sales", "test_low_stock_days_of_cover"),
+        "price_watch": ("competitor prices that undercut yours", "test_competitor_undercut_flagged"),
+        "product_copy": ("copy checked against each marketplace's limits and banned claims, retried",
+                         "test_product_copy_checked_and_retried"),
+        "courier_choice": ("cheapest courier for the pincode with volumetric weight and COD fees",
+                           "test_cheapest_courier_with_volumetric_weight"),
+        "rto_risk": ("return-to-origin risk with reasons and what to do", "test_rto_risk_levels"),
+        "reorders": ("reorder reminders to opted-in customers and bought-together pairs",
+                     "test_reorder_reminders_and_bought_together"),
     },
 }
 

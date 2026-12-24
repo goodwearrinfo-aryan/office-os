@@ -128,6 +128,31 @@ with gr.Blocks(title="Office") as demo:
         runs = gr.Dataframe(headers=["#", "Pipeline", "Status", "Brain calls", "Note"],
                             value=space.run_rows(S), interactive=False)
         gr.Button("Refresh").click(lambda: space.run_rows(S), None, runs)
+    with gr.Tab("Sales and store"):
+        gr.Markdown("Leads from your website, WhatsApp and Instagram in one list. Every reply, follow-up, "
+                    "quote and listing change waits on the Approvals tab.")
+        leads_tbl = gr.Dataframe(headers=space.LEAD_COLUMNS, value=space.lead_rows(S), interactive=False)
+        sales_json = gr.JSON(value=space.sales_text(S), label="Pipeline")
+        due_msg = gr.Markdown()
+        with gr.Row():
+            gr.Button("Refresh").click(lambda: (space.lead_rows(S), space.sales_text(S)), None, [leads_tbl, sales_json])
+            gr.Button("Queue due follow-ups").click(lambda: space.sales_due(S), None, due_msg)
+        gr.Markdown("**Marketplace listings**: compare your master catalogue with a marketplace export.")
+        with gr.Row():
+            master = gr.File(label="Master catalogue (CSV)", type="filepath")
+            market_file = gr.File(label="Marketplace export (CSV)", type="filepath")
+            market = gr.Radio(["shopify", "myntra", "meesho"], value="myntra", label="Marketplace")
+        list_ask = gr.Checkbox(label="Put the fixes on the Approvals tab", value=False)
+        list_out = gr.JSON(label="What doesn't match")
+        gr.Button("Compare").click(
+            lambda a, b, m, k: space.listings_files(S, a, b, m, k) if a and b else {"error": "add both files"},
+            [master, market_file, market, list_ask], list_out)
+        with gr.Row():
+            inv = gr.File(label="Inventory (CSV)", type="filepath")
+            sold = gr.File(label="Last 30 days of sales (CSV: sku, qty)", type="filepath")
+        stock_out = gr.JSON(label="Running low")
+        gr.Button("Check stock").click(lambda a, b: space.stock_files(a, b) if a and b else {"error": "add both files"},
+                                       [inv, sold], stock_out)
     with gr.Tab("n8n upkeep"):
         gr.Markdown("Your n8n's health, failing workflows explained in plain words, and backups. "
                     "Switching off, retrying, restoring and upgrading wait on the Approvals tab.")

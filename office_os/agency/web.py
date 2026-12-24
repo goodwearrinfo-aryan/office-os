@@ -42,6 +42,9 @@ def route(settings, method: str, parts: List[str], query: Dict[str, str],
                 return HTTPStatus.NOT_FOUND, {"error": str(exc)}
         if rest == ["brain"]:
             return HTTPStatus.OK, Brain(settings).usage_today()
+        if rest == ["sales"]:
+            from .space import sales_text
+            return HTTPStatus.OK, sales_text(settings)
         if rest == ["n8n"]:
             from .space import n8n_summary
             return HTTPStatus.OK, n8n_summary(settings)

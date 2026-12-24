@@ -243,3 +243,40 @@ def migrate_file(settings, path: str, ask: bool = False) -> Dict[str, Any]:
         return {"workflows": out}
     except (ValueError, OSError) as exc:
         return {"error": str(exc)}
+
+
+# --- sales and leads, and the D2C store pack ---
+LEAD_COLUMNS = ["#", "Name", "Band", "Score", "Stage", "From", "Why"]
+
+
+def lead_rows(settings) -> List[List[Any]]:
+    from . import sales
+    return [[l["id"], l.get("name") or "", l.get("band", ""), l.get("score", ""), l.get("stage", ""),
+             ", ".join(l.get("sources", [])), "; ".join(l.get("why", []))[:120]]
+            for l in reversed(sales.leads(settings))]
+
+
+def sales_text(settings) -> Dict[str, Any]:
+    from . import sales
+    return sales.summary(settings)
+
+
+def sales_due(settings) -> str:
+    from . import sales
+    asked = sales.due(settings)
+    return f"{len(asked)} follow-up(s) or nudge(s) now wait on the Approvals tab."
+
+
+def listings_files(settings, master_path: str, market_path: str, market: str, ask: bool = False) -> Dict[str, Any]:
+    from . import d2c
+    diff = d2c.compare_listings(d2c.read_rows(Path(master_path).read_text()),
+                                d2c.read_rows(Path(market_path).read_text()), market)
+    if ask:
+        diff["checks"] = [c["id"] for c in d2c.ask_listing_fixes(settings, diff)]
+    return diff
+
+
+def stock_files(inventory_path: str, sales_path: str) -> List[Dict[str, Any]]:
+    from . import d2c
+    return d2c.stock_cover(d2c.read_rows(Path(inventory_path).read_text()),
+                           d2c.read_rows(Path(sales_path).read_text()))

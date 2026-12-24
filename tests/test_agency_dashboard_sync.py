@@ -58,7 +58,7 @@ def test_brain_button(office):
     out = space.test_brain(office, env=env, transport=lambda u, h, b: seen.append(b) or {
         "choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": 9}})
     assert out.startswith("The brain works.") and "1 of 200" in out and "nvapi" not in out
-    assert seen[0]["max_tokens"] == 5
+    assert seen[0]["max_tokens"] == 64 and seen[0]["chat_template_kwargs"] == {"enable_thinking": False}
     assert space.test_brain(office, env={}).startswith("No NVIDIA_API_KEY")
     from office_os.agency.brain import BrainError
 

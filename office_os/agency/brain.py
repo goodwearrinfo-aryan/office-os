@@ -91,6 +91,9 @@ class Brain:
         except ValueError:
             self.cap = DEFAULT_DAILY_CALLS
         self.endpoint = env.get("OFFICE_NIM_ENDPOINT", ENDPOINT)
+        # Nemotron 3.5 models think before answering; quick calls don't need it, and with
+        # thinking on, a short max_tokens can be spent before any answer is written.
+        self.fast_thinking = env.get("OFFICE_NIM_FAST_THINKING", "off").strip().lower() in ("on", "1", "true")
         self.transport = transport or _http
         self.clock = clock
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
@@ -136,12 +139,20 @@ class Brain:
                    "Accept": "application/json"}
         data: Dict[str, Any] = {}
         for model in [self.models[tier]] + self.fallbacks[tier]:
-            body: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens,
+            body: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max(max_tokens, 32),
                                     "temperature": temperature}
             if as_json:
                 body["response_format"] = {"type": "json_object"}
+            if tier == "fast" and not self.fast_thinking:
+                body["chat_template_kwargs"] = {"enable_thinking": False}
             try:
-                data = self.transport(self.endpoint, headers, body)
+                try:
+                    data = self.transport(self.endpoint, headers, body)
+                except BrainError as exc:
+                    if exc.code != 400 or "chat_template_kwargs" not in body:
+                        raise
+                    body.pop("chat_template_kwargs")  # this model doesn't take the switch: ask plainly
+                    data = self.transport(self.endpoint, headers, body)
             except BrainError as exc:
                 self._record(tier, model, {}, False, purpose)
                 if exc.code in GONE:
@@ -156,10 +167,7 @@ class Brain:
             raise BrainError(f"no {tier} model answered; NVIDIA may have retired them. "
                              f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
         self._record(tier, model, data.get("usage") or {}, True, purpose)
-        try:
-            return str(data["choices"][0]["message"]["content"] or "")
-        except (KeyError, IndexError, TypeError):
-            raise BrainError("NIM sent no answer")
+        return answer_text(data)
 
     def chat_json(self, messages: List[Dict[str, str]], tier: str = "fast", purpose: str = "",
                   max_tokens: int = 600) -> Dict[str, Any]:
@@ -172,6 +180,31 @@ class Brain:
             if parsed is not None:
                 return parsed
         raise BrainError(f"the brain's answer wasn't JSON: {last[:120]!r}")
+
+
+def answer_text(data: Dict[str, Any]) -> str:
+    """The reply's text. Thinking models may leave `content` empty and put the words in
+    `reasoning_content` (or `reasoning`); then the end of that is the answer."""
+    try:
+        msg = data["choices"][0]["message"] or {}
+    except (KeyError, IndexError, TypeError):
+        raise BrainError("NIM sent no answer")
+    content = msg.get("content")
+    if isinstance(content, list):  # some servers send parts
+        content = "".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
+    content = str(content or "").strip()
+    if "</think>" in content:
+        content = content.rsplit("</think>", 1)[1].strip()
+    if content:
+        return content
+    thought = str(msg.get("reasoning_content") or msg.get("reasoning") or "").strip()
+    if thought:
+        parsed = parse_json(thought)
+        if parsed is not None:
+            return json.dumps(parsed)
+        return thought.splitlines()[-1].strip()
+    finish = (data["choices"][0] or {}).get("finish_reason", "")
+    raise BrainError("NIM sent an empty answer" + (" (it ran out of tokens)" if finish == "length" else ""))
 
 
 def parse_json(text: str) -> Optional[Dict[str, Any]]:

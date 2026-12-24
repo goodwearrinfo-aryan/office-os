@@ -8,6 +8,9 @@
   reconcile BANK.csv BOOKS.csv [--ask]   match a bank statement to the books
   gst INVOICES.csv                   check GST invoices
   whatsapp-webhook [--port 4790]     run the WhatsApp webhook (needs its env vars)
+  approvers [--port 4791]            Telegram and Slack approvals (needs their env vars)
+  notify                             tell Telegram, Slack and email about new checks;
+                                     with email set up, also read the owner's answers
 """
 from __future__ import annotations
 
@@ -31,13 +34,13 @@ def _print(v) -> None:
 
 
 def run_tests(repo: Path, piece: str):
-    test_file = repo / "tests" / f"test_agency_{piece}.py"
-    if not test_file.is_file():
-        raise SystemExit(f"no tests at {test_file}")
+    files = sorted(str(f) for f in (repo / "tests").glob(f"test_agency_{piece}*.py"))
+    if not files:
+        raise SystemExit(f"no tests for {piece} in {repo / 'tests'}")
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "junit.xml"
         proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                               str(test_file), f"--junitxml={report}"], cwd=str(repo),
+                               *files, f"--junitxml={report}"], cwd=str(repo),
                               capture_output=True, text=True)
         passed, failed = [], []
         if report.is_file():
@@ -50,6 +53,26 @@ def run_tests(repo: Path, piece: str):
     if not passed and not failed:
         failed = ["pytest didn't run: " + (proc.stdout + proc.stderr).strip()[-200:]]
     return passed, failed
+
+
+def _csv_env(name: str) -> List[str]:
+    return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
+
+
+def _channels(s, approvers):
+    e = os.environ.get
+    out = {}
+    if e("TELEGRAM_BOT_TOKEN"):
+        out["telegram"] = approvers.Telegram(s, e("TELEGRAM_BOT_TOKEN", ""), e("TELEGRAM_WEBHOOK_SECRET", ""),
+                                             _csv_env("TELEGRAM_CHAT_IDS"))
+    if e("SLACK_SIGNING_SECRET"):
+        out["slack"] = approvers.Slack(s, e("SLACK_SIGNING_SECRET", ""), _csv_env("SLACK_USER_IDS"),
+                                       e("SLACK_WEBHOOK_URL", ""))
+    if e("OFFICE_APPROVER_EMAIL"):
+        out["email"] = approvers.Email(s, e("OFFICE_APPROVER_EMAIL", ""), e("OFFICE_SMTP_HOST", ""),
+                                       e("OFFICE_IMAP_HOST", ""), e("OFFICE_MAIL_USER", ""),
+                                       e("OFFICE_MAIL_PASSWORD", ""))
+    return out
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -69,6 +92,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("gst"); p.add_argument("invoices")
     p = sub.add_parser("whatsapp-webhook"); p.add_argument("--port", type=int, default=4790)
     p.add_argument("--host", default="127.0.0.1")
+    p = sub.add_parser("approvers"); p.add_argument("--port", type=int, default=4791)
+    p.add_argument("--host", default="127.0.0.1")
+    sub.add_parser("notify")
     args = ap.parse_args(argv)
     s = config.load()
     who = os.environ.get("USER", "owner") + "@cli"
@@ -119,6 +145,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             server = serve_webhook(agent, args.host, args.port)
             print(f"WhatsApp webhook on http://{args.host}:{args.port}/ (put it behind HTTPS)")
             server.serve_forever()
+        elif args.cmd in ("approvers", "notify"):
+            from . import approvers
+            chans = _channels(s, approvers)
+            if args.cmd == "notify":
+                out = {"notified": approvers.notify_new(s, [c for c in chans.values() if c])}
+                if chans.get("email"):
+                    out["email_answers"] = chans["email"].poll()
+                _print(out)
+            else:
+                from http.server import ThreadingHTTPServer
+                server = ThreadingHTTPServer((args.host, args.port),
+                                             approvers.make_handler(chans.get("telegram"), chans.get("slack")))
+                print(f"approvals on http://{args.host}:{args.port}/telegram and /slack (put it behind HTTPS)")
+                server.serve_forever()
     except (checks.CheckError, releases.ReleaseError, accounting.AccountingError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

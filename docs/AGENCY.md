@@ -32,6 +32,7 @@ theirs was used; their offerings were read from their public pages only.
 | `whatsapp.py` | WhatsApp Cloud API agent. Signed webhooks only, Meta's retries skipped, STOP opts out, answers only from the business's own notes, every reply waits for a yes (dashboard, or the owner texting `YES 12`). The owner can let named low-risk intents go out alone. Refuses free text outside the 24-hour window. Numbers masked everywhere. |
 | `accounting.py` | Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts (one bank line = several book lines), then suggested journal entries for bank-only lines. Entries are never posted: each is a check, and approved ones export as CSV. GST: GSTIN check digit, CGST+SGST vs IGST, rates, totals, duplicate invoice numbers. |
 | `pipelines.py` | JSON pipelines of brain, tool, approval and branch steps. Saved after every step, resumable after a restart, a brain-call budget per run, and a tool that writes can't run unless an approval step came before it. Ships a lead follow-up example. |
+| `approvers.py` | Approve or decline from Telegram (bot webhook, secret header, allow-listed chats), Slack (slash command, signed and under 5 minutes old, allow-listed users) or email (reply to the notice; counts only with DKIM or SPF passing for the owner's own domain). Same words everywhere: `yes 12 send it`. |
 | `brain.py` | NVIDIA NIM: Nemotron for quick calls, Kimi for hard ones, a daily call cap and a token log. Key from `NVIDIA_API_KEY` only. |
 
 ## How they compare today
@@ -43,7 +44,7 @@ as proof passed.
 
 | Piece | Tests | Verdict | Still missing |
 |---|---|---|---|
-| dashboard | 7 passed | not ahead yet | approvals in Slack, email or Telegram |
+| dashboard | 11 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
 | whatsapp | 12 passed | not ahead yet | CRM sync, voice agents, templates outside the 24-hour window |
 | accounting | 4 passed | not ahead yet | accounting and ERP app connectors, invoice capture, AP/AR, month-end close, expenses, reports |
 | pipelines | 8 passed | not ahead yet | multi-agent, app integrations, a visual editor, hosted upkeep |
@@ -64,6 +65,13 @@ python3 -m office_os.agency verify whatsapp
 WHATSAPP_APP_SECRET=… WHATSAPP_VERIFY_TOKEN=… WHATSAPP_TOKEN=… \
 WHATSAPP_PHONE_NUMBER_ID=… WHATSAPP_OWNER_NUMBERS=91… NVIDIA_API_KEY=… \
 python3 -m office_os.agency whatsapp-webhook   # behind HTTPS
+TELEGRAM_BOT_TOKEN=… TELEGRAM_WEBHOOK_SECRET=… TELEGRAM_CHAT_IDS=… \
+SLACK_SIGNING_SECRET=… SLACK_USER_IDS=… SLACK_WEBHOOK_URL=… \
+python3 -m office_os.agency approvers          # /telegram and /slack, behind HTTPS
+python3 -m office_os.agency notify             # on a timer: notices out, email answers in
 ```
+
+The dashboard is compared with n8n's own human-in-the-loop approvals, which
+is what the agencies build their approval steps on.
 
 Keys live only in environment variables, never in this repo.

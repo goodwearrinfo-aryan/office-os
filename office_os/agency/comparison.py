@@ -27,7 +27,8 @@ SOURCES = {
 THEIRS: Dict[str, Dict[str, tuple]] = {
     "dashboard": {
         "approve_tool_calls": ("a person approves or declines an AI action before it runs", "n8n human-in-the-loop"),
-        "approve_in_chat_apps": ("approvals in Slack, email, Telegram and other chat apps", "n8n human-in-the-loop"),
+        "approve_in_chat_apps": ("approvals in Slack, Telegram and other chat apps", "n8n human-in-the-loop"),
+        "approve_by_email": ("approvals by email", "n8n human-in-the-loop"),
     },
     "whatsapp": {
         "business_api_bot": ("WhatsApp Business API chatbot", "RisonAI Tech"),
@@ -67,6 +68,12 @@ OURS: Dict[str, Dict[str, tuple]] = {
                         "test_release_gate_order"),
         "single_use_yes": ("an approved check runs once, and an old yes expires",
                            "test_check_runs_once_and_expires"),
+        "approve_in_chat_apps": ("approve from Telegram, Slack or WhatsApp, only from allow-listed people",
+                                 "test_telegram_and_slack_approvals"),
+        "approve_by_email": ("approve by replying to the email; spoofed mail is refused",
+                             "test_email_approval_needs_proof"),
+        "same_words_everywhere": ("one answer format everywhere: yes 12 and your words",
+                                  "test_decision_words_everywhere"),
     },
     "whatsapp": {
         "business_api_bot": ("WhatsApp Cloud API webhook and sender", "test_cloud_sender_body"),

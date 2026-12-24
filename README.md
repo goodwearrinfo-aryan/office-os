@@ -11,6 +11,9 @@ top of both:
   prompts, scoped sign-in tokens, approvals through Duet and an audit log, so
   Claude Code or any MCP client can read the office, queue work and, with the
   owner's word, decide Duet requests. See [docs/MCP.md](docs/MCP.md).
+* a **brain**: model calls to NVIDIA NIM (Nemotron 3.5 for everyday work,
+  Kimi K3.1 Pro for hard thinking) with daily caps and a token log. See
+  [docs/THINK.md](docs/THINK.md).
 * a **front door** that hands new work to the brain and the mini worker
   through their file inboxes, the same way they already take work
 
@@ -31,6 +34,7 @@ python3 -m office_os result <id>       # the mini worker's answer
 python3 -m office_os search "screener" # find brain tasks by text
 python3 -m office_os digest            # one markdown page on the whole office
 python3 -m office_os doctor            # setup checks
+python3 -m office_os think "prompt" --level deep   # one call on NVIDIA NIM
 python3 -m office_os serve             # dashboard on http://127.0.0.1:4747
 python3 -m office_os mcp               # MCP server on stdio
 ```

@@ -30,6 +30,10 @@
   python3 -m office_os upgrade approve|refuse ID | apply [ID] | rollback | stage FILE --version V
   python3 -m office_os approvals              pending Duet requests
   python3 -m office_os audit [--tool T]       who called what, newest first
+  python3 -m office_os think "prompt" [--level fast|medium|deep] [--system S]
+                                              one model call on NVIDIA NIM
+  python3 -m office_os think-usage            today's calls and tokens, by level
+  python3 -m office_os think-models           model names the NIM endpoint serves
 Add --json to any read command for raw JSON.
 """
 from __future__ import annotations
@@ -44,7 +48,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from . import (api, audit, auth, backup, bridge, config, digest, doctor, identity, mcp_server,
-               metrics, notify, service, status, tenants, upgrades)
+               metrics, notify, service, status, tenants, think, upgrades)
 from .brain import STATUSES, BrainUnavailable
 
 
@@ -204,6 +208,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         u.add_argument("--as", dest="actor", default=None,
                        help="your name, for the audit log (default: your login)")
 
+    p = sub.add_parser("think", help="one model call on NVIDIA NIM, within today's caps")
+    p.add_argument("prompt"); p.add_argument("--level", choices=think.LEVELS, default="fast")
+    p.add_argument("--system", default=""); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("think-usage", help="today's model calls and tokens, by level")
+    p.add_argument("--day"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("think-models", help="model names the NIM endpoint serves")
+
     args = ap.parse_args(argv)
     try:
         settings = config.load()
@@ -285,6 +296,31 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(f"wrote {args.out}")
             else:
                 print(text, end="")
+            return 0
+        if args.cmd == "think":
+            result = think.think(settings, args.prompt, level=args.level, system=args.system,
+                                 caller="cli")
+            if args.json:
+                _print(result)
+            else:
+                print(result["text"])
+                print(f"[{result['level']}: {result['model']}, {result['tokens_in']} in, "
+                      f"{result['tokens_out']} out]", file=sys.stderr)
+            return 0
+        if args.cmd == "think-usage":
+            u = think.usage(settings, day=args.day)
+            if args.json:
+                _print(u)
+            else:
+                print(f"{u['day']}: {u['tokens']} of {u['tokens_cap']} tokens"
+                      + ("" if u["enabled"] else "  (no NIM key set)"))
+                for lvl, b in u["levels"].items():
+                    print(f"  {lvl:6s} {b['calls']:4d} of {b['cap']:4d} calls, "
+                          f"{b['tokens_in']} in, {b['tokens_out']} out, {b['failed']} failed  {b['model']}")
+            return 0
+        if args.cmd == "think-models":
+            for name in think.models():
+                print(name)
             return 0
         if args.cmd == "doctor":
             report = doctor.run(settings, check_port=not args.no_port)
@@ -431,7 +467,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print("Nothing logged yet.")
             return 0
     except (BrainUnavailable, bridge.BridgeError, api.ConfigError, auth.AuthError,
-            identity.IdentityError, backup.BackupError, ValueError) as exc:
+            identity.IdentityError, backup.BackupError, think.ThinkError, ValueError) as exc:
         print(f"office-os: {exc}", file=sys.stderr)
         return 2
     return 1

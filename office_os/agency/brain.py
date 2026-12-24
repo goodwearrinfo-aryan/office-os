@@ -62,17 +62,59 @@ class BudgetExceeded(BrainError):
     pass
 
 
-def _http(url: str, headers: Dict[str, str], body: Dict[str, Any]) -> Dict[str, Any]:
+TIMED_OUT = 408
+
+
+def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) -> Dict[str, Any]:
+    """Join a server-sent-events chat stream into one ordinary answer.
+
+    A thinking model can stay quiet for minutes before its first word; a stream
+    keeps the line busy, so only a gap longer than the socket timeout, or the
+    whole call passing `deadline`, stops it."""
+    content, thought, usage, finish = [], [], {}, ""
+    for raw in lines:
+        if clock() > deadline:
+            raise BrainError("the model took longer than allowed", TIMED_OUT)
+        line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else str(raw).strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            event = json.loads(data)
+        except ValueError:
+            continue
+        usage = event.get("usage") or usage
+        for ch in event.get("choices") or []:
+            delta = ch.get("delta") or {}
+            content.append(str(delta.get("content") or ""))
+            thought.append(str(delta.get("reasoning_content") or delta.get("reasoning") or ""))
+            finish = ch.get("finish_reason") or finish
+    return {"choices": [{"message": {"content": "".join(content), "reasoning_content": "".join(thought)},
+                         "finish_reason": finish}], "usage": usage}
+
+
+def _http(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout: float = TIMEOUT,
+          total: Optional[float] = None) -> Dict[str, Any]:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if body.get("stream"):
+                return read_stream(resp, time.time() + (total or timeout))
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         raise BrainError(f"NIM answered {exc.code}", exc.code)
+    except BrainError:
+        raise
     except ValueError:
         # e.g. a header that can't hold the key; never echo the header itself
         raise BrainError("NVIDIA_API_KEY has a character that can't be sent; check it for spaces or line breaks")
+    except TimeoutError:
+        raise BrainError("the model took longer than allowed", TIMED_OUT)
     except (urllib.error.URLError, OSError) as exc:
+        if "timed out" in str(exc).lower():
+            raise BrainError("the model took longer than allowed", TIMED_OUT)
         raise BrainError(f"couldn't reach NIM: {type(exc).__name__}")
 
 
@@ -95,6 +137,16 @@ class Brain:
         # thinking on, a short max_tokens can be spent before any answer is written.
         self.fast_thinking = env.get("OFFICE_NIM_FAST_THINKING", "off").strip().lower() in ("on", "1", "true")
         self.transport = transport or _http
+        self._default_transport = transport is None
+        # Kimi thinks for a long time on hard jobs. It streams, so a long think doesn't
+        # look like a dead line, and the whole call may take this long before it stops.
+        def secs(name: str, default: float) -> float:
+            try:
+                return max(10.0, float(env.get(name, default)))
+            except ValueError:
+                return default
+        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 300)}
+        self.stream_hard = env.get("OFFICE_NIM_STREAM", "on").strip().lower() not in ("off", "0", "false")
         self.clock = clock
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
 
@@ -145,14 +197,16 @@ class Brain:
                 body["response_format"] = {"type": "json_object"}
             if tier == "fast" and not self.fast_thinking:
                 body["chat_template_kwargs"] = {"enable_thinking": False}
+            if tier == "hard" and self.stream_hard:
+                body["stream"] = True
             try:
                 try:
-                    data = self.transport(self.endpoint, headers, body)
+                    data = self._send(headers, body, tier)
                 except BrainError as exc:
                     if exc.code != 400 or "chat_template_kwargs" not in body:
                         raise
                     body.pop("chat_template_kwargs")  # this model doesn't take the switch: ask plainly
-                    data = self.transport(self.endpoint, headers, body)
+                    data = self._send(headers, body, tier)
             except BrainError as exc:
                 self._record(tier, model, {}, False, purpose)
                 if exc.code in GONE:
@@ -168,6 +222,12 @@ class Brain:
                              f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
         self._record(tier, model, data.get("usage") or {}, True, purpose)
         return answer_text(data)
+
+    def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str) -> Dict[str, Any]:
+        if self._default_transport:
+            per_read = min(self.timeouts[tier], 90.0) if body.get("stream") else self.timeouts[tier]
+            return _http(self.endpoint, headers, body, timeout=per_read, total=self.timeouts[tier])
+        return self.transport(self.endpoint, headers, body)
 
     def chat_json(self, messages: List[Dict[str, str]], tier: str = "fast", purpose: str = "",
                   max_tokens: int = 600) -> Dict[str, Any]:

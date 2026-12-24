@@ -126,3 +126,35 @@ def test_fast_calls_turn_thinking_off_and_retry_without(office):
           transport=lambda u, h, body: hard.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
         [{"role": "user", "content": "x"}], tier="hard")
     assert "chat_template_kwargs" not in hard[0]
+
+
+def test_hard_calls_stream_and_join(office):
+    from office_os.agency.brain import read_stream
+    import time as _t
+    lines = [b": keep-alive", b'data: {"choices": [{"delta": {"reasoning_content": "thinking "}}]}',
+             b'data: {"choices": [{"delta": {"content": "1. Plan"}}]}',
+             b'data: {"choices": [{"delta": {"content": " it"}, "finish_reason": "stop"}], "usage": {"total_tokens": 7}}',
+             b"data: [DONE]"]
+    out = read_stream(lines, _t.time() + 30)
+    assert out["choices"][0]["message"]["content"] == "1. Plan it" and out["usage"]["total_tokens"] == 7
+    with pytest.raises(BrainError) as err:
+        read_stream(lines, _t.time() - 1)
+    assert err.value.code == 408
+    seen = []
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+              transport=lambda u, h, body: seen.append(body) or {"choices": [{"message": {"content": "ok"}}]})
+    b.chat([{"role": "user", "content": "x"}], tier="hard")
+    b.chat([{"role": "user", "content": "x"}], tier="fast")
+    assert seen[0].get("stream") is True and "stream" not in seen[1]
+    assert b.timeouts == {"fast": 60.0, "hard": 300.0}
+
+
+def test_real_http_passes_timeouts(office, monkeypatch):
+    from office_os.agency import brain as brain_mod
+    got = {}
+    monkeypatch.setattr(brain_mod, "_http", lambda url, h, body, timeout=0, total=None: got.update(
+        timeout=timeout, total=total, stream=body.get("stream")) or {"choices": [{"message": {"content": "ok"}}]})
+    b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9", OFFICE_NIM_HARD_TIMEOUT="400"))
+    b.transport = brain_mod._http
+    b.chat([{"role": "user", "content": "x"}], tier="hard")
+    assert got == {"timeout": 90.0, "total": 400.0, "stream": True}

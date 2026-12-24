@@ -41,3 +41,19 @@ def test_failed_job_is_logged_without_the_key(office):
 def test_same_job_is_not_planned_twice(office):
     assert orchestra.add(office, "upgrade", "x", {"piece": "a", "goal": "b"}, ref="r")
     assert orchestra.add(office, "upgrade", "x", {"piece": "a", "goal": "b"}, ref="r") is None
+
+
+def test_kimi_too_slow_falls_back_to_nemotron(office):
+    orchestra.add(office, "upgrade", "Plan voice calls", {"piece": "whatsapp", "goal": "add calls"}, ref="u1")
+    brain = Brainy([BrainError("the model took longer than allowed", 408), "1. Use the calling API"])
+    job = orchestra.run_next(office, brain)
+    assert job["status"] == "done" and job["model"] == Brainy.models["fast"]
+    assert [c["tier"] for c in brain.calls] == ["hard", "fast"]
+    assert any("is writing it instead" in a["note"] for a in orchestra.activity(office))
+
+
+def test_budget_stop_does_not_fall_back(office):
+    from office_os.agency.brain import BudgetExceeded
+    orchestra.add(office, "upgrade", "Plan x", {"piece": "a", "goal": "b"}, ref="u2")
+    brain = Brainy([BudgetExceeded("cap used")])
+    assert orchestra.run_next(office, brain)["status"] == "failed" and len(brain.calls) == 1

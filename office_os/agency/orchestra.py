@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import checks, comparison
-from .brain import BrainError, redact
+from .brain import BrainError, BudgetExceeded, redact
 from .store import Store, agency_root
 
 KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
@@ -119,15 +119,30 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     log(settings, job, "running", f"{model} is working on: {job['title']}", model)
     prompt = PROMPTS[job["kind"]].format(**{k: v for k, v in job["inputs"].items()})
     key = getattr(brain, "key", "")
+    used_tier = job["tier"]
     try:
-        out = brain.chat([{"role": "user", "content": prompt}], tier=job["tier"],
-                         purpose=f"orchestra:{job['kind']}", max_tokens=700 if job["tier"] == "hard" else 250)
+        out = brain.chat([{"role": "user", "content": prompt}], tier=used_tier,
+                         purpose=f"orchestra:{job['kind']}", max_tokens=700 if used_tier == "hard" else 250)
     except BrainError as exc:
         err = redact(str(exc), key)
-        done = store.update(job["id"], lambda j: dict(j, status="failed", error=err, finished_at=time.time()))
-        log(settings, job, "failed", err, model)
-        return done
-    model = getattr(brain, "models", {}).get(job["tier"], model)  # the model that answered
+        if used_tier == "hard" and not isinstance(exc, BudgetExceeded):
+            # Kimi took too long or failed: let Nemotron write a shorter version instead
+            fast = getattr(brain, "models", {}).get("fast", "fast")
+            log(settings, job, "running", f"{model} didn't finish ({err}); {fast} is writing it instead", fast)
+            used_tier, model = "fast", fast
+            try:
+                out = brain.chat([{"role": "user", "content": prompt + " Keep it to 5 steps."}], tier="fast",
+                                 purpose=f"orchestra:{job['kind']}:fallback", max_tokens=400)
+            except BrainError as exc2:
+                err = redact(f"{err}; then {exc2}", key)
+                done = store.update(job["id"], lambda j: dict(j, status="failed", error=err, finished_at=time.time()))
+                log(settings, job, "failed", err, model)
+                return done
+        else:
+            done = store.update(job["id"], lambda j: dict(j, status="failed", error=err, finished_at=time.time()))
+            log(settings, job, "failed", err, model)
+            return done
+    model = getattr(brain, "models", {}).get(used_tier, model)  # the model that answered
     text = redact(out.strip(), key)[:MAX_OUT]
     done = store.update(job["id"], lambda j: dict(j, status="done", output=text, model=model,
                                                   finished_at=time.time()))

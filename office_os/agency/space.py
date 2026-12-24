@@ -177,3 +177,21 @@ def test_brain(settings, env: Optional[Dict[str, str]] = None, transport=None) -
     u = b.usage_today()
     return (f"The brain works. {b.models['fast']} answered \"{out.strip()[:40]}\". "
             f"{u['calls']} of {u['cap']} calls used today.")
+
+
+def aging_file(settings, path: str, ask: bool = False) -> Dict[str, Any]:
+    import csv
+    from datetime import date
+    from . import books
+    with open(path, newline="") as fh:
+        report = books.aging(csv.DictReader(fh), date.today())
+    if ask:
+        report["checks"] = [c["id"] for c in books.ask_reminders(settings, report)]
+    return report
+
+
+def reports_file(path: str) -> Dict[str, Any]:
+    import csv
+    from . import books
+    with open(path, newline="") as fh:
+        return books.reports(csv.DictReader(fh))

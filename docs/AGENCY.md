@@ -46,7 +46,7 @@ as proof passed.
 |---|---|---|---|
 | dashboard | 18 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
 | whatsapp | 15 passed | not ahead yet | voice agents |
-| accounting | 4 passed | not ahead yet | accounting and ERP app connectors, invoice capture, AP/AR, month-end close, expenses, reports |
+| accounting | 10 passed | not ahead yet | ERP connectors (SAP, NetSuite, Sage, Odoo, Dynamics 365) |
 | pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
 
 Where ours is already ahead: approvals in the owner's own words, single-use
@@ -84,3 +84,19 @@ Accounting (upload a bank statement and a books export to reconcile, or
 invoices to check GST), Agent pipelines and Browser (the browser tool's
 action log, read from `<state>/browser/actions.jsonl`). Make the Space
 private, copy the three files in, and put keys in the Space's secrets.
+
+### Keeping it awake while you're away
+
+Free Spaces sleep when nobody opens them. `.github/workflows/keep-office-awake.yml`
+runs free on this public repo every 30 minutes: it wakes the Space and calls
+its `run_jobs` endpoint, which sends notices of new checks (Telegram, Slack,
+email) and reads email answers. The Space stays the only writer of state.
+It needs, in this repo's Actions settings, a secret `HF_TOKEN` (a Hugging Face
+token that can read the Space) and a variable `SPACE_ID`
+(e.g. `aryan11142/office-os-dashboard`). Scheduled workflows run from the
+default branch, so it starts once this is merged.
+
+### On a phone
+
+The Space works in a phone browser, and it can be added to the home screen
+as an app (the app serves a web-app manifest).

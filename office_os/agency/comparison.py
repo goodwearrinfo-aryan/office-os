@@ -97,6 +97,18 @@ OURS: Dict[str, Dict[str, tuple]] = {
                        "test_gst_invoice_checks"),
         "journal_with_yes": ("suggested journal entries wait for a yes, then export as CSV",
                              "test_journal_needs_yes"),
+        "invoice_processing": ("reads an invoice's text with the brain, checks its GST, asks before booking",
+                               "test_invoice_capture"),
+        "ap_ar": ("receivables and payables aging, with payment reminders drafted for a yes",
+                  "test_aging_and_reminders"),
+        "financial_close": ("month-end checklist, then a period lock that refuses back-dated entries",
+                            "test_month_end_close"),
+        "expense_management": ("expense claims with per-category limits; over-limit claims flagged",
+                               "test_expense_claims"),
+        "reporting": ("trial balance, profit and loss, and GST input/output totals",
+                      "test_reports_and_gst_summary"),
+        "accounting_integrations": ("posts to Zoho Books, imports into Tally, and a journal CSV that "
+                                    "QuickBooks and Xero import", "test_exports_tally_zoho_csv"),
     },
     "pipelines": {
         "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),

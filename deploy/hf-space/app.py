@@ -69,6 +69,14 @@ def on_release(n, said, verb, override, show_all, request: gr.Request):
     return (msg, *refresh(show_all))
 
 
+def run_jobs():
+    """Called by the keep-awake workflow: run due jobs, then save. Returns counts only."""
+    from office_os.agency import approvers
+    out = approvers.run_due(S, approvers.channels_from_env(S))
+    SYNC.push("jobs")
+    return {"waiting": out["waiting"], "notified": len(out["notified"]), "channels": out["channels"]}
+
+
 def tick(show_all):
     SYNC.push("timer")
     return (*refresh(show_all), SYNC.status())
@@ -77,6 +85,10 @@ def tick(show_all):
 
 
 
+
+CSS = """
+@media (max-width: 640px) { .gradio-container { padding: 6px !important; } .tab-nav button { font-size: 13px; } }
+"""
 
 with gr.Blocks(title="Office") as demo:
     gr.Markdown("# Office\nEverything in one place. Nothing runs, sends or goes live until you say yes here, "
@@ -99,6 +111,16 @@ with gr.Blocks(title="Office") as demo:
         inv = gr.File(label="Invoices (CSV) for GST checks", type="filepath")
         gst_out = gr.JSON(label="GST checks")
         gr.Button("Check GST").click(lambda f: space.gst_file(f) if f else {"error": "add a file"}, inv, gst_out)
+        with gr.Row():
+            open_items = gr.File(label="Open invoices (party, invoice, due date, amount, paid)", type="filepath")
+            ledger = gr.File(label="Ledger (account, type, debit, credit)", type="filepath")
+        remind = gr.Checkbox(label="Draft payment reminders on the Approvals tab", value=False)
+        aging_out = gr.JSON(label="Who owes what, by days late")
+        gr.Button("Age receivables").click(
+            lambda f, r: space.aging_file(S, f, r) if f else {"error": "add a file"}, [open_items, remind], aging_out)
+        rep_out = gr.JSON(label="Trial balance and profit and loss")
+        gr.Button("Make reports").click(lambda f: space.reports_file(f) if f else {"error": "add a file"},
+                                        ledger, rep_out)
     with gr.Tab("Agent pipelines"):
         gr.HTML(f'<iframe src="/gradio_api/file={EDITOR}/index.html" style="width:100%;height:560px;border:0"></iframe>')
         spec = gr.Code(label="Paste the editor's JSON to check it", language="json")
@@ -112,6 +134,8 @@ with gr.Blocks(title="Office") as demo:
         br = gr.Dataframe(headers=["When", "Action", "Where", "Result"], value=space.browser_rows(S),
                           interactive=False)
         gr.Button("Refresh").click(lambda: space.browser_rows(S), None, br)
+    jobs = gr.JSON(visible=False)
+    gr.Button("Run due jobs", visible=False).click(run_jobs, None, jobs, api_name="run_jobs")
 
 if __name__ == "__main__":
-    demo.launch(allowed_paths=[EDITOR])
+    demo.launch(allowed_paths=[EDITOR], pwa=True, css=CSS)

@@ -46,3 +46,13 @@ def test_space_checks_pipeline_text():
     bad = {"name": "x", "steps": [{"id": "t", "type": "branch"}]}
     assert space.check_pipeline(json.dumps(bad)).startswith("Not ready")
     assert space.check_pipeline("nope").startswith("That isn't JSON")
+
+
+def test_space_aging_and_reports(office, tmp_path):
+    f = tmp_path / "open.csv"
+    f.write_text("party,invoice,due date,amount,paid\nMyntra,INV-1,2020-01-01,100,0\n")
+    out = space.aging_file(office, str(f), ask=True)
+    assert out["totals"]["90+"] == 100 and len(out["checks"]) == 1
+    g = tmp_path / "ledger.csv"
+    g.write_text("account,type,debit,credit\nSales,income,,100\nBank,asset,100,\n")
+    assert space.reports_file(str(g))["profit_and_loss"]["profit"] == 100

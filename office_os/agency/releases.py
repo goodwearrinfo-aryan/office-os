@@ -1,6 +1,6 @@
 """The deploy gate: nothing goes live until the owner approves a verified release.
 
-A release names a piece (whatsapp, accounting, pipelines, dashboard) and the
+A release names a piece (whatsapp, accounting, pipelines, dashboard, n8n) and the
 commit it was built from. It moves:
 
   built     registered, nothing checked yet
@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 from .store import Store, agency_root
 
 BUILT, VERIFIED, APPROVED, DEPLOYED, DECLINED = "built", "verified", "approved", "deployed", "declined"
-PIECES = ("dashboard", "whatsapp", "accounting", "pipelines")
+PIECES = ("dashboard", "whatsapp", "accounting", "pipelines", "n8n")
 
 
 class ReleaseError(ValueError):

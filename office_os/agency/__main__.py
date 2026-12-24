@@ -11,6 +11,16 @@
   approvers [--port 4791]            Telegram and Slack approvals (needs their env vars)
   notify                             tell Telegram, Slack and email about new checks;
                                      with email set up, also read the owner's answers
+  n8n-check [--no-brain]             look over n8n (N8N_URL, N8N_API_KEY) and back it up
+  n8n-backup [--keep 30]             save every workflow
+  n8n-diff [OLD NEW]                 what changed between two backups (default: the last two)
+  n8n-security COMPOSE [--env .env]  review a compose file (and n8n's own audit if reachable)
+  n8n-setup DIR --version 1.x.y [--domain D]   write a compose file and .env for a new n8n
+  n8n-inventory                      a plain runbook of every workflow
+  n8n-upgrade COMPOSE [--to 1.x.y]   ask to upgrade when a newer n8n is out
+  n8n-restore BACKUP WORKFLOW_ID     ask to put a workflow back from a backup
+  n8n-run                            carry out the n8n checks you approved
+  migrate FILE [--out DIR] [--ask]   Make blueprint or Zapier export to n8n workflows
 """
 from __future__ import annotations
 
@@ -18,6 +28,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -95,6 +106,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("approvers"); p.add_argument("--port", type=int, default=4791)
     p.add_argument("--host", default="127.0.0.1")
     sub.add_parser("notify")
+    p = sub.add_parser("n8n-check"); p.add_argument("--no-brain", action="store_true")
+    p.add_argument("--hours", type=int, default=24)
+    p = sub.add_parser("n8n-backup"); p.add_argument("--keep", type=int, default=30)
+    p = sub.add_parser("n8n-diff"); p.add_argument("old", nargs="?"); p.add_argument("new", nargs="?")
+    p = sub.add_parser("n8n-security"); p.add_argument("compose"); p.add_argument("--env", default="")
+    p = sub.add_parser("n8n-setup"); p.add_argument("dir"); p.add_argument("--version", required=True)
+    p.add_argument("--domain", default="localhost"); p.add_argument("--tz", default="Asia/Kolkata")
+    sub.add_parser("n8n-inventory")
+    p = sub.add_parser("n8n-upgrade"); p.add_argument("compose"); p.add_argument("--to", default="")
+    p = sub.add_parser("n8n-restore"); p.add_argument("backup"); p.add_argument("workflow_id")
+    sub.add_parser("n8n-run")
+    p = sub.add_parser("migrate"); p.add_argument("file"); p.add_argument("--out", default="")
+    p.add_argument("--ask", action="store_true"); p.add_argument("--suggest", action="store_true")
     args = ap.parse_args(argv)
     s = config.load()
     who = os.environ.get("USER", "owner") + "@cli"
@@ -159,7 +183,75 @@ def main(argv: Optional[List[str]] = None) -> int:
                                              approvers.make_handler(chans.get("telegram"), chans.get("slack")))
                 print(f"approvals on http://{args.host}:{args.port}/telegram and /slack (put it behind HTTPS)")
                 server.serve_forever()
+        elif args.cmd.startswith("n8n-") or args.cmd == "migrate":
+            return _n8n(s, args)
     except (checks.CheckError, releases.ReleaseError, accounting.AccountingError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _n8n(s, args) -> int:
+    from . import migrate, n8n
+    from .brain import Brain
+    try:
+        if args.cmd == "n8n-security":
+            audit = None
+            if os.environ.get("N8N_URL"):
+                try:
+                    audit = n8n.client_from_env().audit()
+                except n8n.N8nError as exc:
+                    print(f"n8n's own audit skipped: {exc}", file=sys.stderr)
+            env_text = Path(args.env).read_text() if args.env else ""
+            _print(n8n.security_review(Path(args.compose).read_text(), env_text, audit))
+        elif args.cmd == "n8n-setup":
+            _print({"wrote": n8n.setup(Path(args.dir), args.version, args.domain, args.tz)})
+        elif args.cmd == "n8n-diff":
+            names = [args.old, args.new] if args.old and args.new else n8n.backups(s)[-2:]
+            if len(names) < 2:
+                raise n8n.N8nError("need two backups to compare")
+            root = n8n.backup_root(s)
+            _print(n8n.diff(*[Path(x) if os.sep in x else root / x for x in names]))
+        elif args.cmd == "n8n-upgrade":
+            latest = args.to or n8n.latest_release()
+            c = n8n.ask_upgrade(s, Path(args.compose), latest)
+            _print(c or n8n.upgrade_plan(Path(args.compose).read_text(), latest))
+        elif args.cmd == "n8n-restore":
+            root = n8n.backup_root(s)
+            folder = Path(args.backup) if os.sep in args.backup else root / args.backup
+            _print(n8n.ask_restore(s, folder, args.workflow_id))
+        elif args.cmd == "migrate":
+            data = json.loads(Path(args.file).read_text())
+            out = []
+            for wf, rep in migrate.convert(data):
+                if args.suggest:
+                    migrate.suggest(Brain(s), wf, rep)
+                item = {"report": rep}
+                if args.out:
+                    dest = Path(args.out)
+                    dest.mkdir(parents=True, exist_ok=True)
+                    path = dest / (re.sub(r"[^\w\-]+", "-", wf["name"]).strip("-")[:60] + ".json")
+                    path.write_text(json.dumps(wf, indent=1))
+                    item["file"] = str(path)
+                if args.ask:
+                    item["check"] = migrate.ask_import(s, wf, rep)["id"]
+                out.append(item)
+            _print(out)
+        else:
+            client = n8n.client_from_env()
+            if args.cmd == "n8n-check":
+                brain = None if args.no_brain or not os.environ.get("NVIDIA_API_KEY") else Brain(s)
+                rep = n8n.check(s, client, brain, window_hours=args.hours)
+                rep["backup"] = n8n.backup(s, client)
+                _print(rep)
+            elif args.cmd == "n8n-backup":
+                _print(n8n.backup(s, client, keep=args.keep))
+            elif args.cmd == "n8n-inventory":
+                full = [w if w.get("nodes") is not None else client.workflow(w["id"]) for w in client.workflows()]
+                print(n8n.inventory(full))
+            elif args.cmd == "n8n-run":
+                _print(n8n.run_approved(s, client))
+    except (n8n.N8nError, migrate.MigrateError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

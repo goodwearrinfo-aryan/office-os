@@ -195,3 +195,51 @@ def reports_file(path: str) -> Dict[str, Any]:
     from . import books
     with open(path, newline="") as fh:
         return books.reports(csv.DictReader(fh))
+
+# --- n8n upkeep and moving from Zapier or Make ---
+def n8n_summary(settings) -> Dict[str, Any]:
+    """The last n8n check, the backups on disk, and what waits on a yes."""
+    from . import n8n
+    rep = n8n.latest_report(settings) or {}
+    waiting = [c for c in checks.listing(settings, checks.PENDING) if c["source"] == n8n.SOURCE]
+    return {"last_check": rep.get("at"), "up": (rep.get("health") or {}).get("ok"),
+            "workflows": rep.get("workflows"), "active": rep.get("active"),
+            "failing": [{"workflow": f["workflow"], "failed_runs": f["count"], "last_error": f["last_error"],
+                         "cause": f.get("cause", ""), "fix": f.get("fix", "")} for f in rep.get("failures", [])],
+            "stopped_succeeding": [s["workflow"] for s in rep.get("stale", [])],
+            "notes": rep.get("notes", []), "backups": n8n.backups(settings)[-5:],
+            "waiting_on_you": [c["summary"] for c in waiting]}
+
+
+def n8n_check_now(settings) -> Dict[str, Any]:
+    from . import n8n
+    try:
+        client = n8n.client_from_env()
+    except n8n.N8nError as exc:
+        return {"error": f"{exc}: add N8N_URL and N8N_API_KEY to the Space's secrets"}
+    try:
+        brain = Brain(settings) if os.environ.get("NVIDIA_API_KEY") else None
+        n8n.check(settings, client, brain)
+        n8n.backup(settings, client)
+    except n8n.N8nError as exc:
+        return {"error": str(exc)}
+    return n8n_summary(settings)
+
+
+def migrate_file(settings, path: str, ask: bool = False) -> Dict[str, Any]:
+    """Convert a Make blueprint or Zapier export; optionally put each import on the Approvals tab."""
+    import json
+    from . import migrate
+    try:
+        data = json.loads(Path(path).read_text())
+        if not isinstance(data, dict):
+            raise migrate.MigrateError("expected a JSON object")
+        out = []
+        for wf, rep in migrate.convert(data):
+            item = {"report": rep, "workflow": wf}
+            if ask:
+                item["check"] = migrate.ask_import(settings, wf, rep)["id"]
+            out.append(item)
+        return {"workflows": out}
+    except (ValueError, OSError) as exc:
+        return {"error": str(exc)}

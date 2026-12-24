@@ -42,6 +42,9 @@ def route(settings, method: str, parts: List[str], query: Dict[str, str],
                 return HTTPStatus.NOT_FOUND, {"error": str(exc)}
         if rest == ["brain"]:
             return HTTPStatus.OK, Brain(settings).usage_today()
+        if rest == ["n8n"]:
+            from .space import n8n_summary
+            return HTTPStatus.OK, n8n_summary(settings)
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
 
     if method == "POST" and len(rest) == 3 and rest[2] in ("approve", "decline"):

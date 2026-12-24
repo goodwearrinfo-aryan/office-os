@@ -128,6 +128,20 @@ with gr.Blocks(title="Office") as demo:
         runs = gr.Dataframe(headers=["#", "Pipeline", "Status", "Brain calls", "Note"],
                             value=space.run_rows(S), interactive=False)
         gr.Button("Refresh").click(lambda: space.run_rows(S), None, runs)
+    with gr.Tab("n8n upkeep"):
+        gr.Markdown("Your n8n's health, failing workflows explained in plain words, and backups. "
+                    "Switching off, retrying, restoring and upgrading wait on the Approvals tab.")
+        n8n_out = gr.JSON(value=space.n8n_summary(S), label="Last check")
+        with gr.Row():
+            gr.Button("Check and back up now", variant="primary").click(
+                lambda: space.n8n_check_now(S), None, n8n_out)
+            gr.Button("Refresh").click(lambda: space.n8n_summary(S), None, n8n_out)
+        gr.Markdown("**Move from Zapier or Make**: upload a Make blueprint or a Zapier export.")
+        mig = gr.File(label="Make blueprint or Zapier export (JSON)", type="filepath")
+        mig_ask = gr.Checkbox(label="Put each import on the Approvals tab", value=False)
+        mig_out = gr.JSON(label="n8n workflows and what still needs a person")
+        gr.Button("Convert").click(lambda f, a: space.migrate_file(S, f, a) if f else {"error": "add a file"},
+                                   [mig, mig_ask], mig_out)
     with gr.Tab("Browser"):
         gr.Markdown("What the browser tool did, newest first. It never types passwords and asks "
                     "before paying, sending or deleting.")

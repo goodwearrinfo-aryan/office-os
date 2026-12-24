@@ -16,6 +16,8 @@ Pieces:
   whatsapp    WhatsApp Business agent that drafts, then asks a person
   accounting  bank-to-ledger reconciliation and Indian GST invoice checks
   pipelines   LLM agent pipelines with approval checkpoints, resumable
+  n8n         self-hosted n8n: setup, monitoring, backups, security, upgrades
+  migrate     Zapier and Make automations moved into n8n workflows
   comparison  each piece scored against the agencies' public offerings
 
 Standard library only, Python 3.9+. Nothing here sends, pays or posts by itself.

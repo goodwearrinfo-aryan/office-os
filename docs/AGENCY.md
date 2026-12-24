@@ -1,0 +1,69 @@
+# Agency suite
+
+Office's own versions of what four Indian automation agencies sell, built
+from scratch in `office_os/agency/`. No code, content or client work of
+theirs was used; their offerings were read from their public pages only.
+
+| Agency | What they sell (their own pages) |
+|---|---|
+| Satva Solutions | n8n and AI automation for accounting and ERP: AP/AR, invoices, bank reconciliation, close, expenses, reports; QuickBooks, Xero, Zoho Books, SAP, NetSuite, Odoo and more; hosted and supported |
+| InfyOm Technologies | self-hosted n8n setup, monitoring, backups and upkeep; 300+ app integrations; voice and WhatsApp agents |
+| AI Garage | n8n builds the client owns; a WhatsApp agent that asks a person before each action |
+| RisonAI Tech | LLM agents and multi-agent systems, WhatsApp Business chatbots, RAG, custom CRMs, agent workflows with approval checkpoints |
+
+## The rule: nothing runs without a yes
+
+* **Human checks** (`checks.py`). Every action that reaches a person, books
+  money or changes a record waits as a check. Deciding needs the person's own
+  words, which are kept and audited. An approved check runs once; an old one
+  expires after a day.
+* **Deploy gate** (`releases.py`). A release moves built, verified (its tests
+  passed and its comparison was scored), approved (the owner's words),
+  deployed. The owner's rule, Dec 24 2026: deploy a piece only once it is
+  better than the agencies'. So approving a release that isn't ahead is
+  refused unless the owner overrides.
+* **Dashboard** at `/agency` on the Office OS server: what waits on you, each
+  release with its tests and its comparison, and today's model spend.
+
+## The pieces
+
+| Piece | What it does |
+|---|---|
+| `whatsapp.py` | WhatsApp Cloud API agent. Signed webhooks only, Meta's retries skipped, STOP opts out, answers only from the business's own notes, every reply waits for a yes (dashboard, or the owner texting `YES 12`). The owner can let named low-risk intents go out alone. Refuses free text outside the 24-hour window. Numbers masked everywhere. |
+| `accounting.py` | Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts (one bank line = several book lines), then suggested journal entries for bank-only lines. Entries are never posted: each is a check, and approved ones export as CSV. GST: GSTIN check digit, CGST+SGST vs IGST, rates, totals, duplicate invoice numbers. |
+| `pipelines.py` | JSON pipelines of brain, tool, approval and branch steps. Saved after every step, resumable after a restart, a brain-call budget per run, and a tool that writes can't run unless an approval step came before it. Ships a lead follow-up example. |
+| `brain.py` | NVIDIA NIM: Nemotron for quick calls, Kimi for hard ones, a daily call cap and a token log. Key from `NVIDIA_API_KEY` only. |
+
+## How they compare today
+
+`python3 -m office_os.agency verify PIECE` runs the piece's tests, scores it
+against `comparison.py` and records a release. A piece is ahead only when it
+covers every feature the agencies list, adds something, and every test named
+as proof passed.
+
+| Piece | Tests | Verdict | Still missing |
+|---|---|---|---|
+| dashboard | 7 passed | not ahead yet | approvals in Slack, email or Telegram |
+| whatsapp | 12 passed | not ahead yet | CRM sync, voice agents, templates outside the 24-hour window |
+| accounting | 4 passed | not ahead yet | accounting and ERP app connectors, invoice capture, AP/AR, month-end close, expenses, reports |
+| pipelines | 8 passed | not ahead yet | multi-agent, app integrations, a visual editor, hosted upkeep |
+
+Where ours is already ahead: approvals in the owner's own words, single-use
+approvals that expire, a deploy gate tied to tests, WhatsApp approvals by
+text, opt-out and 24-hour-window rules built in, GST checks for India,
+split-payout matching, and a hard rule that write steps need a yes.
+
+## Run it
+
+```
+python3 -m office_os serve                     # then open /agency
+python3 -m office_os.agency checks --status pending
+python3 -m office_os.agency reconcile bank.csv books.csv --ask
+python3 -m office_os.agency gst invoices.csv
+python3 -m office_os.agency verify whatsapp
+WHATSAPP_APP_SECRET=… WHATSAPP_VERIFY_TOKEN=… WHATSAPP_TOKEN=… \
+WHATSAPP_PHONE_NUMBER_ID=… WHATSAPP_OWNER_NUMBERS=91… NVIDIA_API_KEY=… \
+python3 -m office_os.agency whatsapp-webhook   # behind HTTPS
+```
+
+Keys live only in environment variables, never in this repo.

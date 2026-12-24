@@ -11,6 +11,8 @@ top of both:
   prompts, scoped sign-in tokens, approvals through Duet and an audit log, so
   Claude Code or any MCP client can read the office, queue work and, with the
   owner's word, decide Duet requests. See [docs/MCP.md](docs/MCP.md).
+* an **agency suite** (`/agency`): WhatsApp agent, accounting, agent
+  pipelines and a deploy gate, each waiting on a yes. See [docs/AGENCY.md](docs/AGENCY.md).
 * a **front door** that hands new work to the brain and the mini worker
   through their file inboxes, the same way they already take work
 

@@ -1,0 +1,98 @@
+"""Office approvals on a Hugging Face Space (Gradio).
+
+Keep the Space private: then only you, signed in to Hugging Face, can open it.
+Nothing here sends, pays or deploys; it records your yes or no, in your words.
+"""
+import gradio as gr
+
+from office_os.agency import releases, space
+
+S = space.settings_for_space()
+
+
+def who(request: gr.Request) -> str:
+    name = getattr(request, "username", None) if request else None
+    return f"hf:{name}" if name else "hf-space"
+
+
+def approvals_tab():
+    show_all = gr.Checkbox(label="Show decided checks too", value=False)
+    checks_tbl = gr.Dataframe(headers=space.CHECK_COLUMNS, value=space.check_rows(S), interactive=False,
+                              label="Waiting on you")
+    with gr.Row():
+        c_id = gr.Number(label="Check #", precision=0)
+        c_said = gr.Textbox(label="Your words", placeholder="yes, send it")
+        c_verb = gr.Radio(["Approve", "Decline"], value="Approve", label="Decision")
+        c_btn = gr.Button("Decide check", variant="primary")
+    releases_tbl = gr.Dataframe(headers=space.RELEASE_COLUMNS, value=space.release_rows(S),
+                                interactive=False, label="Releases")
+    with gr.Row():
+        r_id = gr.Number(label="Release #", precision=0)
+        r_said = gr.Textbox(label="Your words", placeholder="ship it")
+        r_verb = gr.Radio(["Approve", "Decline"], value="Approve", label="Decision")
+        r_over = gr.Checkbox(label="Approve though it isn't ahead", value=False)
+        r_btn = gr.Button("Decide release")
+    with gr.Accordion("How each piece compares with the agencies", open=False):
+        gr.Textbox(value="\n\n".join(space.gaps_text(p) for p in releases.PIECES),
+                   lines=18, show_label=False, interactive=False)
+    brain = gr.Markdown(space.brain_text(S))
+    msg = gr.Markdown()
+    outs = [checks_tbl, releases_tbl, brain]
+    show_all.change(refresh, [show_all], outs)
+    c_btn.click(on_check, [c_id, c_said, c_verb, show_all], [msg] + outs)
+    r_btn.click(on_release, [r_id, r_said, r_verb, r_over, show_all], [msg] + outs)
+    gr.Timer(30).tick(refresh, [show_all], outs)
+
+
+def refresh(show_all):
+    return space.check_rows(S, show_all), space.release_rows(S), space.brain_text(S)
+
+
+def on_check(n, said, verb, show_all, request: gr.Request):
+    msg = space.decide_check(S, n, verb == "Approve", said, who(request))
+    return (msg, *refresh(show_all))
+
+
+def on_release(n, said, verb, override, show_all, request: gr.Request):
+    msg = space.decide_release(S, n, verb == "Approve", said, who(request), override)
+    return (msg, *refresh(show_all))
+
+
+
+
+
+
+with gr.Blocks(title="Office") as demo:
+    gr.Markdown("# Office\nEverything in one place. Nothing runs, sends or goes live until you say yes here, "
+                "in your own words.")
+    with gr.Tab("Approvals"):
+        approvals_tab()
+    with gr.Tab("WhatsApp agent"):
+        wa = gr.JSON(value=space.whatsapp_summary(S), label="Today")
+        gr.Button("Refresh").click(lambda: space.whatsapp_summary(S), None, wa)
+        gr.Markdown("Each reply the agent drafts waits on the Approvals tab.")
+    with gr.Tab("Accounting"):
+        with gr.Row():
+            bank = gr.File(label="Bank statement (CSV)", type="filepath")
+            books = gr.File(label="Books export (CSV)", type="filepath")
+        ask = gr.Checkbox(label="Put suggested journal entries on the Approvals tab", value=False)
+        recon_out = gr.JSON(label="Reconciliation")
+        gr.Button("Reconcile", variant="primary").click(
+            lambda b, k, a: space.reconcile_files(S, b, k, a) if b and k else {"error": "add both files"},
+            [bank, books, ask], recon_out)
+        inv = gr.File(label="Invoices (CSV) for GST checks", type="filepath")
+        gst_out = gr.JSON(label="GST checks")
+        gr.Button("Check GST").click(lambda f: space.gst_file(f) if f else {"error": "add a file"}, inv, gst_out)
+    with gr.Tab("Agent pipelines"):
+        runs = gr.Dataframe(headers=["#", "Pipeline", "Status", "Brain calls", "Note"],
+                            value=space.run_rows(S), interactive=False)
+        gr.Button("Refresh").click(lambda: space.run_rows(S), None, runs)
+    with gr.Tab("Browser"):
+        gr.Markdown("What the browser tool did, newest first. It never types passwords and asks "
+                    "before paying, sending or deleting.")
+        br = gr.Dataframe(headers=["When", "Action", "Where", "Result"], value=space.browser_rows(S),
+                          interactive=False)
+        gr.Button("Refresh").click(lambda: space.browser_rows(S), None, br)
+
+if __name__ == "__main__":
+    demo.launch()

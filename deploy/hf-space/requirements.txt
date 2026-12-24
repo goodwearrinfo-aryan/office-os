@@ -1,0 +1,2 @@
+# office-os from its public GitHub repo; switch to the default branch once PR 17 merges
+office-os @ git+https://github.com/goodwearrinfo-aryan/office-os@claude/agency-suite

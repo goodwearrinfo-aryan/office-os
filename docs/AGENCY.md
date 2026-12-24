@@ -75,3 +75,12 @@ The dashboard is compared with n8n's own human-in-the-loop approvals, which
 is what the agencies build their approval steps on.
 
 Keys live only in environment variables, never in this repo.
+
+## One dashboard on a Hugging Face Space
+
+`deploy/hf-space/` is a Gradio app with every piece on one page, in tabs:
+Approvals (checks, releases, the comparison, model spend), WhatsApp agent,
+Accounting (upload a bank statement and a books export to reconcile, or
+invoices to check GST), Agent pipelines and Browser (the browser tool's
+action log, read from `<state>/browser/actions.jsonl`). Make the Space
+private, copy the three files in, and put keys in the Space's secrets.

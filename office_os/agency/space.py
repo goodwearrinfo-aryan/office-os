@@ -1,0 +1,138 @@
+"""The approval dashboard as plain functions, so any front end can show it.
+
+The Hugging Face Space (deploy/hf-space/app.py) puts a Gradio page over
+these; tests call them directly. Same rules as the web dashboard: deciding
+needs the person's own words, and every decision goes in the audit log.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from .. import audit, config
+from . import checks, comparison, releases
+from .brain import Brain
+
+CHECK_COLUMNS = ["#", "What", "From", "Risk", "Status", "Their words"]
+RELEASE_COLUMNS = ["#", "Piece", "Commit", "Status", "Tests", "Compared with the agencies"]
+
+
+def settings_for_space(env: Optional[Dict[str, str]] = None):
+    """State on the Space's persistent disk (/data) if it has one, else next to the app."""
+    env = dict(os.environ if env is None else env)
+    if "OFFICE_OS_STATE" not in env:
+        env["OFFICE_OS_STATE"] = "/data/office-os" if Path("/data").is_dir() else str(Path.cwd() / "state")
+    return config.load(env)
+
+
+def check_rows(settings, show_all: bool = False) -> List[List[Any]]:
+    items = checks.listing(settings)
+    if not show_all:
+        items = [c for c in items if c["status"] == checks.PENDING]
+    return [[c["id"], c["summary"], c["source"], c["risk"], c["status"], c.get("owner_said") or ""]
+            for c in reversed(items)]
+
+
+def release_rows(settings) -> List[List[Any]]:
+    rows = []
+    for r in reversed(releases.listing(settings)):
+        t = r.get("tests") or {}
+        comp = r.get("comparison") or {}
+        rows.append([r["id"], r["piece"], str(r["commit"])[:8], r["status"],
+                     f"{t.get('passed', 0)} passed, {t.get('failed', 0)} failed" if t else "not run",
+                     comp.get("verdict", "no comparison yet")])
+    return rows
+
+
+def gaps_text(piece: str) -> str:
+    comp = comparison.score(piece, comparison.evidence_tests(piece))
+    lines = [f"{piece}: {comp['verdict']}"]
+    lines += [f"  missing: {g['what']} ({g['who']})" for g in comp["gaps"]]
+    lines += [f"  ours adds: {e['what']}" for e in comp["extras"]]
+    return "\n".join(lines)
+
+
+def _audit(settings, who: str, tool: str, args: Dict[str, Any], ok: bool, err: str = "") -> None:
+    audit.record(settings, who, "hf-space", tool, args, ok, err or None)
+
+
+def decide_check(settings, n: Any, approve: bool, said: str, who: str) -> str:
+    tool = "agency_checks_" + ("approve" if approve else "decline")
+    try:
+        c = checks.decide(settings, int(n), approve, said, who)
+    except (checks.CheckError, ValueError, TypeError) as exc:
+        _audit(settings, who, tool, {"id": n}, False, str(exc))
+        return f"Not done: {exc}"
+    _audit(settings, who, tool, {"id": n, "owner_said": c["owner_said"]}, True)
+    return f"Check #{c['id']} is {c['status']}."
+
+
+def decide_release(settings, n: Any, approve: bool, said: str, who: str, override: bool = False) -> str:
+    tool = "agency_releases_" + ("approve" if approve else "decline")
+    try:
+        r = releases.decide(settings, int(n), approve, said, who, override=override)
+    except (releases.ReleaseError, ValueError, TypeError) as exc:
+        _audit(settings, who, tool, {"id": n}, False, str(exc))
+        return f"Not done: {exc}"
+    _audit(settings, who, tool, {"id": n, "override": override}, True)
+    return f"Release #{r['id']} is {r['status']}."
+
+
+def brain_text(settings) -> str:
+    u = Brain(settings).usage_today()
+    return f"{u['calls']} of {u['cap']} NIM calls today, {u['tokens']} tokens"
+
+
+# --- the other tabs: WhatsApp, accounting, pipelines, browser ---
+def whatsapp_summary(settings) -> Dict[str, Any]:
+    from .store import Store, agency_root
+    people = Store(agency_root(settings), "wa_people").all()
+    wa = [c for c in checks.listing(settings) if c["source"] == "whatsapp"]
+    return {"customers": len(people), "opted_out": sum(1 for p in people if p.get("opted_out")),
+            "waiting": sum(1 for c in wa if c["status"] == checks.PENDING),
+            "sent": sum(1 for c in wa if c["status"] == checks.DONE),
+            "failed": sum(1 for c in wa if c["status"] == checks.FAILED)}
+
+
+def reconcile_files(settings, bank_path: str, books_path: str, ask: bool = False) -> Dict[str, Any]:
+    from . import accounting
+    bank = accounting.read_lines(Path(bank_path).read_text(), "bank")
+    books = accounting.read_lines(Path(books_path).read_text(), "books")
+    out = accounting.reconcile(bank, books)
+    if ask:
+        out["checks"] = [c["id"] for c in accounting.ask_to_post(settings, out)]
+    return out
+
+
+def gst_file(path: str) -> Dict[str, Any]:
+    import csv
+    from . import accounting
+    with open(path, newline="") as fh:
+        return accounting.check_invoices(csv.DictReader(fh))
+
+
+def run_rows(settings) -> List[List[Any]]:
+    from .store import Store, agency_root
+    runs = Store(agency_root(settings), "runs").all()
+    return [[r["id"], r["pipeline"], r["status"], r.get("llm_calls", 0),
+             r.get("error") or (f"waiting on check #{r['waiting_on']}" if r.get("waiting_on") else "")]
+            for r in reversed(runs)]
+
+
+def browser_rows(settings, limit: int = 50) -> List[List[Any]]:
+    """The browser tool's action log, if it writes one (one JSON object per line)."""
+    import json
+    path = Path(os.environ.get("OFFICE_BROWSER_LOG", "") or Path(settings.state) / "browser" / "actions.jsonl")
+    try:
+        lines = path.read_text().splitlines()[-limit:]
+    except OSError:
+        return []
+    rows = []
+    for line in reversed(lines):
+        try:
+            a = json.loads(line)
+        except ValueError:
+            continue
+        rows.append([a.get("ts", ""), a.get("action", ""), a.get("target", ""), a.get("status", "")])
+    return rows

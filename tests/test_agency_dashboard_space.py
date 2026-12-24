@@ -1,0 +1,38 @@
+from office_os.agency import checks, releases, space
+
+
+def test_space_functions_decide_with_words(office):
+    c = checks.ask(office, "whatsapp", "whatsapp.send", {}, "Reply to Priya: hi", risk="low")
+    assert space.check_rows(office)[0][:2] == [c["id"], "Reply to Priya: hi"]
+    assert space.decide_check(office, c["id"], True, "", "hf:aryan").startswith("Not done")
+    assert space.decide_check(office, c["id"], True, "yes send", "hf:aryan") == f"Check #{c['id']} is approved."
+    assert space.check_rows(office) == [] and space.check_rows(office, True)[0][5] == "yes send"
+    r = releases.register(office, "whatsapp", "abcdef123")
+    assert space.release_rows(office)[0][3] == "built"
+    assert "Not done" in space.decide_release(office, r["id"], True, "ship", "hf:aryan")
+    assert "missing" in space.gaps_text("accounting") and "0 of" in space.brain_text(office)
+
+
+def test_space_state_dir(tmp_path):
+    s = space.settings_for_space({"HOME": str(tmp_path), "OFFICE_OS_STATE": str(tmp_path / "st")})
+    assert str(s.state) == str(tmp_path / "st")
+
+
+def test_space_tabs_read_everything(office, tmp_path):
+    from office_os.agency.brain import ScriptedBrain
+    from office_os.agency.pipelines import EXAMPLES, Runner, Tool
+    assert space.whatsapp_summary(office)["customers"] == 0
+    bank, books = tmp_path / "b.csv", tmp_path / "k.csv"
+    bank.write_text("Date,Narration,Amount\n01/12/2026,UPI from A,500\n02/12/2026,SMS CHARGES,-17.70\n")
+    books.write_text("Date,Particulars,Amount\n01/12/2026,A receipt,500\n")
+    out = space.reconcile_files(office, str(bank), str(books), ask=True)
+    assert out["summary"]["matched"] == 1 and len(out["checks"]) == 1
+    Runner(office, ScriptedBrain([{"value": 1, "why": "x"}]), {"crm_note": Tool(lambda a, c: 1),
+           "send_message": Tool(lambda a, c: 1, writes=True)}).start(EXAMPLES["lead-followup"],
+                                                                      {"lead": {"name": "M", "phone": "9"}})
+    assert space.run_rows(office)[0][1:3] == ["lead-followup", "done"]
+    assert space.browser_rows(office) == []
+    log = office.state / "browser" / "actions.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text('{"ts": "12:00", "action": "open", "target": "example.com", "status": "ok"}\nbad\n')
+    assert space.browser_rows(office) == [["12:00", "open", "example.com", "ok"]]

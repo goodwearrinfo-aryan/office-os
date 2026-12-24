@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 from .store import Store, agency_root
 
 BUILT, VERIFIED, APPROVED, DEPLOYED, DECLINED = "built", "verified", "approved", "deployed", "declined"
-PIECES = ("dashboard", "whatsapp", "accounting", "pipelines", "n8n")
+PIECES = ("dashboard", "whatsapp", "accounting", "pipelines", "n8n", "sales", "d2c")
 
 
 class ReleaseError(ValueError):

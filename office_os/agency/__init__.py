@@ -18,6 +18,10 @@ Pieces:
   pipelines   LLM agent pipelines with approval checkpoints, resumable
   n8n         self-hosted n8n: setup, monitoring, backups, security, upgrades
   migrate     Zapier and Make automations moved into n8n workflows
+  sales       leads from every channel, scoring, replies, follow-ups, quotes,
+              meetings, CRM cleanup, call notes, nudges and referrals
+  d2c         COD checks, cart reminders, listing sync, stock, prices, copy,
+              couriers, RTO risk and reorder reminders
   comparison  each piece scored against the agencies' public offerings
 
 Standard library only, Python 3.9+. Nothing here sends, pays or posts by itself.

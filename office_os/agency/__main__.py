@@ -71,19 +71,7 @@ def _csv_env(name: str) -> List[str]:
 
 
 def _channels(s, approvers):
-    e = os.environ.get
-    out = {}
-    if e("TELEGRAM_BOT_TOKEN"):
-        out["telegram"] = approvers.Telegram(s, e("TELEGRAM_BOT_TOKEN", ""), e("TELEGRAM_WEBHOOK_SECRET", ""),
-                                             _csv_env("TELEGRAM_CHAT_IDS"))
-    if e("SLACK_SIGNING_SECRET"):
-        out["slack"] = approvers.Slack(s, e("SLACK_SIGNING_SECRET", ""), _csv_env("SLACK_USER_IDS"),
-                                       e("SLACK_WEBHOOK_URL", ""))
-    if e("OFFICE_APPROVER_EMAIL"):
-        out["email"] = approvers.Email(s, e("OFFICE_APPROVER_EMAIL", ""), e("OFFICE_SMTP_HOST", ""),
-                                       e("OFFICE_IMAP_HOST", ""), e("OFFICE_MAIL_USER", ""),
-                                       e("OFFICE_MAIL_PASSWORD", ""))
-    return out
+    return approvers.channels_from_env(s)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -173,10 +161,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             from . import approvers
             chans = _channels(s, approvers)
             if args.cmd == "notify":
-                out = {"notified": approvers.notify_new(s, [c for c in chans.values() if c])}
-                if chans.get("email"):
-                    out["email_answers"] = chans["email"].poll()
-                _print(out)
+                _print(approvers.run_due(s, chans))
             else:
                 from http.server import ThreadingHTTPServer
                 server = ThreadingHTTPServer((args.host, args.port),

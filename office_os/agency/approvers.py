@@ -280,3 +280,34 @@ def make_handler(telegram: Optional[Telegram], slack: Optional[Slack]):
             self.end_headers()
             self.wfile.write(payload)
     return Handler
+
+
+def channels_from_env(settings, env=None) -> Dict[str, Any]:
+    """The approval channels whose secrets are set (TELEGRAM_*, SLACK_*, OFFICE_APPROVER_EMAIL and mail)."""
+    import os
+    e = dict(os.environ if env is None else env)
+    ids = lambda name: [x.strip() for x in e.get(name, "").split(",") if x.strip()]
+    out: Dict[str, Any] = {}
+    if e.get("TELEGRAM_BOT_TOKEN"):
+        out["telegram"] = Telegram(settings, e["TELEGRAM_BOT_TOKEN"], e.get("TELEGRAM_WEBHOOK_SECRET", ""),
+                                   ids("TELEGRAM_CHAT_IDS"))
+    if e.get("SLACK_SIGNING_SECRET"):
+        out["slack"] = Slack(settings, e["SLACK_SIGNING_SECRET"], ids("SLACK_USER_IDS"), e.get("SLACK_WEBHOOK_URL", ""))
+    if e.get("OFFICE_APPROVER_EMAIL"):
+        out["email"] = Email(settings, e["OFFICE_APPROVER_EMAIL"], e.get("OFFICE_SMTP_HOST", ""),
+                             e.get("OFFICE_IMAP_HOST", ""), e.get("OFFICE_MAIL_USER", ""),
+                             e.get("OFFICE_MAIL_PASSWORD", ""))
+    return out
+
+
+def run_due(settings, channels: Dict[str, Any]) -> Dict[str, Any]:
+    """The jobs a timer runs: tell the channels about new checks and read email answers."""
+    out: Dict[str, Any] = {"notified": notify_new(settings, [c for c in channels.values() if c]),
+                           "channels": sorted(channels)}
+    if channels.get("email"):
+        try:
+            out["email_answers"] = channels["email"].poll()
+        except Exception as exc:
+            out["email_error"] = type(exc).__name__
+    out["waiting"] = len(checks.listing(settings, checks.PENDING))
+    return out

@@ -96,3 +96,18 @@ def ledger_summary(settings) -> Dict[str, Any]:
     return {"vouchers": len(led.vouchers.all()), "invoices": len(led.documents("invoice")),
             "bills": len(led.documents("bill")), "expense_claims": len(led.documents("expense")),
             "locked_months": led.locked()}
+
+
+def carry_out(settings) -> Dict[str, Any]:
+    """Do every approved accounting step once (booking, locking, pushing to an app)."""
+    from .accounting_runner import carry_out as run
+    return run(settings)
+
+
+def push_to_app(settings, connector: str, voucher_id: Any) -> Dict[str, Any]:
+    """Ask to send one booked voucher into an app. It goes only after a yes on Approvals."""
+    from .connectors import ask_push
+    row = L.Ledger(settings).vouchers.get(int(voucher_id))
+    if not row:
+        raise AccountingError(f"no booked voucher #{voucher_id}")
+    return ask_push(settings, connector, L.Voucher.from_dict(row))

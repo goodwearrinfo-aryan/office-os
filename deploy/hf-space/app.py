@@ -78,6 +78,11 @@ def run_jobs():
 
 
 def tick(show_all):
+    try:  # approved accounting steps (booking, month locks, pushes to apps) are done once, here
+        from office_os.agency.accounting_runner import carry_out
+        carry_out(S)
+    except Exception:
+        pass  # the Accounting tab's "Do approved steps" button shows any error
     SYNC.push("timer")
     return (*refresh(show_all), SYNC.status())
 
@@ -134,6 +139,17 @@ def accounting_more():
                       open=False):
         cs = gr.JSON(label="Which apps have their settings (Space secrets)")
         gr.Button("Check").click(_safe(lambda: acct.connectors_status()), None, cs)
+        with gr.Row():
+            app_name = gr.Dropdown(["tally", "zoho_books", "quickbooks", "xero", "odoo", "erpnext",
+                                    "business_central", "webhook"], value="tally", label="App")
+            vno = gr.Textbox(label="Booked voucher #")
+        po = gr.JSON(label="Push request (waits on Approvals)")
+        gr.Button("Ask to send it to the app").click(_safe(lambda a, v: acct.push_to_app(S, a, v)), [app_name, vno], po)
+    with gr.Accordion("Approved steps", open=False):
+        gr.Markdown("Approved bookings, month locks and app pushes are done once, every minute. "
+                    "Approved reminders are listed for you to send; Office never sends them.")
+        ro2 = gr.JSON(label="What was done")
+        gr.Button("Do approved steps now").click(_safe(lambda: acct.carry_out(S)), None, ro2)
         gr.Markdown("Pushing an entry into an app always waits on the Approvals tab first.")
 
 CSS = """

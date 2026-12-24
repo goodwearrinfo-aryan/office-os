@@ -38,6 +38,7 @@ theirs was used; their offerings were read from their public pages only.
 | `close.py` | Month-end checklist: bank reconciled, nothing waiting, trial balance, late customers chased, bills booked, missing recurring costs accrued, depreciation, GST summary. The month locks only after a yes. |
 | `expenses.py` | Expense claims against a policy (limits, receipts, age, duplicates, weekend meals), each claim and each reimbursement waits for a yes. |
 | `reports.py` | Trial balance, P&L, balance sheet (Indian financial year), cash flow and a monthly GST summary for checking before filing. |
+| `accounting_runner.py` | Once a person says yes, bookings, month locks and pushes into an app are done once, on their own (the Space runs it every minute; `python3 -m office_os.agency accounting-run` by hand). Approved reminders are listed for the owner to send; Office never sends them. A month closed in `close.py` or `books.py` is one lock. |
 | `pipelines.py` | JSON pipelines of brain, tool, approval and branch steps. Saved after every step, resumable after a restart, a brain-call budget per run, and a tool that writes can't run unless an approval step came before it. Ships a lead follow-up example. |
 | `approvers.py` | Approve or decline from Telegram (bot webhook, secret header, allow-listed chats), Slack (slash command, signed and under 5 minutes old, allow-listed users) or email (reply to the notice; counts only with DKIM or SPF passing for the owner's own domain). Same words everywhere: `yes 12 send it`. |
 | `brain.py` | NVIDIA NIM: Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) for quick calls, Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) for hard ones, falling back to the next model if NVIDIA retires one. A daily call cap and a token log. Key from `NVIDIA_API_KEY` only, trimmed, and hidden from every error. |
@@ -53,7 +54,7 @@ as proof passed.
 |---|---|---|---|
 | dashboard | 18 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
 | whatsapp | 15 passed | not ahead yet | voice agents |
-| accounting | 58 passed | **ahead**: covers all 8 of theirs, adds 6 | nothing |
+| accounting | 61 passed | **ahead**: covers all 8 of theirs, adds 8 | nothing |
 | pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
 
 Where ours is already ahead: approvals in the owner's own words, single-use

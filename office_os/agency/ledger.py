@@ -159,13 +159,17 @@ class Ledger:
 
     # locked months
     def locked(self) -> List[str]:
-        return sorted(m["month"] for m in self.meta.find(type="lock"))
+        """Months closed here or by books.py's period lock: one lock, whichever closed it."""
+        months = {m["month"] for m in self.meta.find(type="lock")}
+        months |= {p["period"][:7] for p in Store(agency_root(self.settings), "closed_periods").all()
+                   if p.get("closed") and p.get("period")}
+        return sorted(months)
 
     def is_locked(self, when: date) -> bool:
         return when.strftime("%Y-%m") in self.locked()
 
     def lock_month(self, month: str) -> None:
-        if month not in self.locked():
+        if month not in [m["month"] for m in self.meta.find(type="lock")]:
             self.meta.add({"type": "lock", "month": month})
 
     # vouchers

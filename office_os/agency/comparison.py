@@ -118,6 +118,11 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "reminders_as_drafts": ("payment reminders are drafted for a yes, never sent on their own",
                                 "test_reminders_are_drafts"),
         "expense_needs_yes": ("each claim and each reimbursement waits for a yes", "test_expense_needs_yes"),
+        "approved_steps_done_once": ("once approved, bookings, month locks and app pushes are done once, "
+                                     "on their own; reminders still wait for the owner to send",
+                                     "test_runner_does_approved_steps_once"),
+        "one_month_lock": ("a closed month is closed everywhere: the ledger, books.py and every export",
+                           "test_one_lock_for_books_and_ledger"),
     },
     "pipelines": {
         "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),

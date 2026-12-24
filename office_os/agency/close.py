@@ -58,7 +58,7 @@ def checklist(settings, month: str, reconciliation: Optional[Dict[str, Any]] = N
              left[:20])
 
     waiting = [c for c in checks.listing(settings, checks.PENDING)
-               if c["action"] in ("ledger.post", "accounting.journal")
+               if c["action"] in ("ledger.post", "accounting.journal", "accounting.purchase_invoice")
                and start.isoformat() <= str(c["args"].get("when") or c["args"].get("date") or "")[:10] <= end.isoformat()]
     step("vouchers waiting", not waiting,
          f"{len(waiting)} posting(s) wait on the Approvals tab" if waiting else "nothing waiting",
@@ -67,7 +67,7 @@ def checklist(settings, month: str, reconciliation: Optional[Dict[str, Any]] = N
     tb = reports.trial_balance(settings, end)
     step("trial balance", tb["balanced"], f"debits ₹{tb['debit']:,.2f}, credits ₹{tb['credit']:,.2f}")
 
-    asked = {p for c in checks.listing(settings) if c["action"] == "reminder.send"
+    asked = {p for c in checks.listing(settings) if c["action"] in ("reminder.send", "reminder.draft")
              and c["status"] in (checks.PENDING, checks.APPROVED, checks.RUNNING, checks.DONE)
              for p in [c["args"].get("party")]}
     stale = sorted({d.party for d in led.documents("invoice")

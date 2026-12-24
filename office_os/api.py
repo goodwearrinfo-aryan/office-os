@@ -395,6 +395,11 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
             if path in ("/agency", "/agency/"):
                 from .agency import web as agency_web
                 return self._send(HTTPStatus.OK, agency_web.page(), "text/html; charset=utf-8")
+            if path in ("/agency/editor/", "/agency/editor/index.html", "/agency/editor/editor.js"):
+                from .agency import web as agency_web
+                name = "editor.js" if path.endswith(".js") else "index.html"
+                return self._send(HTTPStatus.OK, agency_web.editor_file(name),
+                                  "text/javascript" if name.endswith(".js") else "text/html; charset=utf-8")
             principal = None
             if reads_need_sign_in(self.s):
                 # Beyond this Mac, or with SSO on, reading needs a signed-in principal.

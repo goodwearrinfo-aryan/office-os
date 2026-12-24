@@ -85,6 +85,10 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "opt_out": ("STOP opts a number out for good", "test_stop_opts_out"),
         "window_rule": ("refuses free text outside the 24-hour window", "test_window_refused"),
         "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
+        "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",
+                     "test_crm_sync_after_send"),
+        "templates_outside_window": ("offers an approved template once the 24-hour window has closed",
+                                     "test_template_after_window"),
     },
     "accounting": {
         "bank_reconciliation": ("four-pass matching: reference, amount, split payouts, leftovers",
@@ -100,6 +104,13 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "writes_need_yes": ("a tool that writes can't run without an approval before it",
                             "test_write_tool_needs_approval"),
         "call_budget": ("each run has a brain-call budget", "test_pipeline_budget"),
+        "multi_agent": ("teams of agents with their own roles, then a lead weighs them", "test_team_of_agents"),
+        "app_integrations": ("reach thousands of apps through n8n, Zapier or Make webhooks, allow-listed",
+                             "test_webhook_tool_allow_list"),
+        "visual_editor": ("a visual editor: drag steps, draw arrows, export the pipeline",
+                          "test_visual_editor_round_trip"),
+        "self_hosting_upkeep": ("self-hosting with setup checks, upgrades with rollback and backups built in",
+                                "test_upkeep_built_in"),
     },
 }
 

@@ -19,6 +19,12 @@ def page() -> bytes:
     return resources.files("office_os.agency").joinpath("console.html").read_bytes()
 
 
+def editor_file(name: str) -> bytes:
+    if name not in ("index.html", "editor.js"):
+        raise ValueError(name)
+    return resources.files("office_os.agency").joinpath("editor", name).read_bytes()
+
+
 def route(settings, method: str, parts: List[str], query: Dict[str, str],
           body: Optional[Dict[str, Any]], principal) -> Tuple[int, Any]:
     rest = parts[2:]

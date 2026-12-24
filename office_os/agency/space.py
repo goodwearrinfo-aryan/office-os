@@ -136,3 +136,28 @@ def browser_rows(settings, limit: int = 50) -> List[List[Any]]:
             continue
         rows.append([a.get("ts", ""), a.get("action", ""), a.get("target", ""), a.get("status", "")])
     return rows
+
+
+def editor_dir() -> str:
+    return str(Path(__file__).resolve().parent / "editor")
+
+
+def check_pipeline(text: str) -> str:
+    import json as _json
+    from .pipelines import PipelineError, Tool, validate
+    try:
+        spec = _json.loads(text or "")
+    except ValueError as exc:
+        return f"That isn't JSON: {exc}"
+    if not isinstance(spec, dict):
+        return "Not ready: a pipeline is a JSON object with a name and steps"
+    steps = [s for s in spec.get("steps", []) if isinstance(s, dict)]
+    names = {s.get("tool") for s in steps if s.get("type") == "tool"}
+    try:
+        validate(spec, {n: Tool(lambda a, c: None) for n in names if n})
+    except PipelineError as exc:
+        return f"Not ready: {exc}"
+    free = sorted({s["tool"] for s in steps if s.get("type") == "tool" and not s.get("requires")})
+    note = (f" These tools run without asking, so they must only read or log: {', '.join(free)}."
+            if free else " Every tool waits for a yes.")
+    return f"Ready: {len(steps)} steps.{note}"

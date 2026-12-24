@@ -81,7 +81,7 @@ def test_ahead_release_approves_without_override(office, monkeypatch):
 def test_comparison_needs_passing_evidence():
     out = comparison.score("pipelines", [])
     assert not out["ahead"] and out["unproven"]
-    assert {g["feature"] for g in out["gaps"]} >= {"visual_editor", "app_integrations"}
+    assert {u["test"] for u in out["unproven"]} == set(comparison.evidence_tests("pipelines"))
 
 
 def test_agency_page_and_brain_route(office):

@@ -8,6 +8,7 @@ import gradio as gr
 from office_os.agency import releases, space
 
 S = space.settings_for_space()
+EDITOR = space.editor_dir()
 
 
 def who(request: gr.Request) -> str:
@@ -84,6 +85,9 @@ with gr.Blocks(title="Office") as demo:
         gst_out = gr.JSON(label="GST checks")
         gr.Button("Check GST").click(lambda f: space.gst_file(f) if f else {"error": "add a file"}, inv, gst_out)
     with gr.Tab("Agent pipelines"):
+        gr.HTML(f'<iframe src="/gradio_api/file={EDITOR}/index.html" style="width:100%;height:560px;border:0"></iframe>')
+        spec = gr.Code(label="Paste the editor's JSON to check it", language="json")
+        gr.Button("Check pipeline").click(space.check_pipeline, spec, gr.Markdown())
         runs = gr.Dataframe(headers=["#", "Pipeline", "Status", "Brain calls", "Note"],
                             value=space.run_rows(S), interactive=False)
         gr.Button("Refresh").click(lambda: space.run_rows(S), None, runs)
@@ -95,4 +99,4 @@ with gr.Blocks(title="Office") as demo:
         gr.Button("Refresh").click(lambda: space.browser_rows(S), None, br)
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(allowed_paths=[EDITOR])

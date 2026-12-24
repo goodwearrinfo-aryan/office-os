@@ -29,8 +29,14 @@ from typing import Any, Callable, Dict, List, Optional
 from .store import agency_root
 
 ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-DEFAULT_FAST = "nvidia/llama-3.3-nemotron-super-49b-v1.5"
+# Checked Dec 24 2026 against NVIDIA's catalog pages; the old Nemotron Super 49B
+# id now answers 410 (retired). If a model answers 404 or 410, the next one in
+# its tier's list is tried, so a retirement doesn't stop the office.
+DEFAULT_FAST = "nvidia/nemotron-3.5-lightning-30b-a3b"
+DEFAULT_FAST_FALLBACKS = ("nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3-super-120b-a12b")
 DEFAULT_HARD = "moonshotai/kimi-k3.1-pro"
+DEFAULT_HARD_FALLBACKS = ("nvidia/nemotron-3-ultra-550b-a55b",)
+GONE = (404, 410)
 DEFAULT_DAILY_CALLS = 200
 TIMEOUT = 60
 
@@ -38,7 +44,18 @@ Transport = Callable[[str, Dict[str, str], Dict[str, Any]], Dict[str, Any]]
 
 
 class BrainError(RuntimeError):
-    pass
+    def __init__(self, message: str, code: int = 0):
+        super().__init__(message)
+        self.code = code
+
+
+def redact(text: str, secret: str) -> str:
+    """Take a key out of any text before it can reach a log, a page or an error."""
+    text = str(text)
+    if secret:
+        text = text.replace(secret, "[key hidden]")
+    import re
+    return re.sub(r"nvapi-[A-Za-z0-9_\-]{6,}", "[key hidden]", text)
 
 
 class BudgetExceeded(BrainError):
@@ -51,18 +68,24 @@ def _http(url: str, headers: Dict[str, str], body: Dict[str, Any]) -> Dict[str, 
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
-        raise BrainError(f"NIM answered {exc.code}")
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise BrainError(f"couldn't reach NIM: {exc}")
+        raise BrainError(f"NIM answered {exc.code}", exc.code)
+    except ValueError:
+        # e.g. a header that can't hold the key; never echo the header itself
+        raise BrainError("NVIDIA_API_KEY has a character that can't be sent; check it for spaces or line breaks")
+    except (urllib.error.URLError, OSError) as exc:
+        raise BrainError(f"couldn't reach NIM: {type(exc).__name__}")
 
 
 class Brain:
     def __init__(self, settings, env: Optional[Dict[str, str]] = None,
                  transport: Optional[Transport] = None, clock: Callable[[], float] = time.time):
         env = dict(os.environ if env is None else env)
-        self.key = env.get("NVIDIA_API_KEY", "")
-        self.models = {"fast": env.get("OFFICE_NIM_FAST_MODEL", DEFAULT_FAST),
-                       "hard": env.get("OFFICE_NIM_HARD_MODEL", DEFAULT_HARD)}
+        self.key = "".join(str(env.get("NVIDIA_API_KEY", "")).split())  # no spaces or line breaks
+        self.models = {"fast": env.get("OFFICE_NIM_FAST_MODEL", "").strip() or DEFAULT_FAST,
+                       "hard": env.get("OFFICE_NIM_HARD_MODEL", "").strip() or DEFAULT_HARD}
+        self.fallbacks = {
+            "fast": [m for m in (DEFAULT_FAST,) + DEFAULT_FAST_FALLBACKS if m != self.models["fast"]],
+            "hard": [m for m in (DEFAULT_HARD,) + DEFAULT_HARD_FALLBACKS if m != self.models["hard"]]}
         try:
             self.cap = int(env.get("OFFICE_NIM_DAILY_CALLS", DEFAULT_DAILY_CALLS))
         except ValueError:
@@ -109,18 +132,29 @@ class Brain:
             raise BrainError("NVIDIA_API_KEY isn't set")
         if self.usage_today()["calls"] >= self.cap:
             raise BudgetExceeded(f"today's cap of {self.cap} NIM calls is used up")
-        model = self.models[tier]
-        body: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens,
-                                "temperature": temperature}
-        if as_json:
-            body["response_format"] = {"type": "json_object"}
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
                    "Accept": "application/json"}
-        try:
-            data = self.transport(self.endpoint, headers, body)
-        except BrainError:
-            self._record(tier, model, {}, False, purpose)
-            raise
+        data: Dict[str, Any] = {}
+        for model in [self.models[tier]] + self.fallbacks[tier]:
+            body: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens,
+                                    "temperature": temperature}
+            if as_json:
+                body["response_format"] = {"type": "json_object"}
+            try:
+                data = self.transport(self.endpoint, headers, body)
+            except BrainError as exc:
+                self._record(tier, model, {}, False, purpose)
+                if exc.code in GONE:
+                    continue  # retired or renamed: try the next model in this tier
+                raise BrainError(redact(str(exc), self.key), exc.code)
+            except Exception as exc:  # anything else: say what kind, never what it held
+                self._record(tier, model, {}, False, purpose)
+                raise BrainError(redact(f"the call to NIM failed: {type(exc).__name__}", self.key))
+            self.models[tier] = model  # remember the one that answered
+            break
+        else:
+            raise BrainError(f"no {tier} model answered; NVIDIA may have retired them. "
+                             f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
         self._record(tier, model, data.get("usage") or {}, True, purpose)
         try:
             return str(data["choices"][0]["message"]["content"] or "")

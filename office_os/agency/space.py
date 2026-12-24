@@ -165,15 +165,15 @@ def check_pipeline(text: str) -> str:
 
 def test_brain(settings, env: Optional[Dict[str, str]] = None, transport=None) -> str:
     """One short Nemotron call, counted against today's cap. Never shows the key."""
-    from .brain import BrainError
+    from .brain import redact
     b = Brain(settings, env=env, transport=transport)
     if not b.key:
         return "No NVIDIA_API_KEY in this Space's secrets yet."
     try:
         out = b.chat([{"role": "user", "content": "Reply with the single word: ok"}], tier="fast",
                      purpose="dashboard test", max_tokens=5, temperature=0)
-    except BrainError as exc:
-        return f"The brain didn't answer: {exc}"
+    except Exception as exc:  # whatever went wrong, the page never shows the key
+        return redact(f"The brain didn't answer: {exc}", b.key)
     u = b.usage_today()
     return (f"The brain works. {b.models['fast']} answered \"{out.strip()[:40]}\". "
             f"{u['calls']} of {u['cap']} calls used today.")

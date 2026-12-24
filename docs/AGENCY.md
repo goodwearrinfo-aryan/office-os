@@ -33,7 +33,7 @@ theirs was used; their offerings were read from their public pages only.
 | `accounting.py` | Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts (one bank line = several book lines), then suggested journal entries for bank-only lines. Entries are never posted: each is a check, and approved ones export as CSV. GST: GSTIN check digit, CGST+SGST vs IGST, rates, totals, duplicate invoice numbers. |
 | `pipelines.py` | JSON pipelines of brain, tool, approval and branch steps. Saved after every step, resumable after a restart, a brain-call budget per run, and a tool that writes can't run unless an approval step came before it. Ships a lead follow-up example. |
 | `approvers.py` | Approve or decline from Telegram (bot webhook, secret header, allow-listed chats), Slack (slash command, signed and under 5 minutes old, allow-listed users) or email (reply to the notice; counts only with DKIM or SPF passing for the owner's own domain). Same words everywhere: `yes 12 send it`. |
-| `brain.py` | NVIDIA NIM: Nemotron for quick calls, Kimi for hard ones, a daily call cap and a token log. Key from `NVIDIA_API_KEY` only. |
+| `brain.py` | NVIDIA NIM: Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) for quick calls, Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) for hard ones, falling back to the next model if NVIDIA retires one. A daily call cap and a token log. Key from `NVIDIA_API_KEY` only, trimmed, and hidden from every error. |
 
 ## How they compare today
 

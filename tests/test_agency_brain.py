@@ -47,3 +47,51 @@ def test_no_key_no_call(office):
 def test_parse_json_fences():
     assert parse_json('```json\n{"x": 1}\n```') == {"x": 1}
     assert parse_json("nope") is None
+
+
+def test_key_is_stripped_and_never_shown(office):
+    from office_os.agency import space
+    from office_os.agency.brain import redact
+    key = "nvapi-AbCdEf1234567890"
+    b = Brain(office, env={"NVIDIA_API_KEY": f"  {key}\n"}, transport=lambda u, h, body: {})
+    assert b.key == key
+    # a transport that leaks the header in its error, as urllib does for a bad header value
+    def leaky(url, headers, body):
+        raise ValueError(f"Invalid header value {headers['Authorization']!r}")
+    out = space.test_brain(office, env={"NVIDIA_API_KEY": key}, transport=leaky)
+    assert key not in out and "nvapi-" not in out
+    def leaky_brain_error(url, headers, body):
+        raise BrainError(f"NIM answered 401 for {headers['Authorization']}", 401)
+    with pytest.raises(BrainError) as err:
+        Brain(office, env={"NVIDIA_API_KEY": key}, transport=leaky_brain_error).chat([{"role": "user", "content": "x"}])
+    assert key not in str(err.value)
+    assert redact(f"token {key} and nvapi-zzzzzzzzzz", "") == "token [key hidden] and [key hidden]"
+    assert key not in Brain(office, env={"NVIDIA_API_KEY": key}).log.parent.as_posix()
+
+
+def test_real_http_bad_header_is_redacted(office):
+    from office_os.agency import brain as brain_mod
+    key = "nvapi-Secret123456789"
+    with pytest.raises(BrainError) as err:
+        brain_mod._http("https://example.invalid/v1", {"Authorization": f"Bearer {key}\nX: y"}, {})
+    assert key not in str(err.value)
+
+
+def test_retired_model_falls_back(office):
+    tried = []
+
+    def transport(url, headers, body):
+        tried.append(body["model"])
+        if body["model"] == "nvidia/old-retired":
+            raise BrainError("NIM answered 410", 410)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_FAST_MODEL="nvidia/old-retired", OFFICE_NIM_DAILY_CALLS="9"),
+              transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}]) == "ok"
+    assert tried == ["nvidia/old-retired", "nvidia/nemotron-3.5-lightning-30b-a3b"]
+    assert b.models["fast"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+    def all_gone(url, headers, body):
+        raise BrainError("NIM answered 410", 410)
+    with pytest.raises(BrainError, match="OFFICE_NIM_FAST_MODEL"):
+        Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=all_gone).chat([{"role": "user", "content": "x"}])

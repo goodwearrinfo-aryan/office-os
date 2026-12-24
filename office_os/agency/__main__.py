@@ -127,9 +127,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             notes = Path(notes_file).read_text() if notes_file else ""
             sender = CloudAPISender(os.environ.get("WHATSAPP_PHONE_NUMBER_ID", ""),
                                     os.environ.get("WHATSAPP_TOKEN", ""))
+            from . import voice
             agent = WhatsAppAgent(s, Brain(s), sender, AgentConfig(
                 business=os.environ.get("WHATSAPP_BUSINESS_NAME", "our business"),
-                knowledge=notes, owner_numbers=owners))
+                knowledge=notes, owner_numbers=owners, transcribe=voice.from_env(),
+                followup_template=os.environ.get("WHATSAPP_FOLLOWUP_TEMPLATE", "")))
             server = serve_webhook(agent, args.host, args.port)
             print(f"WhatsApp webhook on http://{args.host}:{args.port}/ (put it behind HTTPS)")
             server.serve_forever()

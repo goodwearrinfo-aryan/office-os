@@ -36,7 +36,7 @@ THEIRS: Dict[str, Dict[str, tuple]] = {
         "knowledge_answers": ("answers from the business's own information (RAG)", "RisonAI Tech"),
         "human_handoff": ("hands the chat to a person", "InfyOm Technologies"),
         "crm_sync": ("syncs chats and leads to a CRM", "RisonAI Tech"),
-        "voice_agents": ("voice agents for bookings and reservations", "InfyOm Technologies"),
+        "voice_agents": ("voice agents that take live phone calls for bookings", "InfyOm Technologies"),
         "templates_outside_window": ("sends approved templates outside the 24-hour window", "RisonAI Tech"),
     },
     "accounting": {
@@ -87,6 +87,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
         "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",
                      "test_crm_sync_after_send"),
+        "voice_notes": ("understands customers' WhatsApp voice notes", "test_voice_note_understood_and_booking_waits"),
+        "bookings_with_yes": ("takes bookings from chat or voice notes; each waits for a yes, and the "
+                              "confirmation only goes once it's booked", "test_voice_note_understood_and_booking_waits"),
         "templates_outside_window": ("offers an approved template once the 24-hour window has closed",
                                      "test_template_after_window"),
     },

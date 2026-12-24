@@ -427,7 +427,9 @@ class VisionBrain(Brain):
     def __init__(self, settings, env: Optional[Dict[str, str]] = None, transport=None, **kw):
         super().__init__(settings, env=env, transport=transport, **kw)
         env = dict(os.environ if env is None else env)
-        self.models["vision"] = env.get("OFFICE_NIM_VISION_MODEL", DEFAULT_VISION)
+        self.models["vision"] = env.get("OFFICE_NIM_VISION_MODEL", "").strip() or DEFAULT_VISION
+        if isinstance(getattr(self, "fallbacks", None), dict):
+            self.fallbacks["vision"] = []  # no second vision model to fall back to yet
 
 
 def vision_message(prompt: str, image: bytes, mime: str) -> List[Dict[str, Any]]:

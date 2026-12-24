@@ -1,0 +1,46 @@
+name: keep-office-awake
+
+# Free on a public repo. Every 30 minutes: wake the private Hugging Face Space
+# (free Spaces sleep when idle) and have it run its due jobs: notices of new
+# checks to Telegram, Slack and email, and reading email answers. The Space
+# stays the only thing that writes Office's state.
+#
+# Set once in this repo's Settings > Secrets and variables > Actions:
+#   secret   HF_TOKEN   a Hugging Face token that can read the Space
+#   variable SPACE_ID   the Space, e.g. aryan11142/office-os-dashboard
+# Nothing runs until both are set.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-office-awake
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      SPACE_ID: ${{ vars.SPACE_ID }}
+    steps:
+      - name: Skip until HF_TOKEN and SPACE_ID are set
+        id: ready
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$SPACE_ID" ]; then
+            echo "HF_TOKEN or SPACE_ID isn't set; nothing to do."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == 'yes'
+      - name: Wake the Space and run due jobs
+        if: steps.ready.outputs.go == 'yes'
+        run: python3 .github/scripts/keep_awake.py

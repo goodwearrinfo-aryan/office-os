@@ -70,6 +70,7 @@ class Incoming:
     text: str
     ts: float
     kind: str
+    media: str = ""
 
 
 def parse_webhook(payload: Dict[str, Any]) -> List[Incoming]:
@@ -89,6 +90,9 @@ def parse_webhook(payload: Dict[str, Any]) -> List[Incoming]:
                 elif kind == "interactive":
                     i = m.get("interactive") or {}
                     text = ((i.get("button_reply") or i.get("list_reply") or {}).get("title", ""))
+                elif kind == "audio":
+                    text = ""
+                    m["_media"] = (m.get("audio") or {}).get("id", "")
                 else:
                     text = ""  # media, location, etc.: handed to a person, not drafted
                 try:
@@ -96,7 +100,7 @@ def parse_webhook(payload: Dict[str, Any]) -> List[Incoming]:
                 except (TypeError, ValueError):
                     ts = time.time()
                 out.append(Incoming(str(m.get("id", "")), str(m.get("from", "")),
-                                    names.get(m.get("from"), ""), text.strip(), ts, kind))
+                                    names.get(m.get("from"), ""), text.strip(), ts, kind, m.get("_media", "")))
     return out
 
 
@@ -124,6 +128,19 @@ class CloudAPISender:
             tpl["components"] = [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in params]}]
         return self._send({"messaging_product": "whatsapp", "to": to, "type": "template", "template": tpl})
 
+    def media(self, media_id: str) -> bytes:
+        """Download a customer's media (a voice note) by its id."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        if self.transport:
+            return self.transport(f"{GRAPH}/{media_id}", headers, None)
+        req = urllib.request.Request(f"{GRAPH}/{media_id}", headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            url = json.loads(resp.read().decode())["url"]
+        if not url.startswith("https://"):
+            raise RuntimeError("WhatsApp gave a media address that isn't https")
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as resp:
+            return resp.read(25_000_000)
+
     def _send(self, body: Dict[str, Any]) -> Dict[str, Any]:
         headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
         if self.transport:
@@ -149,6 +166,8 @@ class AgentConfig:
     template_lang: str = "en"
     crm: Any = None                    # a crm.py back end, or None
     crm_auto: str = ""                 # the owner's own words that let CRM notes go in without asking
+    transcribe: Any = None             # voice.Transcriber: voice notes become text
+    booking: Any = None                # a callable(details) that books; each booking waits for a yes
 
 
 SYSTEM = (
@@ -156,7 +175,8 @@ SYSTEM = (
     "notes don't answer it, say a person will reply and set action to handoff. Never promise "
     "prices, refunds or dates the notes don't state. Reply in the customer's language, in at "
     "most three short sentences. Answer only with JSON: {{\"intent\": short_snake_case, "
-    "\"reply\": text, \"action\": \"reply\"|\"handoff\"|\"none\", \"confidence\": 0..1}}.\n"
+    "\"reply\": text, \"action\": \"reply\"|\"handoff\"|\"none\", \"confidence\": 0..1, and when they ask to "
+    "book: \"booking\": {{\"date\", \"time\", \"people\", \"service\"}}}}.\n"
     "Business notes:\n{knowledge}")
 
 
@@ -216,7 +236,15 @@ class WhatsAppAgent:
         person = self._person(msg.sender)
         if person.get("opted_out"):
             return {"skipped": "opted out", "who": mask(msg.sender)}
-        person = self._note_turn(msg.sender, "customer", msg.text or f"[{msg.kind}]", msg.ts)
+        if msg.kind == "audio" and msg.media and self.cfg.transcribe and hasattr(self.send, "media"):
+            try:
+                msg.text = self.cfg.transcribe(self.send.media(msg.media)).strip()
+                msg.kind = "voice"
+            except Exception:
+                msg.text = ""  # couldn't hear it: a person listens instead
+        person = self._note_turn(msg.sender, "customer",
+                                 (f"(voice note) {msg.text}" if msg.kind == "voice" else msg.text) or f"[{msg.kind}]",
+                                 msg.ts)
         if msg.name and not person.get("name"):
             person = self.people.update(person["id"], lambda i: dict(i, name=msg.name))
         if not msg.text:
@@ -247,12 +275,26 @@ class WhatsAppAgent:
             sure = 0.0
         if action == "none" or not reply:
             return {"action": "none", "intent": intent}
+        booking = plan.get("booking") if isinstance(plan.get("booking"), dict) else None
+        if booking and self.cfg.booking:
+            who = msg.name or mask(msg.sender)
+            details = {k: str(booking.get(k, ""))[:80] for k in ("date", "time", "people", "service")}
+            b = checks.ask(self.s, "whatsapp", "booking.request", dict(details, to=msg.sender, name=msg.name),
+                           f"Book {who}: " + ", ".join(f"{k} {v}" for k, v in details.items() if v),
+                           risk="medium", ref=f"book:{msg.msg_id}")
+            c = checks.ask(self.s, "whatsapp", "whatsapp.send",
+                           {"to": msg.sender, "text": reply, "intent": intent, "after_booking": b["id"]},
+                           f"Reply to {who} once booking #{b['id']} is approved: {reply}", risk="low",
+                           ref=msg.msg_id)
+            return {"check": c["id"], "booking_check": b["id"], "action": "booking", "intent": intent,
+                    "voice": msg.kind == "voice"}
         who = msg.name or mask(msg.sender)
         c = checks.ask(self.s, "whatsapp", "whatsapp.send",
                        {"to": msg.sender, "text": reply, "intent": intent, "handoff": action == "handoff"},
                        f"Reply to {who} ({intent}): {reply}", risk="low" if action == "reply" else "medium",
                        ref=msg.msg_id)
-        out = {"check": c["id"], "action": action, "intent": intent, "confidence": sure}
+        out = {"check": c["id"], "action": action, "intent": intent, "confidence": sure,
+               "voice": msg.kind == "voice"}
         rule = self.cfg.auto_intents.get(intent)
         if rule and action == "reply" and sure >= self.cfg.auto_confidence:
             checks.decide(self.s, c["id"], True, rule, "policy")
@@ -280,6 +322,18 @@ class WhatsAppAgent:
             return self._crm_now(n, c["args"])
         if c["action"] == "whatsapp.template":
             return self._template_now(n, c["args"])
+        if c["action"] == "booking.request":
+            if not self.cfg.booking:
+                return checks.finish(self.s, n, False, "no booking tool configured")
+            try:
+                return checks.finish(self.s, n, True, self.cfg.booking(c["args"]))
+            except Exception as exc:
+                return checks.finish(self.s, n, False, f"booking failed: {exc}")
+        after = c["args"].get("after_booking")
+        if after:
+            b = checks.get(self.s, after)
+            if not b or b["status"] != checks.DONE:
+                return checks.finish(self.s, n, False, f"booking #{after} isn't done, so the confirmation wasn't sent")
         if c["action"] != "whatsapp.send":
             return checks.finish(self.s, n, False, f"not a WhatsApp action: {c['action']}")
         to, text = c["args"]["to"], c["args"]["text"]

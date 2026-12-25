@@ -56,6 +56,24 @@ def report(settings, name: str, start: str = "", end: str = "", month: str = "")
     raise AccountingError(f"no report called {name!r}")
 
 
+def gstr2b_match(settings, two_b_path: str, register_path: str = "", ask: bool = False,
+                 sender: str = "Good Wearr") -> Dict[str, Any]:
+    """Match purchase bills (Office's books, or a purchase register CSV) against GSTR-2B.
+    With `ask`, draft a follow-up for each supplier with credit at risk, as checks."""
+    from pathlib import Path
+    from . import gstr2b
+    portal = gstr2b.read_2b(Path(two_b_path).read_text(encoding="utf-8", errors="replace"))
+    books = (gstr2b.read_register(Path(register_path).read_text(encoding="utf-8", errors="replace"))
+             if register_path else gstr2b.books_from_ledger(settings))
+    result = gstr2b.match(portal, books)
+    out = gstr2b.readable(result)
+    if ask:
+        made = gstr2b.ask_followups(settings, result, gstr2b.period_of(portal), sender=sender)
+        out["follow_ups"] = {"drafted": len(made), "checks": [c["id"] for c in made],
+                             "note": "Each note waits on the Approvals tab. Nothing is sent from here."}
+    return out
+
+
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
 
 

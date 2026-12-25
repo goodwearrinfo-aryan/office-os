@@ -3,6 +3,7 @@ and form values and return JSON-ready results. Every write goes through a check
 on the Approvals tab; nothing here posts, pushes or sends on its own."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from datetime import date
@@ -57,6 +58,30 @@ def report(settings, name: str, start: str = "", end: str = "", month: str = "")
     raise AccountingError(f"no report called {name!r}")
 
 
+def einvoice_prep(settings, number: str, address: str = "", place: str = "", pin: str = "",
+                  big_business: bool = False, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Build and check the e-invoice JSON for one sales invoice in the books. The buyer's address,
+    place and PIN fill what the books don't hold. Saved for the owner to upload; never sent."""
+    from pathlib import Path
+    from . import einvoice
+    from .store import agency_root
+    e = dict(os.environ if env is None else env)
+    seller = einvoice.seller_from_env(e)
+    if not seller.get("gstin"):
+        return {"error": "set OFFICE_SELLER (or at least OFFICE_GSTIN) in the Space's secrets first"}
+    docs = [d for d in L.Ledger(settings).documents("invoice") if d.number == str(number).strip()]
+    if not docs:
+        return {"error": f"no sales invoice {number!r} in the books"}
+    doc = docs[0]
+    x = doc.extra or {}
+    buyer = {"address": address or x.get("buyer_address", ""), "place": place or x.get("buyer_place", ""),
+             "pin": pin or x.get("buyer_pin", "")}
+    out = einvoice.build(doc, seller, buyer, big_business=big_business)
+    safe = re.sub(r"[^A-Za-z0-9-]", "_", doc.number)
+    path = Path(agency_root(settings)) / "gst" / f"einvoice-{safe}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([out["draft"]], indent=2))
+    return {"ready": out["ready"], "problems": out["problems"], "file": str(path), "note": out["note"]}
 def gstr1_prep(settings, month: str, our_gstin: str = "", register_path: str = "") -> Dict[str, Any]:
     """Build and check the month's GSTR-1 draft from the books (or a sales register CSV).
     The draft JSON is saved next to Office's state for the owner to download; nothing is filed."""

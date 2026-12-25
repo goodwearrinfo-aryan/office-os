@@ -111,6 +111,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
                                "test_expense_policy_rules"),
         "reporting": ("trial balance, P&L, balance sheet, cash flow and a monthly GST summary",
                       "test_reports_balance"),
+        "einvoice_prep": ("e-invoice JSON (schema 1.1) for the IRP, checked for what the portal refuses: "
+                          "number format, GSTINs, PINs, HSN, totals, the 30-day limit; never sent for you",
+                          "test_einvoice_json_and_checks"),
         "gstr1_prep": ("GSTR-1 draft for the offline tool: B2B, B2CL, B2CS, HSN and document series, "
                        "with GSTIN, rate, IGST-vs-CGST and missing-number checks; never filed for you",
                        "test_gstr1_draft_and_checks"),

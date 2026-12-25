@@ -32,6 +32,11 @@ def _get_or_none(settings: Settings, task_id: str) -> Optional[Dict[str, Any]]:
         return None      # the API answers 404
 
 
+def _chat():
+    from . import dost_chat
+    return dost_chat
+
+
 def _browse():
     from . import dost_browse      # imports the browser only when a browser tool runs
     return dost_browse
@@ -264,6 +269,16 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              obj({"text": {"type": "string", "minLength": 2, "maxLength": 200},
                   "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}}, ["text"]),
              lambda s, a, c: dost_review.search(s, a["text"], int(a.get("limit", 30))), R, "Search Dost"),
+        Tool("dost_say",
+             "One chat message from the owner to Dost; returns Dost's reply. Plain code handles answers to "
+             "the question waiting, reminders, new tasks, remember and forget, what needs him, the brief, "
+             "the review, search and schedules; the rest goes to Nemotron with a short context. Pass only "
+             "his own words: answers and memory record them as owner_said.",
+             obj({"text": {"type": "string", "minLength": 1, "maxLength": 2000}}, ["text"]),
+             lambda s, a, c: _chat().say(s, a["text"]), A, "Message Dost", False),
+        Tool("dost_chat_history", "The last chat messages between the owner and Dost, oldest first.",
+             obj({"limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}}),
+             lambda s, a, c: _chat().history(s, int(a.get("limit", 50))), R, "Chat history"),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -317,6 +332,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_outbox", {k: v for k, v in query.items() if k == "limit"})
         if rest == ["brief"]:
             return run("dost_brief", {})
+        if rest == ["chat"]:
+            return run("dost_chat_history", {"limit": int(query["limit"])} if query.get("limit", "").isdigit() else {})
         if rest == ["review"]:
             return run("dost_review", {"days": int(query["days"])} if query.get("days", "").isdigit() else {})
         if rest == ["search"]:
@@ -367,6 +384,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_run_due", {})
         if rest == ["browse"]:
             return run("dost_browse", body)
+        if rest == ["say"]:
+            return run("dost_say", body)
         if rest == ["memory"]:
             return run("dost_remember" if body.get("owner_said") else "dost_memory_guess", body)
         if len(rest) == 3 and rest[0] == "memory" and rest[2] in ("confirm", "correct", "forget") \
@@ -454,6 +473,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=7); p.add_argument("--queue", action="store_true")
     p = sub.add_parser("search", help="find text in Dost's tasks, timelines, drafts and memory")
     p.add_argument("text")
+    p = sub.add_parser("say", help="talk to Dost: one message, one reply")
+    p.add_argument("text", nargs="+")
+    p = sub.add_parser("chat", help="talk to Dost until you type bye")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -622,6 +644,16 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
                 out.write(f"{h['where']:8s} {ref:12s} {h['text']}\n")
             if not hits:
                 out.write("Nothing found.\n")
+        elif c == "say":
+            out.write(_chat().say(s, " ".join(args.text))["reply"] + "\n")
+        elif c == "chat":
+            for line in sys.stdin:
+                line = line.strip()
+                if line.lower() in ("bye", "exit", "quit"):
+                    break
+                if line:
+                    out.write("Dost: " + _chat().say(s, line)["reply"] + "\n")
+                    out.flush()
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

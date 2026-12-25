@@ -204,6 +204,32 @@ private addresses, never types passwords or codes, a step cap and a log.
 A resumed job opens the page it stopped on again in a fresh browser, so the
 brain types again anything it had typed before the stop.
 
+## Talking to Dost
+
+`dost say "..."` (one message) or `dost chat` (until you type bye) is Dost's
+chat in plain words, with Office as the engine. Code answers first, with no
+tokens:
+
+* an answer to the one question waiting: `Thursday`, `2`, `Go ahead` (a
+  browser question goes on with the browser job)
+* `remind me to call the bank in 2h`, `... at 09:00`, `... on 2026-12-28 10:00`
+* `add a task renew the parking permit`
+* `remember that never book me before 10` (a line starting never, always,
+  don't or no becomes a rule; the rest a note, both as told, with his words)
+* `forget #12`, `what needs me`, `brief`, `weekly review`, `search lease`,
+  `what's scheduled`, `help`
+
+Anything else goes to Nemotron (`fast`, climbing to `medium` only when the
+answer comes back empty) with a short context: the memory block, what needs
+him and the last six messages. It is told it can't act from a reply and must
+never claim it sent, booked, paid or changed anything. With no NIM key or the
+day's cap used, Dost says so and lists what it can do in code.
+
+Every turn is kept, so `dost search` finds past chats too. Over MCP
+`dost_say` needs the `approve` scope, because answering and remembering record
+the message as the owner's own words: pass only what he wrote.
+`POST /api/dost/say {"text"}`, `GET /api/dost/chat`.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

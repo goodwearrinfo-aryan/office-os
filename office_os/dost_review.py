@@ -6,7 +6,7 @@ each for what's stopped or waiting longest, drafts he decided, scheduled
 tasks and watches, reminders and the week's model use.
 
 **Search** (`dost search TEXT`): finds text in Dost's tasks, their timelines,
-drafts and memory, newest first, with where each hit is. Forgotten memory
+drafts, memory and past chats, newest first, with where each hit is. Forgotten memory
 lines have no words left, so they are never found.
 
 Both only read Dost's own ``dost.db`` and think.py's token log.
@@ -173,5 +173,9 @@ def search(settings: Settings, text: str, limit: int = 30) -> List[Dict[str, Any
                                   "AND (text LIKE ? ESCAPE '\\' OR subject LIKE ? ESCAPE '\\')", (pat, pat)):
                 hits.append({"where": "memory", "memory_id": r["id"], "title": r["section"], "ts": r["updated_at"],
                              "text": _snippet((r["subject"] + ": " if r["subject"] else "") + r["text"], needle)})
+        if _table(conn, "chat"):
+            for r in conn.execute("SELECT ts,role,text FROM chat WHERE text LIKE ? ESCAPE '\\'", (pat,)):
+                hits.append({"where": "chat", "title": "you said" if r["role"] == "owner" else "Dost said",
+                             "ts": r["ts"], "text": _snippet(r["text"], needle)})
     hits.sort(key=lambda h: h["ts"], reverse=True)
     return hits[:limit]

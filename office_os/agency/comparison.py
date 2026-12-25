@@ -111,6 +111,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
                                "test_expense_policy_rules"),
         "reporting": ("trial balance, P&L, balance sheet, cash flow and a monthly GST summary",
                       "test_reports_balance"),
+        "ewaybill_prep": ("e-way bill upload file from a sales invoice, checked: the ₹50,000 limit, GSTINs, PINs, "
+                          "HSN, distance, vehicle number, 180-day limit and how long it lasts; never sent for you",
+                          "test_ewaybill_json_and_checks"),
         "capture_without_model": ("invoice capture still works with no model or key, by rules",
                                   "test_invoice_capture_without_model"),
         "pushes_need_yes": ("nothing goes into Tally, Zoho or an ERP without an approved check, and only once",

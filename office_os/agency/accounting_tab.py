@@ -4,6 +4,8 @@ on the Approvals tab; nothing here posts, pushes or sends on its own."""
 from __future__ import annotations
 
 import os
+import json
+import re
 from datetime import date
 from typing import Any, Dict, Optional
 
@@ -54,6 +56,38 @@ def report(settings, name: str, start: str = "", end: str = "", month: str = "")
     if name == "GST summary":
         return reports.gst_summary(settings, month or end_d.strftime("%Y-%m"))
     raise AccountingError(f"no report called {name!r}")
+
+
+def ewaybill_prep(settings, number: str, distance_km: Any, vehicle: str = "", transporter_id: str = "",
+                  buyer_address: str = "", buyer_place: str = "", buyer_pin: str = "", buyer_state: str = "",
+                  env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Build and check the e-way bill upload file for one sales invoice in the books. Saved for the
+    owner or their transporter to upload; never sent."""
+    from pathlib import Path
+    from . import ewaybill
+    from .store import agency_root
+    e = dict(os.environ if env is None else env)
+    raw = e.get("OFFICE_SELLER", "").strip()
+    try:
+        seller = json.loads(raw) if raw else {"gstin": e.get("OFFICE_GSTIN", "")}
+    except ValueError:
+        return {"error": "OFFICE_SELLER isn't valid JSON"}
+    if not seller.get("gstin"):
+        return {"error": "set OFFICE_SELLER (your GSTIN, name, address, place and PIN) in the Space's secrets first"}
+    docs = [d for d in L.Ledger(settings).documents("invoice") if d.number == str(number).strip()]
+    if not docs:
+        return {"error": f"no sales invoice {number!r} in the books"}
+    doc = docs[0]
+    x = doc.extra or {}
+    buyer = {"address": buyer_address or x.get("buyer_address", ""), "place": buyer_place or x.get("buyer_place", ""),
+             "pin": buyer_pin or x.get("buyer_pin", ""), "state_code": buyer_state or x.get("buyer_state", "")}
+    out = ewaybill.build(doc, seller, buyer, distance_km, vehicle, transporter_id)
+    safe = re.sub(r"[^A-Za-z0-9-]", "_", doc.number)
+    path = Path(agency_root(settings)) / "gst" / f"ewaybill-{safe}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(ewaybill.to_json(out))
+    return {"ready": out["ready"], "needed": out["needed"], "problems": out["problems"], "notes": out["notes"],
+            "file": str(path), "note": out["note"]}
 
 
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")

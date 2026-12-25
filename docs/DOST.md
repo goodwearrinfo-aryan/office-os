@@ -274,6 +274,18 @@ now on`, `draft email replies for me from now on`, `I'll keep calendar`,
 `handoff store work: keep`. `dost_task_start` adds a task of a kind and
 follows its level.
 
+## Documents
+
+`dost write TASK "title" "what it should hold" [--csv]` (or `dost_doc_write`)
+has the brain's deep model write a Markdown page or a CSV table on a task,
+with the task, its timeline and the memory block as context. Code checks it
+before it's kept: a page starts with a `# ` title; a table parses, has named
+columns, the same number of columns in every row and no cell that starts like
+a formula. It's saved under `<state>/dost-docs/` (each version a new file,
+nothing overwritten) and the task asks the owner to read it. Documents are
+never sent anywhere. `dost docs`, `dost_docs`, `dost_doc`,
+`GET /api/dost/docs?task=` and `/api/dost/docs/<name>` list and read them.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

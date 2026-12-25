@@ -37,6 +37,11 @@ def _doctor():
     return dost_doctor
 
 
+def _docs():
+    from . import dost_docs
+    return dost_docs
+
+
 def _chat():
     from . import dost_chat
     return dost_chat
@@ -318,6 +323,20 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              "Dost's setup checks: its database, the NIM key, time zone and quiet hours, the timer, "
              "undelivered messages, the browser and failing schedules, each with what to do next.",
              obj({}), lambda s, a, c: _doctor().run(s), R, "Dost setup checks"),
+        Tool("dost_doc_write",
+             "Write a document on a Dost task with the deep model: a Markdown page or a CSV table, checked in "
+             "code, saved with the task, and the task asks the owner to read it. Nothing is sent anywhere.",
+             obj({"task_id": _ID, "title": {"type": "string", "maxLength": 120},
+                  "ask": {"type": "string", "maxLength": 1000},
+                  "kind": {"type": "string", "enum": ["markdown", "csv"], "default": "markdown"}},
+                 ["task_id", "title", "ask"]),
+             lambda s, a, c: _docs().write(s, a["task_id"], a["title"], a["ask"], a.get("kind", "markdown")),
+             S, "Write a document", False),
+        Tool("dost_docs", "Documents Dost wrote, newest first, optionally for one task.",
+             obj({"task_id": _ID}), lambda s, a, c: _docs().documents(s, a.get("task_id")), R, "Dost documents"),
+        Tool("dost_doc", "One document Dost wrote, by its name.",
+             obj({"name": {"type": "string", "maxLength": 120}}, ["name"]),
+             lambda s, a, c: _docs().read(s, a["name"]), R, "Read a document"),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -351,7 +370,8 @@ _TASK_POSTS = {"note": "dost_task_note", "steps": "dost_task_steps", "step": "do
                "ask": "dost_task_ask", "wait": "dost_task_wait", "block": "dost_task_block",
                "resume": "dost_task_resume", "propose-done": "dost_task_propose_done",
                "answer": "dost_task_answer", "close": "dost_task_close", "reopen": "dost_task_reopen",
-               "drafts": "dost_draft_add", "browse-answer": "dost_browse_answer"}
+               "drafts": "dost_draft_add", "browse-answer": "dost_browse_answer",
+               "docs": "dost_doc_write"}
 _DRAFT_POSTS = {"edit": "dost_draft_edit", "withdraw": "dost_draft_withdraw", "sent": "dost_draft_sent",
                 "approve": "dost_draft_approve", "decline": "dost_draft_decline"}
 
@@ -377,6 +397,10 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_handoff", {"kind": query["kind"]} if query.get("kind") else {})
         if rest == ["doctor"]:
             return run("dost_doctor", {})
+        if rest == ["docs"]:
+            return run("dost_docs", {"task_id": query["task"]} if query.get("task") else {})
+        if len(rest) == 2 and rest[0] == "docs":
+            return run("dost_doc", {"name": rest[1]})
         if rest == ["review"]:
             return run("dost_review", {"days": int(query["days"])} if query.get("days", "").isdigit() else {})
         if rest == ["search"]:
@@ -528,6 +552,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--said", default="")
     p = sub.add_parser("doctor", help="is everything Dost needs in place, and what to do next")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("write", help="write a Markdown page or CSV table on a task with the deep model")
+    p.add_argument("task_id"); p.add_argument("title"); p.add_argument("ask")
+    p.add_argument("--csv", action="store_true")
+    p = sub.add_parser("docs"); p.add_argument("--task")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -725,6 +753,12 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
             r = _doctor().run(s)
             out.write(json.dumps(r, indent=2) + "\n" if args.json else _doctor().render(r))
             return 0 if r["ok"] else 1
+        elif c == "write":
+            d = _docs().write(s, args.task_id, args.title, args.ask, "csv" if args.csv else "markdown")
+            out.write(f"Wrote {d['path']} ({d['chars']:,} characters).\n")
+        elif c == "docs":
+            for d in _docs().documents(s, args.task):
+                out.write(f"{d['name']}  {d['bytes']:,} bytes\n")
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

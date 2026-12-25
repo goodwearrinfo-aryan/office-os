@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import checks
@@ -43,8 +44,24 @@ def _words(text: str) -> List[str]:
 
 
 class Catalog:
-    def __init__(self, items: List[Item]):
+    def __init__(self, items: List[Item], path: Optional[Path] = None):
         self.items = {i.sku: i for i in items}
+        self.path = path  # where it's kept, so stock changes are saved
+
+    def to_csv(self) -> str:
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(["sku", "name", "price", "gst", "hsn", "stock", "aliases"])
+        for it in self.items.values():
+            w.writerow([it.sku, it.name, f"{it.price / 100:.2f}", f"{it.gst:g}", it.hsn,
+                        "" if it.stock is None else it.stock, "|".join(it.aliases)])
+        return out.getvalue()
+
+    def save(self) -> None:
+        if self.path is not None:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(self.to_csv())
+            tmp.replace(self.path)
 
     @classmethod
     def from_csv(cls, text: str) -> "Catalog":
@@ -181,4 +198,72 @@ def book(settings, args: Dict[str, Any], catalog: Optional[Catalog] = None, pref
             it = catalog.items.get(l["sku"])
             if it and it.stock is not None:
                 it.stock -= l["qty"]
+        catalog.save()
     return {"invoice": number, "total": order["total"]}
+
+
+# --- the catalogue Office keeps ---
+def catalog_path(settings) -> Path:
+    return Path(agency_root(settings)) / "catalog.csv"
+
+
+def load_catalog(settings, env: Optional[Dict[str, str]] = None) -> Optional[Catalog]:
+    """The owner's catalogue: OFFICE_CATALOG (a file path) if set, else the one uploaded on the
+    dashboard, else None (then WhatsApp orders go to a person as before)."""
+    import os
+    e = os.environ if env is None else env
+    path = Path(e["OFFICE_CATALOG"]) if e.get("OFFICE_CATALOG") else catalog_path(settings)
+    if not path.exists():
+        return None
+    cat = Catalog.from_csv(path.read_text(encoding="utf-8", errors="replace"))
+    cat.path = path
+    return cat
+
+
+def save_catalog(settings, text: str) -> Dict[str, Any]:
+    """Check an uploaded catalogue and keep it. Returns what was found, so the owner can check it."""
+    cat = Catalog.from_csv(text)
+    problems = []
+    for it in cat.items.values():
+        if it.price <= 0:
+            problems.append(f"{it.sku}: no price")
+        if it.gst not in (0, 0.25, 3, 5, 12, 18, 28, 40):
+            problems.append(f"{it.sku}: GST {it.gst:g}% isn't a GST rate")
+        if it.hsn and len(re.sub(r"\D", "", it.hsn)) not in (4, 6, 8):
+            problems.append(f"{it.sku}: HSN {it.hsn} should be 4, 6 or 8 digits")
+    path = catalog_path(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cat.path = path
+    cat.save()
+    return {"items": len(cat.items), "out_of_stock": [i.name for i in cat.items.values() if i.stock == 0],
+            "problems": problems}
+
+
+def read_order_text(text: str) -> List[Dict[str, Any]]:
+    """A typed order, for trying the catalogue out: "2 black leggings M, 1 navy bra S"."""
+    wanted = []
+    for part in re.split(r",|\n|;|\band\b", text or ""):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.match(r"^(\d+)\s*(?:x|×|pcs|pc|nos)?\s+(.+)$", part, re.I) or \
+            re.match(r"^(.+?)\s*(?:x|×)\s*(\d+)$", part, re.I)
+        if m and m.group(1).isdigit():
+            wanted.append({"item": m.group(2).strip(), "qty": int(m.group(1))})
+        elif m:
+            wanted.append({"item": m.group(1).strip(), "qty": int(m.group(2))})
+        else:
+            wanted.append({"item": part, "qty": 1})
+    return wanted
+
+
+def try_order(settings, text: str) -> Dict[str, Any]:
+    """Price a typed order against the kept catalogue. Nothing is booked or sent."""
+    cat = load_catalog(settings)
+    if cat is None:
+        return {"error": "upload a catalogue first"}
+    p = price(cat, read_order_text(text))
+    return {"lines": [f"{l['qty']} × {l['description']}: {rupees(l['amount'])} + GST {l['rate']:g}%"
+                      for l in p["lines"]],
+            "total": rupees(p["total"]), "needs_a_person": p["problems"],
+            "note": "Only a preview: nothing is booked or sent from here."}

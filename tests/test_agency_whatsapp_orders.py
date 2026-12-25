@@ -66,3 +66,23 @@ def test_booking_rechecks_stock_and_numbers_invoices(office):
     assert a["invoice"] != b["invoice"] and cat.items["LG-BLK-M"].stock == 1
     with pytest.raises(AccountingError):
         orders.Catalog.from_csv("name,price\nx,1\n")
+
+
+def test_catalogue_kept_on_the_dashboard_and_stock_saved(office):
+    found = orders.save_catalog(office, CATALOG + "BAD-1,Odd item,100,7,12,,\n")
+    assert found["items"] == 4 and found["out_of_stock"] == ["Navy sports bra M"]
+    assert any("isn't a GST rate" in p for p in found["problems"]) and any("HSN 12" in p for p in found["problems"])
+    cat = orders.load_catalog(office, env={})
+    assert cat is not None and cat.items["LG-BLK-M"].stock == 10
+    order = orders.price(cat, [{"item": "LG-BLK-M", "qty": 4}])
+    orders.book(office, {"to": CUSTOMER, "name": "Priya", "order": order}, cat)
+    assert orders.load_catalog(office, env={}).items["LG-BLK-M"].stock == 6  # stock change kept on disk
+    assert orders.read_order_text("2 black tights M, navy sports bra S x 3 and 1 pcs LG-BLK-M") == [
+        {"item": "black tights M", "qty": 2}, {"item": "navy sports bra S", "qty": 3}, {"item": "LG-BLK-M", "qty": 1}]
+    preview = orders.try_order(office, "2 black tights M, 1 red saree")
+    assert preview["total"] == "₹1,677.90" and any("red saree" in p for p in preview["needs_a_person"])
+
+
+def test_no_catalogue_means_orders_go_to_a_person(office):
+    assert orders.load_catalog(office, env={}) is None
+    assert orders.try_order(office, "1 x")["error"].startswith("upload")

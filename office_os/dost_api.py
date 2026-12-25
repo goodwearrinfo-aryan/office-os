@@ -17,7 +17,7 @@ import sys
 from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import auth, dost, dost_brief, dost_memory as dm, dost_routines as dr
+from . import auth, dost, dost_brief, dost_memory as dm, dost_review, dost_routines as dr
 from .config import Settings
 
 _SAID = {"type": "string", "minLength": 2, "maxLength": dost.MAX_SAID,
@@ -255,6 +255,15 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
                  ["task_id", "answer", "owner_said"]),
              lambda s, a, c: _browse().answer(s, a["task_id"], a["answer"], a["owner_said"]),
              A, "Answer a browser question", False),
+        Tool("dost_review",
+             "Dost's weekly review: what got done, what still needs the owner, what's stopped or waiting "
+             "longest, drafts decided, schedules, reminders and model use, over the last N days.",
+             obj({"days": {"type": "integer", "minimum": 1, "maximum": 31, "default": 7}}),
+             lambda s, a, c: dost_review.review(s, days=int(a.get("days", 7))), R, "Weekly review"),
+        Tool("dost_search", "Find text in Dost's tasks, their timelines, drafts and memory, newest first.",
+             obj({"text": {"type": "string", "minLength": 2, "maxLength": 200},
+                  "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}}, ["text"]),
+             lambda s, a, c: dost_review.search(s, a["text"], int(a.get("limit", 30))), R, "Search Dost"),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -308,6 +317,10 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_outbox", {k: v for k, v in query.items() if k == "limit"})
         if rest == ["brief"]:
             return run("dost_brief", {})
+        if rest == ["review"]:
+            return run("dost_review", {"days": int(query["days"])} if query.get("days", "").isdigit() else {})
+        if rest == ["search"]:
+            return run("dost_search", {"text": query.get("q", "")})
         if rest == ["routines"]:
             return run("dost_routines", {"include_ended": query.get("ended") in ("1", "true")})
         if rest == ["memory"]:
@@ -437,6 +450,10 @@ def _parser() -> argparse.ArgumentParser:
                                                                 choices=["fast", "medium", "deep"])
     p = sub.add_parser("browse-answer", help="Go ahead or Not now on a browser question")
     p.add_argument("task_id"); p.add_argument("answer"); p.add_argument("--said", required=True)
+    p = sub.add_parser("review", help="the weekly review")
+    p.add_argument("--days", type=int, default=7); p.add_argument("--queue", action="store_true")
+    p = sub.add_parser("search", help="find text in Dost's tasks, timelines, drafts and memory")
+    p.add_argument("text")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -596,6 +613,15 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
             out.write(_show(_browse().start(s, args.goal, args.url, level=args.level)))
         elif c == "browse-answer":
             out.write(_show(_browse().answer(s, args.task_id, args.answer, args.said)))
+        elif c == "review":
+            out.write(dost_review.review(s, days=args.days, queue=args.queue)["text"])
+        elif c == "search":
+            hits = dost_review.search(s, args.text)
+            for h in hits:
+                ref = h.get("task_id") or f"memory #{h.get('memory_id')}"
+                out.write(f"{h['where']:8s} {ref:12s} {h['text']}\n")
+            if not hits:
+                out.write("Nothing found.\n")
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

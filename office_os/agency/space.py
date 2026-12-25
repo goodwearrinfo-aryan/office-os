@@ -257,9 +257,32 @@ def job_rows(settings) -> List[List[Any]]:
     return rows
 
 
-def plan_jobs(settings, check_pages: bool = False) -> str:
+REVIEW_REPO = "goodwearrinfo-aryan/office-os"  # the crew reviews this repo's open PRs unless set otherwise
+
+
+def review_prs(env: Optional[Dict[str, str]] = None, fetch=None) -> List[Dict[str, Any]]:
+    """The open PRs the crew should review: OFFICE_REVIEW_REPO (default this repo), at most
+    OFFICE_REVIEW_MAX_PRS (default 20). Set OFFICE_REVIEW_REPO to "off" to stop. Read only."""
+    import os
+    from . import prwatch
+    e = os.environ if env is None else env
+    repo = (e.get("OFFICE_REVIEW_REPO") or REVIEW_REPO).strip()
+    if repo.lower() in ("off", "none", "0"):
+        return []
+    try:
+        most = max(0, min(int(e.get("OFFICE_REVIEW_MAX_PRS", 20)), 50))
+    except ValueError:
+        most = 20
+    try:
+        return prwatch.open_prs(repo, fetch=fetch, token=e.get("GITHUB_TOKEN", ""), most=most)
+    except prwatch.PRWatchError:
+        return []
+
+
+def plan_jobs(settings, check_pages: bool = False, env: Optional[Dict[str, str]] = None, fetch=None) -> str:
     from . import orchestra, watch
-    made = orchestra.plan(settings, watch.check(settings) if check_pages else None)
+    prs = review_prs(env, fetch) if check_pages else None
+    made = orchestra.plan(settings, watch.check(settings) if check_pages else None, prs=prs)
     return f"Queued {len(made)} new job(s)." if made else "Nothing new to queue."
 
 

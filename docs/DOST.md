@@ -11,6 +11,23 @@ It is plain code with no model calls, so it costs no tokens. State lives in
 `<state>/dost.db` (SQLite). It never writes the brain database and never sends,
 pays or deletes anything.
 
+## Getting started
+
+`python3 -m office_os dost doctor` checks everything Dost needs and says what
+to do next for anything missing:
+
+| Check | What it looks at |
+|---|---|
+| `dost_db` | Dost's database in Office OS's state folder |
+| `nim_key` | `NVIDIA_API_KEY`, for chat answers and brief rewording (everything else works without it) |
+| `time_zone`, `quiet_hours` | `OFFICE_DOST_TZ` (set it to `Asia/Kolkata`) and `OFFICE_DOST_QUIET` |
+| `timer` | that `dost tick` has run in the last 6 hours (`dost checkin-plist` makes the LaunchAgent) |
+| `outbox` | messages to the owner that nothing has delivered for a day |
+| `browser` | Playwright and `OFFICE_BROWSER_ALLOWED_HOSTS` |
+| `schedules` | scheduled tasks whose last run failed |
+
+Also `dost_doctor` over MCP and `GET /api/dost/doctor`.
+
 ## States
 
 | State | Meaning |

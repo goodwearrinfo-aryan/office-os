@@ -42,3 +42,12 @@ def test_a_bank_statement_with_a_balance_break_keeps_the_bank_step_open(office):
                                      "breaks": [{"after_row": 3, "row": 4, "expected": 1300.0, "statement": 1100.0}]}}}
     b = step(close.checklist(office, "2026-11", reconciliation=rec), "bank reconciled")
     assert not b["done"] and "breaks 1 time" in b["note"]
+
+
+def test_two_suppliers_bills_with_the_same_number_are_kept_apart(office):
+    led = L.Ledger(office)
+    _bill(led, "101", "Old Printers", date(2026, 4, 10), 40000, "printing", pan="AAAFA1234B", tds=0)  # April: short
+    _bill(led, "101", "New Printers", date(2026, 11, 10), 40000, "printing", pan="AAAFB1234C", tds=800)  # fine
+    t = step(close.checklist(office, "2026-11"), "TDS")
+    assert t["done"], t  # April's short bill doesn't hold November's close
+    assert not step(close.checklist(office, "2026-04"), "TDS")["done"]

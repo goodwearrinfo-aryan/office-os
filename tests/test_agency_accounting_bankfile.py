@@ -146,3 +146,31 @@ def test_the_dashboard_reconciles_a_bank_export_as_it_comes(office, tmp_path):
     books = write(tmp_path, "k.csv", "date,amount,description\n2026-04-01,500,Mehta Traders\n")
     out = space.reconcile_files(office, bank, books)
     assert len(out["matched"]) == 1 and out["statement"]["header_row"] == 6
+
+
+def test_lines_without_a_balance_still_add_up(tmp_path):
+    # some banks show the balance only on the last line of each day
+    f = write(tmp_path, "g.csv",
+              "Date,Narration,Withdrawal Amt.,Deposit Amt.,Closing Balance\n"
+              "01/04/2026,A,,1000.00,11000.00\n"
+              "02/04/2026,B,200.00,,\n"
+              "02/04/2026,C,300.00,,10500.00\n"
+              "03/04/2026,D,,\"1,500.00\",\"12,000.00\"\n")
+    b = bankfile.read_statement(f)["balance"]
+    assert b["ok"] and b["opening"] == 10000.0 and b["closing"] == 12000.0
+    rev = write(tmp_path, "h.csv",
+                "Date,Narration,Debit,Credit,Balance\n"
+                "03/04/2026,D,,1500.00,12000.00\n"
+                "02/04/2026,C,300.00,,10500.00\n"
+                "02/04/2026,B,200.00,,\n"
+                "01/04/2026,A,,1000.00,11000.00\n")
+    b = bankfile.read_statement(rev)["balance"]
+    assert b["ok"] and b["order"] == "newest first"
+
+
+def test_an_overdrawn_balance_marked_dr_is_read_as_negative(tmp_path):
+    f = write(tmp_path, "od.csv",
+              "Date,Narration,Withdrawal Amt.,Deposit Amt.,Closing Balance\n"
+              "01/04/2026,A,500.00,,\"200.00 Dr\"\n"
+              "02/04/2026,B,,700.00,500.00\n")
+    assert bankfile.read_statement(f)["balance"]["ok"]

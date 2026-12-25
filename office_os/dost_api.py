@@ -37,6 +37,11 @@ def _doctor():
     return dost_doctor
 
 
+def _research():
+    from . import dost_research
+    return dost_research
+
+
 def _docs():
     from . import dost_docs
     return dost_docs
@@ -332,6 +337,15 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
                  ["task_id", "title", "ask"]),
              lambda s, a, c: _docs().write(s, a["task_id"], a["title"], a["ask"], a.get("kind", "markdown")),
              S, "Write a document", False),
+        Tool("dost_research",
+             "Research on a Dost task: read up to 6 pages in Office's browser (allowed sites only, read only), "
+             "then the deep model writes a short report with its sources, which must all be pages it read. "
+             "Saved as a document; the task asks the owner to read it.",
+             obj({"task_id": _ID, "question": {"type": "string", "maxLength": 400},
+                  "urls": {"type": "array", "items": {"type": "string", "maxLength": 500},
+                           "minItems": 1, "maxItems": 6}}, ["task_id", "question", "urls"]),
+             lambda s, a, c: _research().research(s, a["task_id"], a["question"], a["urls"]),
+             S, "Research for a task", False),
         Tool("dost_docs", "Documents Dost wrote, newest first, optionally for one task.",
              obj({"task_id": _ID}), lambda s, a, c: _docs().documents(s, a.get("task_id")), R, "Dost documents"),
         Tool("dost_doc", "One document Dost wrote, by its name.",
@@ -371,7 +385,7 @@ _TASK_POSTS = {"note": "dost_task_note", "steps": "dost_task_steps", "step": "do
                "resume": "dost_task_resume", "propose-done": "dost_task_propose_done",
                "answer": "dost_task_answer", "close": "dost_task_close", "reopen": "dost_task_reopen",
                "drafts": "dost_draft_add", "browse-answer": "dost_browse_answer",
-               "docs": "dost_doc_write"}
+               "docs": "dost_doc_write", "research": "dost_research"}
 _DRAFT_POSTS = {"edit": "dost_draft_edit", "withdraw": "dost_draft_withdraw", "sent": "dost_draft_sent",
                 "approve": "dost_draft_approve", "decline": "dost_draft_decline"}
 
@@ -556,6 +570,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("task_id"); p.add_argument("title"); p.add_argument("ask")
     p.add_argument("--csv", action="store_true")
     p = sub.add_parser("docs"); p.add_argument("--task")
+    p = sub.add_parser("research", help="read a few pages and write a short report with sources")
+    p.add_argument("task_id"); p.add_argument("question"); p.add_argument("url", nargs="+")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -756,6 +772,9 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
         elif c == "write":
             d = _docs().write(s, args.task_id, args.title, args.ask, "csv" if args.csv else "markdown")
             out.write(f"Wrote {d['path']} ({d['chars']:,} characters).\n")
+        elif c == "research":
+            d = _research().research(s, args.task_id, args.question, args.url)
+            out.write(f"Wrote {d['path']} from {len(d['pages_read'])} page(s).\n")
         elif c == "docs":
             for d in _docs().documents(s, args.task):
                 out.write(f"{d['name']}  {d['bytes']:,} bytes\n")

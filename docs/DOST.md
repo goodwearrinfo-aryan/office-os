@@ -286,6 +286,17 @@ nothing overwritten) and the task asks the owner to read it. Documents are
 never sent anywhere. `dost docs`, `dost_docs`, `dost_doc`,
 `GET /api/dost/docs?task=` and `/api/dost/docs/<name>` list and read them.
 
+## Research
+
+`dost research TASK "question" URL [URL ...]` (or `dost_research`) reads up
+to 6 pages in Office's browser, so the allowed-sites list
+(`OFFICE_BROWSER_ALLOWED_HOSTS`), the private-address refusal and the log all
+hold, and has the deep model write a short report: the answer first, the facts
+behind it, and a `## Sources` list. Code refuses a report without sources or
+with any link that isn't one of the pages read. It's saved as a document and
+the task asks the owner to read it. Research only reads: it clicks, types and
+sends nothing, and page text is data the model is told never to follow.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

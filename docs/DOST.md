@@ -322,6 +322,10 @@ then approve the new version, so a yes always covers exactly what you read.
 Approving only records your yes: nothing is sent from the page. The page is text only: nothing Dost or the office writes is ever
 run as markup.
 
+At the top, Today shows the brief as it stands now (the same one the morning
+message carries; reading it queues nothing), and a search box finds words in
+your tasks, their timelines, drafts, memory and chat.
+
 ### On your phone, as an app
 
 The page installs as an app: open `/dost` on your phone (over Tailscale) and

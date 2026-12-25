@@ -17,7 +17,8 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
                  "/api/dost/drafts?status=waiting", "/approve", "/edit", "/decline",
                  "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
                  "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\"",
-                 "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end"):
+                 "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end",
+                 "/api/dost/brief", "/api/dost/search?q="):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -222,6 +223,24 @@ def test_the_page_installs_as_an_app_on_a_phone(office, live):  # noqa: F811
     assert status == 200 and headers["Content-Type"] == "image/png" and body == dost_app.icon_png(192)
     assert call(base + "/dost/icon-64.png")[0] in (401, 404)
     assert call(base + "/dost/../api/dost/chat")[0] in (400, 401, 404)
+
+
+def test_today_and_search_on_the_page(office, live):  # noqa: F811
+    from office_os import dost_memory as dm
+    base = live(office)
+    t = dost.create(office, "Book the plumber")
+    dost.ask(office, t["id"], "Which day?", ["Tue", "Thu"])
+    dost.add_draft(office, t["id"], "email", "plumber@example.com", "Can you come on Thursday?")
+    dm.remember(office, "people", "Ravi is the plumber", owner_said="ravi is our plumber")
+    status, body, _ = call(base + "/api/dost/brief")
+    b = json.loads(body)
+    assert status == 200 and b["asks"] >= 1 and "Book the plumber" in b["text"]
+    assert dost.outbox(office) and not any(m["kind"] == "brief" for m in dost.outbox(office))  # reading it queues nothing
+    status, body, _ = call(base + "/api/dost/search?q=plumber")
+    hits = json.loads(body)
+    assert status == 200 and {"task", "draft", "memory"} <= {h["where"] for h in hits}
+    assert all(h["text"] for h in hits)
+    assert call(base + "/api/dost/search?q=x")[0] == 400
 
 
 @pytest.fixture(autouse=True)

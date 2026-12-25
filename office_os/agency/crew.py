@@ -31,6 +31,8 @@ MAX_TRIES = 3
 DEFAULT_FAST_WORKERS = 6
 DEFAULT_HARD_WORKERS = 6
 PLAN_EVERY = 900  # look for new work every 15 minutes
+PACE_SLACK = 0.1  # the crew may run this share of the day's calls ahead of the clock
+PACE_WAIT = 300   # seconds to wait when it's ahead
 REFILL_EVERY = 120  # and every 2 minutes while the queue is empty, so workers don't sit idle
 HELP_AFTER = 20  # seconds an easy job waits before a hard worker helps with it, so fast workers go first
 LONG_INPUT = 2500  # characters: an "easy" job this long goes to a hard worker
@@ -106,6 +108,18 @@ def reap(settings, now: Optional[float] = None, stale_after: float = STALE_AFTER
     return out
 
 
+def pace(brain, now: Optional[float] = None) -> Dict[str, Any]:
+    """Spread the day's calls over the day: by this hour of the UTC day, at most that share of the
+    cap (plus a little slack) may be used, so the crew keeps working until midnight."""
+    import datetime as dt
+    now = time.time() if now is None else now
+    t = dt.datetime.fromtimestamp(now, dt.timezone.utc)
+    share = (t.hour * 3600 + t.minute * 60 + t.second) / 86400
+    used, cap = brain.usage_today()["calls"], max(1, int(getattr(brain, "cap", 200)))
+    allowed = int(cap * min(1.0, share + PACE_SLACK))
+    return {"ahead": used >= allowed, "used": used, "allowed_now": allowed, "cap": cap}
+
+
 def roster(brain: Brain, fast: int, hard: int) -> List[Dict[str, str]]:
     """One worker per model, fast lane then hard lane, named after the model."""
     crew: List[Dict[str, str]] = []
@@ -141,6 +155,12 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
     probe = Brain(settings, env=env)
     if not probe.key and brain_for is None:
         return {"ran": 0, "workers": [], "note": "No NVIDIA_API_KEY yet, so the workers can't start."}
+    if brain_for is None and env.get("OFFICE_CREW_PACE", "on").lower() not in ("off", "0", "false"):
+        p = pace(probe)
+        if p["ahead"]:
+            return {"ran": 0, "workers": [], "paced": True,
+                    "note": f"Pacing the day's calls: {p['used']} used, {p['allowed_now']} allowed by now "
+                            f"(cap {p['cap']}). The crew goes on in a few minutes."}
     sizes = _sizes(env)
     crew = roster(probe, sizes["fast"] if fast is None else fast, sizes["hard"] if hard is None else hard)
     reap(settings)
@@ -199,8 +219,10 @@ class Loop:
 
     def __init__(self, settings, plan: Callable[[], Any], pipelines: Optional[Callable[[], Any]] = None,
                  env: Optional[Dict[str, str]] = None, idle_wait: float = 30.0,
-                 after: Optional[Callable[[Dict[str, Any]], Any]] = None):
+                 after: Optional[Callable[[Dict[str, Any]], Any]] = None,
+                 feed: Optional[Callable[[], Any]] = None):
         self.s, self.plan, self.pipelines, self.env, self.after = settings, plan, pipelines, env, after
+        self.feed = feed  # work of its own when the queue is empty, so the crew never sits idle
         self.idle_wait, self.last_plan, self.last = idle_wait, 0.0, {}
         self.thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
@@ -224,6 +246,12 @@ class Loop:
         if since >= PLAN_EVERY or (not self._queued() and since >= REFILL_EVERY):
             try:
                 self.plan()
+                if self.feed and not self._queued():
+                    made = self.feed() or []
+                    if made:
+                        orchestra.log(self.s, {"kind": "crew"}, "queued",
+                                      f"Orchestrator: nothing else waits, so the crew reads {len(made)} part(s) "
+                                      "of Office's own code for bugs")
             finally:
                 self.last_plan = time.time()
         if self.pipelines:
@@ -249,7 +277,9 @@ class Loop:
             except Exception as exc:  # keep going; say what kind of error, never its contents
                 orchestra.log(self.s, {"kind": "crew"}, "failed", f"Crew round stopped: {type(exc).__name__}")
                 out = {"ran": 0}
-            if out.get("stopped_at_cap"):
+            if out.get("paced"):
+                self._stop.wait(PACE_WAIT)
+            elif out.get("stopped_at_cap"):
                 self._stop.wait(1800)  # the day's calls are used up: check again in half an hour
             elif not out.get("ran"):
                 self._stop.wait(self.idle_wait)

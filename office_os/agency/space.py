@@ -227,8 +227,14 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         return None
     loop = _CREW.get("loop")
     if loop is None:
+        from . import orchestra
+        try:
+            feed_n = max(0, min(int(e.get("OFFICE_CREW_SELF_FEED", 6)), 20))
+        except ValueError:
+            feed_n = 6
         loop = crew.Loop(settings, plan=lambda: plan_jobs(settings, check_pages=True),
-                         pipelines=lambda: run_triggers(settings, env=dict(e)), env=dict(e), after=after)
+                         pipelines=lambda: run_triggers(settings, env=dict(e)), env=dict(e), after=after,
+                         feed=(lambda: orchestra.self_feed(settings, n=feed_n)) if feed_n else None)
         _CREW["loop"] = loop
     loop.start()
     return loop

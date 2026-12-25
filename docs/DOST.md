@@ -120,7 +120,11 @@ queues **one** message only when something is new. A note on a task doesn't
 count as news; a new question, a stop or a failed office run does. During
 quiet hours the news is held back and the next check-in after them sends it.
 
-`dost tick` is what a timer runs: the brief once a day from `--brief-hour`
+`dost tick` is what a timer runs. It first brings news from brain tasks Dost
+sent there (done ones become ready to look over, failed ones stop), runs due
+reminders, scheduled tasks and watches, and once a week (`OFFICE_DOST_REVIEW`,
+default `sun 18`; `off` for never) puts the weekly review in the outbox. Then
+it sends the brief once a day from `--brief-hour`
 (outside quiet hours), then check-ins. What the brief listed counts as seen,
 so the next check-in only speaks of what's new since. `dost checkin-plist
 --every 180 --brief-hour 9` prints a LaunchAgent for the Mac mini.
@@ -129,6 +133,7 @@ so the next check-in only speaks of what's new since. `dost checkin-plist
 |---|---|
 | `OFFICE_DOST_TZ` | this machine's time zone (for Aryan, `Asia/Kolkata`) |
 | `OFFICE_DOST_QUIET` | `22-9` (quiet from 10 PM to 9 AM); `off` for none |
+| `OFFICE_DOST_REVIEW` | `sun 18` (the weekly review on Sunday from 6 PM); `off` for never |
 
 HTTP: `GET /api/dost/brief`, `POST /api/dost/checkin`. MCP: `dost_brief`
 (read), `dost_checkin` (submit).

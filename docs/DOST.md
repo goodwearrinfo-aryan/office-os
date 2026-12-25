@@ -69,6 +69,8 @@ python3 -m office_os dost propose-done dt-1a2b3c4d "The form is filled in"
 python3 -m office_os dost close dt-1a2b3c4d --said "done, thanks"
 python3 -m office_os dost outbox --ack
 python3 -m office_os dost sync-brain        # news from brain tasks Dost sent
+python3 -m office_os dost brief --phrase    # today's brief
+python3 -m office_os dost tick              # brief once a day, then check-ins
 ```
 
 HTTP (see `api.py`): `GET /api/dost/board`, `/api/dost/tasks/<id>`,
@@ -79,9 +81,39 @@ HTTP (see `api.py`): `GET /api/dost/board`, `/api/dost/tasks/<id>`,
 
 MCP: the `dost_*` tools listed in [MCP.md](MCP.md).
 
+## Morning brief and check-ins
+
+`dost brief` writes today's brief in code: how many things need the owner and
+the nearest deadline on the first line, each ask on its own numbered line
+(Dost's questions and drafts, Duet requests, tasks of his that are due), then
+one line each for what's stopped, what waits on others, the office's failed or
+stuck runs, what got done since yesterday and today's model use.
+
+`--phrase` lets Nemotron (think.py's `fast` level) reword it. The new wording is
+kept only if every number, date and id from the code's version is still there
+and it isn't longer; otherwise the code's version is used. Only the brief text
+goes to the model.
+
+`dost checkin` compares what needs him with what the last check-in saw and
+queues **one** message only when something is new. A note on a task doesn't
+count as news; a new question, a stop or a failed office run does. During
+quiet hours the news is held back and the next check-in after them sends it.
+
+`dost tick` is what a timer runs: the brief once a day from `--brief-hour`
+(outside quiet hours), then check-ins. What the brief listed counts as seen,
+so the next check-in only speaks of what's new since. `dost checkin-plist
+--every 180 --brief-hour 9` prints a LaunchAgent for the Mac mini.
+
+| Setting | Default |
+|---|---|
+| `OFFICE_DOST_TZ` | this machine's time zone (for Aryan, `Asia/Kolkata`) |
+| `OFFICE_DOST_QUIET` | `22-9` (quiet from 10 PM to 9 AM); `off` for none |
+
+HTTP: `GET /api/dost/brief`, `POST /api/dost/checkin`. MCP: `dost_brief`
+(read), `dost_checkin` (submit).
+
 ## What comes next
 
-Built on this list, in order: the morning brief and check-ins (they read the
-board and the outbox), reminders, scheduled tasks and watches, fuller memory,
+Built on this list, in order: reminders, scheduled tasks and watches, fuller memory,
 and wiring Office's browser into tasks so a step that would pay, send or sign
 stops as a question.

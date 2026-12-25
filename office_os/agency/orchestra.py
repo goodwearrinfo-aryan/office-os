@@ -25,11 +25,13 @@ from .store import Store, agency_root
 
 KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
 MAX_OUT = 4000
+HARD_TOKENS = 450  # a 6-line plan fits; a smaller cap is what lets Kimi finish in time
 
 PROMPTS = {
     "upgrade": ("You are Office's lead engineer. Office is an open-source automation suite (Python, standard "
-                "library, NVIDIA NIM models). Write a short build plan, at most 8 numbered steps, to {goal} in "
-                "the {piece} piece. Name the files and tests to add. Plain words, no code."),
+                "library, NVIDIA NIM models). Write a build plan of at most 6 numbered steps, one line each, "
+                "under 150 words in all, to {goal} in the {piece} piece. Name the files and tests to add. "
+                "Plain words, no code. Answer straight away; don't think aloud."),
     "watch": ("An automation agency, {agency}, added these lines to its public page:\n{lines}\n"
               "In two sentences: is this a new service, and does Office's {piece} piece need an upgrade to match?"),
     "triage": ("These actions wait for the owner's yes:\n{items}\nIn three short lines: what is waiting, "
@@ -122,7 +124,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     used_tier = job["tier"]
     try:
         out = brain.chat([{"role": "user", "content": prompt}], tier=used_tier,
-                         purpose=f"orchestra:{job['kind']}", max_tokens=700 if used_tier == "hard" else 250)
+                         purpose=f"orchestra:{job['kind']}", max_tokens=HARD_TOKENS if used_tier == "hard" else 250)
     except BrainError as exc:
         err = redact(str(exc), key)
         if used_tier == "hard" and not isinstance(exc, BudgetExceeded):
@@ -131,7 +133,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
             log(settings, job, "running", f"{model} didn't finish ({err}); {fast} is writing it instead", fast)
             used_tier, model = "fast", fast
             try:
-                out = brain.chat([{"role": "user", "content": prompt + " Keep it to 5 steps."}], tier="fast",
+                out = brain.chat([{"role": "user", "content": prompt}], tier="fast",
                                  purpose=f"orchestra:{job['kind']}:fallback", max_tokens=400)
             except BrainError as exc2:
                 err = redact(f"{err}; then {exc2}", key)

@@ -110,7 +110,17 @@ the agencies' pages and sums up checks waiting on you. The models only write
 plans and summaries; they never send, merge or deploy. The Space's "Models at
 work" tab shows the live log, runs one job a minute while it's open, and the
 keep-awake job runs three every half hour. All calls count against the daily
-cap. `compare-daily` re-scores every piece and re-reads the agencies' pages
+cap.
+
+Kimi thinks for a long time, so hard calls are kept short enough to finish:
+they stream, ask for less thinking (`OFFICE_NIM_HARD_EFFORT`, default `low`;
+`off` drops it, and a model that refuses the setting is asked again without
+it), ask for a plan of at most 6 one-line steps with a 450-token cap, and
+stop at `OFFICE_NIM_HARD_TIMEOUT` seconds (default 240). If the limit passes
+after Kimi has started writing, the words so far are kept; if it passes while
+Kimi is still only thinking, Nemotron writes the plan instead and the log
+says so. Each call's seconds are in `nim-usage.jsonl`, so you can see how
+long Kimi took. `compare-daily` re-scores every piece and re-reads the agencies' pages
 each morning, as its run summary.
 
 ### Phone calls

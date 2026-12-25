@@ -146,7 +146,7 @@ def test_hard_calls_stream_and_join(office):
     b.chat([{"role": "user", "content": "x"}], tier="hard")
     b.chat([{"role": "user", "content": "x"}], tier="fast")
     assert seen[0].get("stream") is True and "stream" not in seen[1]
-    assert b.timeouts == {"fast": 60.0, "hard": 300.0}
+    assert b.timeouts == {"fast": 60.0, "hard": 240.0}
 
 
 def test_real_http_passes_timeouts(office, monkeypatch):
@@ -158,3 +158,48 @@ def test_real_http_passes_timeouts(office, monkeypatch):
     b.transport = brain_mod._http
     b.chat([{"role": "user", "content": "x"}], tier="hard")
     assert got == {"timeout": 90.0, "total": 400.0, "stream": True}
+
+
+def test_stream_stops_at_finish_and_keeps_late_words():
+    from office_os.agency.brain import read_stream
+    import time as _t
+
+    def endless():
+        yield b'data: {"choices": [{"delta": {"content": "1. Do it"}, "finish_reason": "stop"}]}'
+        raise AssertionError("read past the finish")
+    out = read_stream(endless(), _t.time() + 30)
+    assert out["choices"][0]["message"]["content"] == "1. Do it"
+    # the limit passes after the answer has started: the words so far are kept
+    ticks = iter([0, 0, 99, 99])
+    lines = [b'data: {"choices": [{"delta": {"reasoning_content": "hmm"}}]}',
+             b'data: {"choices": [{"delta": {"content": "1. Half a plan"}}]}',
+             b'data: {"choices": [{"delta": {"content": " more"}}]}']
+    out = read_stream(lines, 10, clock=lambda: next(ticks))
+    assert out["choices"][0]["message"]["content"] == "1. Half a plan"
+    assert out["choices"][0]["finish_reason"] == "time"
+    # still only thinking when the limit passes: that's a timeout
+    ticks = iter([0, 99])
+    with pytest.raises(BrainError) as err:
+        read_stream([b'data: {"choices": [{"delta": {"reasoning_content": "hmm"}}]}', b"data: x"], 10,
+                    clock=lambda: next(ticks))
+    assert err.value.code == 408
+
+
+def test_hard_calls_ask_for_less_thinking_and_retry_without(office):
+    bodies = []
+
+    def transport(url, headers, body):
+        bodies.append(dict(body))
+        if "reasoning_effort" in body:
+            raise BrainError("NIM answered 400", 400)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}], tier="hard") == "ok"
+    assert bodies[0]["reasoning_effort"] == "low" and "reasoning_effort" not in bodies[1]
+    seen = []
+    Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9", OFFICE_NIM_HARD_EFFORT="off"),
+          transport=lambda u, h, body: seen.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
+        [{"role": "user", "content": "x"}], tier="hard")
+    assert "reasoning_effort" not in seen[0]
+    rows = [json.loads(l) for l in b.log.read_text().splitlines()]
+    assert all("secs" in r for r in rows)

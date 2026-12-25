@@ -83,6 +83,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "approve_from_whatsapp": ("the owner approves by replying YES 12 on WhatsApp", "test_owner_yes_on_whatsapp"),
         "safe_auto_intents": ("the owner can let named low-risk intents go out alone", "test_auto_intent_policy"),
         "opt_out": ("STOP opts a number out for good", "test_stop_opts_out"),
+        "orders_to_invoice": ("orders taken on WhatsApp, priced from the owner's catalogue (never by the model), "
+                              "booked as a GST invoice after a yes, then confirmed to the customer",
+                              "test_whatsapp_order_priced_from_catalog_then_booked"),
         "window_rule": ("refuses free text outside the 24-hour window", "test_window_refused"),
         "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
         "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",

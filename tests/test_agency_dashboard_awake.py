@@ -59,3 +59,8 @@ def test_space_sync_workflow_only_from_default_branch():
     assert "github.ref_name == github.event.repository.default_branch" in wf
     assert "secrets.HF_TOKEN" in wf and "vars.SPACE_ID" in wf and 'repo_type="space"' in wf
     assert "$GITHUB_SHA" in wf and "contents: read" in wf
+
+
+def test_daily_compare_workflow_only_reads():
+    wf = (ROOT / ".github" / "workflows" / "compare-daily.yml").read_text()
+    assert "compare-all" in wf and "contents: read" in wf and "GITHUB_STEP_SUMMARY" in wf

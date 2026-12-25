@@ -126,3 +126,186 @@ def test_fast_calls_turn_thinking_off_and_retry_without(office):
           transport=lambda u, h, body: hard.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
         [{"role": "user", "content": "x"}], tier="hard")
     assert "chat_template_kwargs" not in hard[0]
+
+
+def test_hard_calls_stream_and_join(office):
+    from office_os.agency.brain import read_stream
+    import time as _t
+    lines = [b": keep-alive", b'data: {"choices": [{"delta": {"reasoning_content": "thinking "}}]}',
+             b'data: {"choices": [{"delta": {"content": "1. Plan"}}]}',
+             b'data: {"choices": [{"delta": {"content": " it"}, "finish_reason": "stop"}], "usage": {"total_tokens": 7}}',
+             b"data: [DONE]"]
+    out = read_stream(lines, _t.time() + 30)
+    assert out["choices"][0]["message"]["content"] == "1. Plan it" and out["usage"]["total_tokens"] == 7
+    with pytest.raises(BrainError) as err:
+        read_stream(lines, _t.time() - 1)
+    assert err.value.code == 408
+    seen = []
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+              transport=lambda u, h, body: seen.append(body) or {"choices": [{"message": {"content": "ok"}}]})
+    b.chat([{"role": "user", "content": "x"}], tier="hard")
+    b.chat([{"role": "user", "content": "x"}], tier="fast")
+    assert seen[0].get("stream") is True and "stream" not in seen[1]
+    assert b.timeouts == {"fast": 60.0, "hard": 170.0}
+
+
+def test_real_http_passes_timeouts(office, monkeypatch):
+    from office_os.agency import brain as brain_mod
+    got = {}
+    monkeypatch.setattr(brain_mod, "_http", lambda url, h, body, timeout=0, total=None: got.update(
+        timeout=timeout, total=total, stream=body.get("stream")) or {"choices": [{"message": {"content": "ok"}}]})
+    b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9", OFFICE_NIM_HARD_TIMEOUT="400"))
+    b.transport = brain_mod._http
+    b.chat([{"role": "user", "content": "x"}], tier="hard")
+    assert got == {"timeout": 400.0, "total": 400.0, "stream": True}
+
+
+def test_stream_stops_at_finish_and_keeps_late_words():
+    from office_os.agency.brain import read_stream
+    import time as _t
+
+    def endless():
+        yield b'data: {"choices": [{"delta": {"content": "1. Do it"}, "finish_reason": "stop"}]}'
+        raise AssertionError("read past the finish")
+    out = read_stream(endless(), _t.time() + 30)
+    assert out["choices"][0]["message"]["content"] == "1. Do it"
+    # the limit passes after the answer has started: the words so far are kept
+    ticks = iter([0, 0, 99, 99])
+    lines = [b'data: {"choices": [{"delta": {"reasoning_content": "hmm"}}]}',
+             b'data: {"choices": [{"delta": {"content": "1. Half a plan"}}]}',
+             b'data: {"choices": [{"delta": {"content": " more"}}]}']
+    out = read_stream(lines, 10, clock=lambda: next(ticks))
+    assert out["choices"][0]["message"]["content"] == "1. Half a plan"
+    assert out["choices"][0]["finish_reason"] == "time"
+    # still only thinking when the limit passes: that's a timeout
+    ticks = iter([0, 99])
+    with pytest.raises(BrainError) as err:
+        read_stream([b'data: {"choices": [{"delta": {"reasoning_content": "hmm"}}]}', b"data: x"], 10,
+                    clock=lambda: next(ticks))
+    assert err.value.code == 408
+
+
+def test_hard_calls_ask_for_less_thinking_and_retry_without(office):
+    bodies = []
+
+    def transport(url, headers, body):
+        bodies.append(dict(body))
+        if "reasoning_effort" in body:
+            raise BrainError("NIM answered 400", 400)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}], tier="hard") == "ok"
+    assert bodies[0]["reasoning_effort"] == "low" and "reasoning_effort" not in bodies[1]
+    seen = []
+    Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9", OFFICE_NIM_HARD_EFFORT="off"),
+          transport=lambda u, h, body: seen.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
+        [{"role": "user", "content": "x"}], tier="hard")
+    assert "reasoning_effort" not in seen[0]
+    rows = [json.loads(l) for l in b.log.read_text().splitlines()]
+    assert all("secs" in r for r in rows)
+
+
+def test_stream_may_stay_quiet_for_the_whole_limit_and_timeouts_say_which(office, monkeypatch):
+    from office_os.agency import brain as brain_mod
+    b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"))
+    assert b.idle == {"fast": 60.0, "hard": 170.0}  # no 90-second cut on a thinking model
+    assert brain_mod.Brain(office, env=env(OFFICE_NIM_HARD_IDLE="100")).idle["hard"] == 100.0
+
+    def quiet(req, timeout=0):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr(brain_mod.urllib.request, "urlopen", quiet)
+    with pytest.raises(BrainError) as err:
+        brain_mod._http("https://x", {}, {"stream": True}, timeout=100, total=240)
+    assert err.value.code == 408 and "sent nothing for 100 s" in str(err.value)
+
+    class Closed:
+        def __enter__(self):
+            return iter([b": ping"])
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(brain_mod.urllib.request, "urlopen", lambda req, timeout=0: Closed())
+    with pytest.raises(BrainError) as err:
+        brain_mod._http("https://x", {}, {"stream": True}, timeout=100, total=240)
+    assert "closed the stream without an answer" in str(err.value)
+    sent = []
+    brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+                    transport=lambda u, h, body: sent.append(body) or {"choices": [{"message": {"content": "ok"}}]}
+                    ).chat([{"role": "user", "content": "x"}], tier="hard")
+    assert sent[0]["stream_options"] == {"include_usage": True}
+
+
+def test_quick_mode_and_per_call_limit(office, monkeypatch):
+    from office_os.agency import brain as brain_mod
+    sent = []
+    b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+                        transport=lambda u, h, body: sent.append(body) or {"choices": [{"message": {"content": "ok"}}]})
+    b.chat([{"role": "user", "content": "x"}], tier="hard", thinking=False)
+    assert sent[0]["chat_template_kwargs"]["thinking"] is False and sent[0]["reasoning_effort"] == "low"
+    got = {}
+    monkeypatch.setattr(brain_mod, "_http", lambda url, h, body, timeout=0, total=None: got.update(
+        timeout=timeout, total=total) or {"choices": [{"message": {"content": "ok"}}]})
+    b2 = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"))
+    b2.transport = brain_mod._http
+    b2.chat([{"role": "user", "content": "x"}], tier="hard", limit=100)
+    assert got == {"timeout": 100.0, "total": 100.0}
+    # still thinking at the limit: the error says so
+    from office_os.agency.brain import read_stream
+    ticks = iter([0, 99])
+    with pytest.raises(BrainError) as err:
+        read_stream([b'data: {"choices": [{"delta": {"reasoning_content": "let me see"}}]}', b"data: x"], 10,
+                    clock=lambda: next(ticks))
+    assert "still thinking" in str(err.value) and "3 words" in str(err.value)
+
+
+def test_hard_work_goes_to_glm_flash_with_nemotron_behind(office):
+    from office_os.agency.brain import short_name
+    b = Brain(office, env=env())
+    assert b.models["hard"] == "z-ai/glm-5.3-flash"
+    assert b.fallbacks["hard"] == ["zai-org/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b"]
+    assert "moonshotai/kimi-k3.1-pro" not in b.fallbacks["hard"]
+    assert short_name("z-ai/glm-5.3-flash") == "GLM Flash" and short_name("nvidia/nemotron-3.5-bolt-e4b") == "Nemotron"
+    # if the catalog id is the container's spelling, the second id is tried
+    tried = []
+
+    def transport(url, headers, body):
+        tried.append(body["model"])
+        if body["model"] == "z-ai/glm-5.3-flash":
+            raise BrainError("NIM answered 404", 404)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}], tier="hard") == "ok"
+    assert tried == ["z-ai/glm-5.3-flash", "zai-org/glm-5.3-flash"] and b.models["hard"] == "zai-org/glm-5.3-flash"
+    sent = []
+    Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+          transport=lambda u, h, body: sent.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
+        [{"role": "user", "content": "x"}], tier="hard", thinking=False)
+    assert sent[0]["reasoning_effort"] == "low"  # GLM can't skip thinking, so it thinks the least
+
+
+def test_gateway_cut_offs_try_the_next_model(office):
+    tried = []
+
+    def transport(url, headers, body):
+        tried.append(body["model"])
+        if body["model"] == "z-ai/glm-5.3-flash":
+            raise BrainError("NIM answered 504", 504)
+        if body["model"] == "zai-org/glm-5.3-flash":
+            raise BrainError("NIM answered 404", 404)
+        return {"choices": [{"message": {"content": "1. Ultra's plan"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}], tier="hard") == "1. Ultra's plan"
+    assert tried == ["z-ai/glm-5.3-flash", "zai-org/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b"]
+    # all of them busy: one error naming each, with the code the caller can act on
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+              transport=lambda u, h, body: (_ for _ in ()).throw(BrainError("the model took longer than allowed", 408)))
+    with pytest.raises(BrainError) as err:
+        b.chat([{"role": "user", "content": "x"}], tier="hard")
+    assert err.value.code == 408 and "every hard model was tried" in str(err.value)
+    assert str(err.value).count("took longer") == 3
+    # a real refusal is not hidden behind the next model
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+              transport=lambda u, h, body: (_ for _ in ()).throw(BrainError("NIM answered 401", 401)))
+    with pytest.raises(BrainError) as err:
+        b.chat([{"role": "user", "content": "x"}], tier="hard")
+    assert err.value.code == 401

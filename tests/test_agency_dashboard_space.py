@@ -56,3 +56,15 @@ def test_space_aging_and_reports(office, tmp_path):
     g = tmp_path / "ledger.csv"
     g.write_text("account,type,debit,credit\nSales,income,,100\nBank,asset,100,\n")
     assert space.reports_file(str(g))["profit_and_loss"]["profit"] == 100
+
+
+def test_space_runs_the_models(office):
+    from office_os.agency import orchestra
+    assert "can't start" in space.run_models(office, env={})
+    assert space.plan_jobs(office).startswith("Queued")
+    env = {"NVIDIA_API_KEY": "k" * 12, "OFFICE_NIM_DAILY_CALLS": "50"}
+    out = space.run_models(office, n=2, env=env,
+                           transport=lambda u, h, b: {"choices": [{"message": {"content": "1. Plan step"}}]})
+    assert out.startswith("Ran 2 job(s).")
+    assert space.activity_rows(office)[0][3] == "done" and space.job_rows(office)
+    assert "working on" in space.models_now(office) or "waiting" in space.models_now(office)

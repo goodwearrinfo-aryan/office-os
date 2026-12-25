@@ -84,6 +84,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("approvers"); p.add_argument("--port", type=int, default=4791)
     p.add_argument("--host", default="127.0.0.1")
     sub.add_parser("notify")
+    p = sub.add_parser("compare-all", help="score every piece and re-read the agencies' pages")
+    p.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
+    p.add_argument("--no-web", action="store_true")
     args = ap.parse_args(argv)
     s = config.load()
     who = os.environ.get("USER", "owner") + "@cli"
@@ -139,6 +142,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             server = serve_webhook(agent, args.host, args.port)
             print(f"WhatsApp webhook on http://{args.host}:{args.port}/ (put it behind HTTPS)")
             server.serve_forever()
+        elif args.cmd == "compare-all":
+            from . import watch
+            passed: List[str] = []
+            failed: List[str] = []
+            for piece in comparison.THEIRS:
+                p_ok, p_bad = run_tests(Path(args.repo), piece)
+                passed += p_ok
+                failed += p_bad
+            page = watch.summary(watch.scores(passed), [] if args.no_web else watch.check(s))
+            if failed:
+                page += f"\n{len(failed)} test(s) failed: {', '.join(failed[:10])}\n"
+            print(page)
+            return 1 if failed else 0
         elif args.cmd in ("approvers", "notify"):
             from . import approvers
             chans = _channels(s, approvers)

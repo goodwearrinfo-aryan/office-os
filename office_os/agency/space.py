@@ -195,3 +195,75 @@ def reports_file(path: str) -> Dict[str, Any]:
     from . import books
     with open(path, newline="") as fh:
         return books.reports(csv.DictReader(fh))
+
+
+# --- the models at work ---
+def models_now(settings) -> str:
+    from . import orchestra
+    return orchestra.now_line(settings)
+
+
+def activity_rows(settings) -> List[List[Any]]:
+    import time as _t
+    from . import orchestra
+    return [[_t.strftime("%H:%M:%S", _t.gmtime(a["ts"])) + " UTC", a.get("model") or "-", a.get("kind", ""),
+             a.get("status", ""), a.get("note", "")] for a in orchestra.activity(settings)]
+
+
+def job_rows(settings) -> List[List[Any]]:
+    from . import orchestra
+    rows = []
+    for j in orchestra.jobs(settings):
+        said = j.get("output") or j.get("error") or ""
+        if j["status"] in ("queued", "running") and j.get("fallback_output"):
+            said = f"Waiting for {hard_name()}. Nemotron's version for now: " + j["fallback_output"]
+        elif orchestra.wrote_by_fallback(j):
+            said = "Nemotron wrote this because the hard model didn't finish: " + said
+        rows.append([j["id"], j["kind"], j["title"], j["status"], j.get("model", ""), said[:600]])
+    return rows
+
+
+def plan_jobs(settings, check_pages: bool = False) -> str:
+    from . import orchestra, watch
+    made = orchestra.plan(settings, watch.check(settings) if check_pages else None)
+    return f"Queued {len(made)} new job(s)." if made else "Nothing new to queue."
+
+
+def hard_name(env: Optional[Dict[str, str]] = None) -> str:
+    """Everyday name of the hard model in use, for the dashboard's buttons and lines."""
+    import os
+    from .brain import DEFAULT_HARD, short_name
+    e = os.environ if env is None else env
+    return short_name(e.get("OFFICE_NIM_HARD_MODEL", "").strip() or DEFAULT_HARD)
+
+
+def rerun_hard(settings, env: Optional[Dict[str, str]] = None) -> str:
+    """Send every plan that Nemotron wrote in the hard model's place back to it, now."""
+    from . import orchestra
+    fast = Brain(settings, env=env).models.get("fast", "")
+    again = orchestra.requeue_fallbacks(settings, fast_models=(fast,), force=True)
+    if not again:
+        return "No plans are waiting: Nemotron hasn't had to write any hard plans."
+    name = hard_name(env)
+    return (f"Sent {len(again)} plan(s) back to {name}. Nemotron's versions stay until {name}'s arrive; "
+            "the live log shows how long each call takes.")
+
+
+rerun_with_kimi = rerun_hard  # the name the dashboard used before GLM Flash took over
+
+
+def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, transport=None) -> str:
+    """Hand up to n queued jobs to the models. Stops at the daily cap or when nothing waits."""
+    from . import orchestra
+    brain = Brain(settings, env=env, transport=transport)
+    if not brain.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet, so the models can't start."
+    done = 0
+    for _ in range(max(1, n)):
+        job = orchestra.run_next(settings, brain)
+        if job is None:
+            break
+        done += 1
+        if job["status"] == "failed" and "cap" in job.get("error", ""):
+            break
+    return f"Ran {done} job(s). " + orchestra.now_line(settings)

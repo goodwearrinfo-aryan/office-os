@@ -657,15 +657,15 @@ def mark_sent(settings: Settings, draft_id: Any, revision: int, by: str, where: 
 
 
 def drafts(settings: Settings, status: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
-    """Drafts, newest first. The office's sender reads ``status='approved'``."""
+    """Drafts, newest first, each with its task's title. The office's sender reads ``status='approved'``."""
     limit = max(1, min(int(limit), 500))
     with _db(settings) as conn:
+        sql = "SELECT d.*, t.title AS task_title FROM drafts d LEFT JOIN tasks t ON t.id = d.task_id"
         if status:
             status = _choice(status, DRAFT_STATES, "status")
-            rows = conn.execute("SELECT * FROM drafts WHERE status=? ORDER BY id DESC LIMIT ?",
-                                (status, limit)).fetchall()
+            rows = conn.execute(sql + " WHERE d.status=? ORDER BY d.id DESC LIMIT ?", (status, limit)).fetchall()
         else:
-            rows = conn.execute("SELECT * FROM drafts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute(sql + " ORDER BY d.id DESC LIMIT ?", (limit,)).fetchall()
         return [_draft_dict(r) for r in rows]
 
 

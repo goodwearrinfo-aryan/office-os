@@ -132,6 +132,29 @@ def accounting_more():
         gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
         rem = gr.JSON(label="Reminders")
         gr.Button("Draft reminders for late customers").click(_safe(lambda: acct.draft_reminders(S)), None, rem)
+    with gr.Accordion("E-way bill: prepare the upload file for a shipment", open=False):
+        with gr.Row():
+            ew_no = gr.Textbox(label="Invoice number in the books")
+            ew_km = gr.Textbox(label="Road distance (km)")
+        with gr.Row():
+            ew_veh = gr.Textbox(label="Vehicle number (or leave blank and give a transporter ID)")
+            ew_tid = gr.Textbox(label="Transporter ID")
+        with gr.Row():
+            ew_addr = gr.Textbox(label="Buyer address line")
+            ew_place = gr.Textbox(label="Buyer city or town")
+            ew_pin = gr.Textbox(label="Buyer PIN code")
+            ew_state = gr.Textbox(label="Buyer state code (if no GSTIN)")
+        ew_out = gr.JSON(label="What the portal would refuse, and how long the bill lasts")
+        ew_file = gr.File(label="E-way bill JSON (upload it on the e-way bill portal yourself)")
+
+        def _ew(n, km, v, t, a, c, p, st):
+            try:
+                out = acct.ewaybill_prep(S, n, km, v, t, a, c, p, st)
+            except Exception as exc:  # shown to the owner, never a stack trace
+                return {"error": str(exc)}, None
+            return out, out.get("file")
+        gr.Button("Prepare").click(_ew, [ew_no, ew_km, ew_veh, ew_tid, ew_addr, ew_place, ew_pin, ew_state],
+                                   [ew_out, ew_file])
     with gr.Accordion("E-invoice: prepare the IRP file for a sales invoice", open=False):
         with gr.Row():
             ei_no = gr.Textbox(label="Invoice number in the books")

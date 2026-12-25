@@ -2,7 +2,7 @@
 
 Two tiers, picked per call:
   fast  Nemotron, for short, simple calls (classify, extract, draft a reply)
-  hard  Kimi, for planning, long documents and anything the fast tier fails
+  hard  GLM Flash, for planning, long documents and anything the fast tier fails
 
 Spend is capped: at most OFFICE_NIM_DAILY_CALLS calls per UTC day (default
 200), counted in <state>/agency/nim-usage.jsonl, which also logs the tokens
@@ -34,8 +34,22 @@ ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
 # its tier's list is tried, so a retirement doesn't stop the office.
 DEFAULT_FAST = "nvidia/nemotron-3.5-lightning-30b-a3b"
 DEFAULT_FAST_FALLBACKS = ("nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3-super-120b-a12b")
-DEFAULT_HARD = "moonshotai/kimi-k3.1-pro"
-DEFAULT_HARD_FALLBACKS = ("nvidia/nemotron-3-ultra-550b-a55b",)
+# Dec 25 2026: hard work moved from Kimi K3.1 Pro (it never finished a plan in time) to
+# GLM 5.3 Flash. NVIDIA's hosted catalog lists it as z-ai/glm-5.3-flash; its NIM container
+# serves it as zai-org/glm-5.3-flash, so both are tried before Nemotron.
+DEFAULT_HARD = "z-ai/glm-5.3-flash"
+DEFAULT_HARD_FALLBACKS = ("zai-org/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b")
+NAMES = {"z-ai/glm-5.3-flash": "GLM Flash", "zai-org/glm-5.3-flash": "GLM Flash",
+         "moonshotai/kimi-k3.1-pro": "Kimi", "nvidia/nemotron-3-ultra-550b-a55b": "Nemotron Ultra"}
+
+
+def short_name(model: str) -> str:
+    """A model's everyday name for the dashboard, e.g. GLM Flash or Nemotron."""
+    if model in NAMES:
+        return NAMES[model]
+    if "nemotron" in model:
+        return "Nemotron"
+    return model.split("/")[-1] or model
 GONE = (404, 410)
 DEFAULT_DAILY_CALLS = 200
 TIMEOUT = 60
@@ -169,7 +183,7 @@ class Brain:
         self.fast_thinking = env.get("OFFICE_NIM_FAST_THINKING", "off").strip().lower() in ("on", "1", "true")
         self.transport = transport or _http
         self._default_transport = transport is None
-        # Kimi thinks for a long time on hard jobs. It streams, so a long think doesn't
+        # Hard models can think for a long time. It streams, so a long think doesn't
         # look like a dead line, and the whole call may take this long before it stops.
         def secs(name: str, default: float) -> float:
             try:
@@ -177,7 +191,7 @@ class Brain:
             except ValueError:
                 return default
         self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 600)}
-        # Kimi spends most of a hard call thinking. Asking for less thinking is what lets it
+        # GLM Flash thinks at "max" effort unless told otherwise. Asking for less is what lets it
         # finish a plan inside the limit; a model that doesn't take the setting gets asked plainly.
         effort = env.get("OFFICE_NIM_HARD_EFFORT", "low").strip().lower()
         self.hard_effort = "" if effort in ("", "off", "none", "default") else effort
@@ -224,7 +238,7 @@ class Brain:
              max_tokens: int = 600, temperature: float = 0.2, as_json: bool = False,
              thinking: Optional[bool] = None, limit: Optional[float] = None) -> str:
         """One chat call. `thinking=False` asks a hard model to answer without thinking first
-        (Kimi's quick mode); `limit` sets this call's time limit in seconds."""
+        (a quick mode); `limit` sets this call's time limit in seconds."""
         if tier not in self.models:
             raise BrainError("tier must be fast or hard")
         if not self.key:
@@ -245,7 +259,9 @@ class Brain:
                 body["stream"] = True
                 body["stream_options"] = {"include_usage": True}
             if tier == "hard" and thinking is False:
+                # quick mode: models that can skip thinking do; GLM can't, so it thinks the least
                 body["chat_template_kwargs"] = {"thinking": False, "enable_thinking": False}
+                body["reasoning_effort"] = "low"
             elif tier == "hard" and self.hard_effort:
                 body["reasoning_effort"] = self.hard_effort
             started = self.clock()

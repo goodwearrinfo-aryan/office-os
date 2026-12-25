@@ -2,7 +2,7 @@
 
 Jobs come from what Office already knows:
   upgrade   a gap against the agencies (or, for a piece that's ahead, the next
-            upgrade): Kimi, the hard tier, writes a short build plan
+            upgrade): GLM Flash, the hard tier, writes a short build plan
   watch     new lines on an agency's page: Nemotron, the fast tier, says
             whether they're a new service and what it means for Office
   triage    checks waiting on a person: Nemotron sums up what's waiting and
@@ -25,9 +25,9 @@ from .store import Store, agency_root
 
 KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
 MAX_OUT = 4000
-QUICK_TOKENS = 350  # Kimi's quick mode: no thinking, so a small cap is plenty
+QUICK_TOKENS = 350  # the quick try: least thinking, so a small cap is plenty
 QUICK_LIMIT = 180  # seconds for the quick try
-HARD_TOKENS = 450  # a 6-line plan fits; a smaller cap is what lets Kimi finish in time
+HARD_TOKENS = 450  # a 6-line plan fits; a smaller cap helps the hard model finish in time
 
 PROMPTS = {
     "upgrade": ("You are Office's lead engineer. Office is an open-source automation suite (Python, standard "
@@ -136,7 +136,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
         out, failure = None, exc
     if failure is not None and used_tier == "hard" and failure.code == TIMED_OUT \
             and not isinstance(failure, BudgetExceeded):
-        # Kimi ran out of time while thinking: ask Kimi again in its quick mode, for a short plan
+        # the hard model ran out of time while thinking: ask it again in quick mode, for a short plan
         log(settings, job, "running", f"{model} stopped after {took()} ({redact(str(failure), key)}); "
             f"asking {model} again for a quick plan without thinking first", model)
         started = time.time()
@@ -149,7 +149,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     if failure is not None:
         err = redact(str(failure), key)
         if used_tier == "hard" and not isinstance(failure, BudgetExceeded):
-            # Kimi took too long or failed: let Nemotron write a shorter version instead
+            # the hard model took too long or failed: let Nemotron write a shorter version instead
             fast = getattr(brain, "models", {}).get("fast", "fast")
             log(settings, job, "running", f"{model} stopped after {took()} ({err}); {fast} is writing it instead",
                 fast)
@@ -179,7 +179,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     return done
 
 
-MAX_HARD_TRIES = 3  # a plan Nemotron had to write goes back to Kimi at most this many times
+MAX_HARD_TRIES = 3  # a plan Nemotron had to write goes back to the hard model at most this many times
 
 
 def wrote_by_fallback(job: Dict[str, Any], fast_models=()) -> bool:
@@ -194,11 +194,11 @@ def wrote_by_fallback(job: Dict[str, Any], fast_models=()) -> bool:
 
 
 def requeue_fallbacks(settings, fast_models=(), force: bool = False) -> List[Dict[str, Any]]:
-    """Give plans that Nemotron wrote in Kimi's place back to Kimi.
+    """Give plans that Nemotron wrote in the hard model's place back to the hard model.
 
-    Nemotron's plan is kept (as `fallback_output`) and shown until Kimi's arrives. Without
-    `force`, a plan goes back at most MAX_HARD_TRIES times, so a Kimi that never finishes
-    doesn't use up the day's calls; the "Re-run with Kimi" button passes force."""
+    Nemotron's plan is kept (as `fallback_output`) and shown until the hard model's arrives.
+    Without `force`, a plan goes back at most MAX_HARD_TRIES times, so a hard model that never
+    finishes doesn't use up the day's calls; the dashboard's "Re-run with ..." button passes force."""
     store, again = _jobs(settings), []
     for job in store.all():
         if not wrote_by_fallback(job, fast_models):

@@ -66,12 +66,12 @@ def test_plans_nemotron_wrote_go_back_to_kimi(office):
     brain = Brainy([BrainError("the model took longer than allowed", 408), BrainError("slow", 408), "1. Nemotron's plan"])
     job = orchestra.run_next(office, brain)
     assert job["fell_back"] is True and orchestra.wrote_by_fallback(job)
-    assert "Kimi didn't finish" in space.job_rows(office)[0][5]
+    assert "hard model didn't finish" in space.job_rows(office)[0][5]
     # the next round of planning sends it back to Kimi, keeping Nemotron's words meanwhile
     again = orchestra.plan(office)
     assert [j["ref"] for j in again if j["ref"] == "u3"] == ["u3"]
     row = space.job_rows(office)
-    assert any("Waiting for Kimi" in r[5] and "Nemotron's plan" in r[5] for r in row)
+    assert any("Waiting for GLM Flash" in r[5] and "Nemotron's plan" in r[5] for r in row)
     job = orchestra.run_next(office, Brainy(["1. Kimi's plan"]))
     assert job["status"] == "done" and job["model"] == Brainy.models["hard"] and job["output"] == "1. Kimi's plan"
     assert job["fell_back"] is False and not orchestra.requeue_fallbacks(office)
@@ -85,8 +85,8 @@ def test_kimi_retries_are_capped_unless_asked(office):
         orchestra.run_next(office, Brainy([BrainError("slow", 408), BrainError("slow", 408), "1. fast plan"]))
     assert orchestra.requeue_fallbacks(office) == []  # Kimi had its tries
     msg = space.rerun_with_kimi(office, env={"NVIDIA_API_KEY": ""})
-    assert msg.startswith("Sent 1 plan")
-    assert space.rerun_with_kimi(office, env={}) .startswith("No plans")
+    assert msg.startswith("Sent 1 plan(s) back to GLM Flash")
+    assert space.rerun_hard(office, env={}).startswith("No plans")
 
 
 def test_old_jobs_without_the_mark_are_recognised(office):

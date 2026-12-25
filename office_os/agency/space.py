@@ -216,9 +216,9 @@ def job_rows(settings) -> List[List[Any]]:
     for j in orchestra.jobs(settings):
         said = j.get("output") or j.get("error") or ""
         if j["status"] in ("queued", "running") and j.get("fallback_output"):
-            said = "Waiting for Kimi. Nemotron's version for now: " + j["fallback_output"]
+            said = f"Waiting for {hard_name()}. Nemotron's version for now: " + j["fallback_output"]
         elif orchestra.wrote_by_fallback(j):
-            said = "Nemotron wrote this because Kimi didn't finish: " + said
+            said = "Nemotron wrote this because the hard model didn't finish: " + said
         rows.append([j["id"], j["kind"], j["title"], j["status"], j.get("model", ""), said[:600]])
     return rows
 
@@ -229,15 +229,27 @@ def plan_jobs(settings, check_pages: bool = False) -> str:
     return f"Queued {len(made)} new job(s)." if made else "Nothing new to queue."
 
 
-def rerun_with_kimi(settings, env: Optional[Dict[str, str]] = None) -> str:
-    """Send every plan that Nemotron wrote in Kimi's place back to Kimi, now."""
+def hard_name(env: Optional[Dict[str, str]] = None) -> str:
+    """Everyday name of the hard model in use, for the dashboard's buttons and lines."""
+    import os
+    from .brain import DEFAULT_HARD, short_name
+    e = os.environ if env is None else env
+    return short_name(e.get("OFFICE_NIM_HARD_MODEL", "").strip() or DEFAULT_HARD)
+
+
+def rerun_hard(settings, env: Optional[Dict[str, str]] = None) -> str:
+    """Send every plan that Nemotron wrote in the hard model's place back to it, now."""
     from . import orchestra
     fast = Brain(settings, env=env).models.get("fast", "")
     again = orchestra.requeue_fallbacks(settings, fast_models=(fast,), force=True)
     if not again:
-        return "No plans are waiting for Kimi: every hard plan so far was written by Kimi itself."
-    return (f"Sent {len(again)} plan(s) back to Kimi. Nemotron's versions stay until Kimi's arrive; "
+        return "No plans are waiting: Nemotron hasn't had to write any hard plans."
+    name = hard_name(env)
+    return (f"Sent {len(again)} plan(s) back to {name}. Nemotron's versions stay until {name}'s arrive; "
             "the live log shows how long each call takes.")
+
+
+rerun_with_kimi = rerun_hard  # the name the dashboard used before GLM Flash took over
 
 
 def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, transport=None) -> str:

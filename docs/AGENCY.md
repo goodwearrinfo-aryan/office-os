@@ -33,7 +33,7 @@ theirs was used; their offerings were read from their public pages only.
 | `accounting.py` | Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts (one bank line = several book lines), then suggested journal entries for bank-only lines. Entries are never posted: each is a check, and approved ones export as CSV. GST: GSTIN check digit, CGST+SGST vs IGST, rates, totals, duplicate invoice numbers. |
 | `pipelines.py` | JSON pipelines of brain, tool, approval and branch steps. Saved after every step, resumable after a restart, a brain-call budget per run, and a tool that writes can't run unless an approval step came before it. Ships a lead follow-up example. |
 | `approvers.py` | Approve or decline from Telegram (bot webhook, secret header, allow-listed chats), Slack (slash command, signed and under 5 minutes old, allow-listed users) or email (reply to the notice; counts only with DKIM or SPF passing for the owner's own domain). Same words everywhere: `yes 12 send it`. |
-| `brain.py` | NVIDIA NIM: Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) for quick calls, Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) for hard ones, falling back to the next model if NVIDIA retires one. A daily call cap and a token log. Key from `NVIDIA_API_KEY` only, trimmed, and hidden from every error. |
+| `brain.py` | NVIDIA NIM: Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) for quick calls, GLM 5.3 Flash (`z-ai/glm-5.3-flash`, then `zai-org/glm-5.3-flash`, then Nemotron 3 Ultra) for hard ones, falling back to the next model if NVIDIA retires one. A daily call cap and a token log. Key from `NVIDIA_API_KEY` only, trimmed, and hidden from every error. |
 
 ## How they compare today
 
@@ -104,29 +104,32 @@ as an app (the app serves a web-app manifest).
 ## The models at work
 
 `orchestra.py` hands jobs to the free NIM models and logs what each does.
-Kimi (hard) writes build plans for every gap against the agencies, and for
-the next upgrade of pieces already ahead; Nemotron (fast) reads what's new on
-the agencies' pages and sums up checks waiting on you. The models only write
-plans and summaries; they never send, merge or deploy. The Space's "Models at
-work" tab shows the live log, runs one job a minute while it's open, and the
-keep-awake job runs three every half hour. All calls count against the daily
-cap.
+GLM Flash (hard) writes build plans for every gap against the agencies, and
+for the next upgrade of pieces already ahead; Nemotron (fast) reads what's
+new on the agencies' pages and sums up checks waiting on you. The models only
+write plans and summaries; they never send, merge or deploy. The Space's
+"Models at work" tab shows the live log, runs one job a minute while it's
+open, and the keep-awake job runs three every half hour. All calls count
+against the daily cap.
 
-Kimi thinks for a long time, so hard calls are kept short enough to finish:
-they stream, ask for less thinking (`OFFICE_NIM_HARD_EFFORT`, default `low`;
-`off` drops it, and a model that refuses the setting is asked again without
-it), ask for a plan of at most 6 one-line steps with a 450-token cap, and
-stop at `OFFICE_NIM_HARD_TIMEOUT` seconds (default 600, 10 minutes). A streamed call
-may stay silent for that whole time (`OFFICE_NIM_HARD_IDLE` sets a shorter
-silence limit), and a timeout says whether NIM went quiet, closed the line,
-or the whole limit ran out, and after how many seconds. If the limit passes
-after Kimi has started writing, the words so far are kept. If it passes while
-Kimi is still only thinking, Kimi is asked once more in its quick mode (no
-thinking first, a 350-token plan, 3 minutes); only if that fails too does
+Hard plans moved from Kimi K3.1 Pro to GLM 5.3 Flash on Dec 25 2026, because
+Kimi never finished a plan inside 10 minutes. `OFFICE_NIM_HARD_MODEL` picks
+another model; leave it unset to use GLM Flash. Hard calls are kept short
+enough to finish: they stream, ask for less thinking (`OFFICE_NIM_HARD_EFFORT`,
+default `low`, since GLM Flash otherwise thinks at `max`; `off` drops it, and a
+model that refuses the setting is asked again without it), ask for a plan of
+at most 6 one-line steps with a 450-token cap, and stop at
+`OFFICE_NIM_HARD_TIMEOUT` seconds (default 600). A streamed call may stay
+silent for that whole time (`OFFICE_NIM_HARD_IDLE` sets a shorter silence
+limit), and a timeout says whether NIM went quiet, closed the line, or the
+whole limit ran out, and after how many seconds. If the limit passes after the
+model has started writing, the words so far are kept. If it passes while the
+model is still only thinking, it is asked once more for a quick 350-token plan
+with the least thinking, within 3 minutes; only if that fails too does
 Nemotron write the plan, and the log says which happened and how long each
-try took. A plan Nemotron wrote goes back to Kimi on the next round of
-planning, up to 3 times, and the "Re-run with Kimi" button sends every such
-plan back at once; Nemotron's version stays on the Jobs table until Kimi's
-arrives. Each call's seconds are in `nim-usage.jsonl`, so you can see how
-long Kimi took. `compare-daily` re-scores every piece and re-reads the agencies' pages
+try took. A plan Nemotron wrote goes back to the hard model on the next round
+of planning, up to 3 times, and the "Re-run with GLM Flash" button sends every
+such plan back at once; Nemotron's version stays on the Jobs table until the
+new one arrives. Each call's seconds are in `nim-usage.jsonl`.
+`compare-daily` re-scores every piece and re-reads the agencies' pages
 each morning, as its run summary.

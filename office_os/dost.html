@@ -28,7 +28,7 @@
   #tasks-box summary { font-weight: 600; cursor: pointer; }
   .task { border-top: 1px solid var(--line); padding: 6px 0; }
   .task:first-of-type { border-top: none; }
-  #memory-box .line { border-top: 1px solid var(--line); padding: 6px 0; }
+  .line { border-top: 1px solid var(--line); padding: 6px 0; }
   #memory-box input.fix { width: 100%; box-sizing: border-box; font: inherit; padding: 4px; margin-top: 4px; }
   #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 </style>
@@ -48,6 +48,18 @@
   <h2 style="font-size:16px;margin:0">Waiting for your yes</h2>
   <div class="muted">Approving records your yes on exactly these words. Nothing is sent from this page.</div>
   <div id="drafts"></div>
+</section>
+<section id="sched-box">
+  <details id="sched-details">
+    <summary style="font-weight:600;cursor:pointer" id="sched-summary">Reminders and scheduled tasks</summary>
+    <form id="remind-form" class="buttons">
+      <input id="remind-text" placeholder="Remind me to…" maxlength="1000" style="flex:2;min-width:160px">
+      <input id="remind-when" placeholder="in 2h, 09:00, 2026-12-26 09:00" maxlength="40" style="flex:1;min-width:120px">
+      <button>Add reminder</button>
+    </form>
+    <div class="muted" id="remind-note"></div>
+    <div id="sched"></div>
+  </details>
 </section>
 <section id="memory-box" hidden>
   <details id="memory-details">
@@ -226,6 +238,60 @@ async function memory() {
   });
   $("memory").replaceChildren(...parts); $("memory-box").hidden = !list.length;
 }
+// Reminders, scheduled tasks and watches: what's coming, with pause, resume, end and call off.
+function twoPress(b, label, fn) {
+  b.addEventListener("click", () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = label; return; }
+    fn();
+  });
+}
+function schedRow(title, line, actions) {
+  const row = div("line"); row.appendChild(div("", title)); row.appendChild(div("muted", line));
+  const btns = div("buttons"), note = div("muted");
+  actions.forEach(([label, sure, path]) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    const go = async () => {
+      btns.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      try { await call("POST", path, {}); note.textContent = "Done."; setTimeout(schedules, 1000); }
+      catch (e) { note.textContent = "Not done: " + e.message; btns.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+    };
+    if (sure) twoPress(b, sure, go); else b.addEventListener("click", go);
+    btns.appendChild(b);
+  });
+  row.appendChild(btns); row.appendChild(note); return row;
+}
+async function schedules() {
+  const r = await call("GET", "/api/dost/routines");
+  const parts = [];
+  const head = (t) => { const h = div("title", t); h.style.marginTop = "8px"; parts.push(h); };
+  if (r.reminders.length) head("Reminders");
+  r.reminders.forEach((m) => parts.push(schedRow(m.text, "At " + (m.when || ""),
+    [["Call off", "Press again to call it off", "/api/dost/reminders/" + m.id + "/end"]])));
+  const routine = (x) => {
+    const when = x.state === "active" ? "Next: " + (x.next || "") : "Paused";
+    const what = x.kind === "watch" ? "Watching " + (x.watch_target || "") + " every " + x.schedule : x.schedule;
+    const acts = [x.state === "active" ? ["Pause", null, "/api/dost/routines/" + x.id + "/pause"]
+                                       : ["Resume", null, "/api/dost/routines/" + x.id + "/resume"],
+                  ["End", "Press again to end it for good", "/api/dost/routines/" + x.id + "/end"]];
+    parts.push(schedRow(x.name, what + " · " + when + (x.last_result ? " · Last: " + x.last_result : ""), acts));
+  };
+  if (r.scheduled.length) head("Scheduled tasks"); r.scheduled.forEach(routine);
+  if (r.watches.length) head("Watches"); r.watches.forEach(routine);
+  const n = r.reminders.length + r.scheduled.length + r.watches.length;
+  $("sched-summary").textContent = "Reminders and scheduled tasks" + (n ? " (" + n + ")" : "");
+  $("sched").replaceChildren(...parts);
+}
+$("remind-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("remind-text").value.trim(), when = $("remind-when").value.trim();
+  if (!text || !when) { $("remind-note").textContent = "Say what and when."; return; }
+  try {
+    const m = await call("POST", "/api/dost/reminders", { text, when });
+    $("remind-text").value = ""; $("remind-when").value = "";
+    $("remind-note").textContent = "I'll remind you " + (m.when ? "at " + m.when : "then") + ".";
+    schedules();
+  } catch (e) { $("remind-note").textContent = "Not added: " + e.message; }
+});
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -233,7 +299,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await tasks(); await drafts(); await memory(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await tasks(); await drafts(); await memory(); await schedules(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

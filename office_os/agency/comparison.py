@@ -135,6 +135,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
                                   "table, any column names, Dr/Cr flags, CSV, TSV or Excel), checks the running "
                                   "balance for missing lines and reads UPI and NEFT payers",
                                   "test_a_missing_line_shows_up_as_a_balance_break"),
+        "tds_credit_26as": ("TDS customers kept back matched to Form 26AS, customer by customer: missing "
+                            "credit, credit gaps and income 26AS shows but the books don't, with a drafted note "
+                            "for a yes", "test_each_customer_is_matched_and_the_gaps_are_named"),
         "tds_check": ("TDS on each bill under the Income-tax Act 2025 (contractors, commission, rent, "
                       "professional and technical fees, goods): limits with catch-up, no-PAN rate, short "
                       "deductions, monthly deposits and the quarter's return lines",

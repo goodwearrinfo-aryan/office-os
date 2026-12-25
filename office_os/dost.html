@@ -2,8 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dost</title>
+<meta name="theme-color" content="#2f6fd1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dost">
+<link rel="manifest" id="app-manifest" href="/dost/app.webmanifest">
+<link rel="apple-touch-icon" id="app-icon" href="/dost/icon-180.png">
 <style>
   :root { color-scheme: light dark; --muted: #888; --line: #8884; --me: #2f6fd122; --dost: #8881; --ask: #d0912a33; }
   body { font: 15px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 720px; padding: 12px; }
@@ -16,7 +22,7 @@
   .note { align-self: flex-start; background: var(--ask); }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .buttons button { border-radius: 12px; border: 1px solid var(--line); padding: 3px 10px; background: none; }
-  form#say { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px; display: flex; gap: 8px;
+  form#say { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); display: flex; gap: 8px;
              max-width: 720px; margin: 0 auto; background: Canvas; border-top: 1px solid var(--line); }
   #drafts-box { margin-top: 12px; }
   .card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
@@ -76,6 +82,8 @@
 // Text only: nothing from Dost or the office is ever put on the page as markup.
 const $ = (id) => document.getElementById(id);
 const BASE = (location.pathname.match(/^\/t\/[a-z0-9-]+/) || [""])[0];
+// On a tenant's page the app's manifest and icon live under its own prefix, so it installs as its own app.
+if (BASE) { $("app-manifest").href = BASE + "/dost/app.webmanifest"; $("app-icon").href = BASE + "/dost/icon-180.png"; }
 function headers() { const t = sessionStorage.getItem("oos-token" + BASE); return t ? { Authorization: "Bearer " + t } : {}; }
 async function call(method, path, body) {
   const opts = { method, cache: "no-store", headers: Object.assign({ "Content-Type": "application/json" }, headers()) };

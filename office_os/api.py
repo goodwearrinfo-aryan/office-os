@@ -28,6 +28,7 @@ Other:
   /healthz                 liveness only, no office data, no sign-in
   /                        the dashboard
   /dost                    Dost's chat page (talking needs a token with the approve scope)
+  /dost/app.webmanifest    and its icons, so the page installs as an app on a phone
 
 Safety:
   * Binds to 127.0.0.1 by default. Binding anywhere else needs a token, and the
@@ -51,6 +52,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import dost_app
 from . import __version__, audit, auth, identity, mcp_server, metrics, tenants, tools, upgrades
 from .bridge import BridgeError
 from .brain import BrainUnavailable
@@ -402,6 +404,9 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                 return self._send(HTTPStatus.OK, _dashboard_html(), "text/html; charset=utf-8")
             if path in ("/dost", "/dost/"):
                 return self._send(HTTPStatus.OK, _dost_html(), "text/html; charset=utf-8")
+            if path.startswith("/dost/") and path[len("/dost/"):] in dost_app.ROUTE_NAMES:
+                data, kind = dost_app.routes()[path[len("/dost/"):]]
+                return self._send(HTTPStatus.OK, data, kind)
             principal = None
             if reads_need_sign_in(self.s):
                 # Beyond this Mac, or with SSO on, reading needs a signed-in principal.

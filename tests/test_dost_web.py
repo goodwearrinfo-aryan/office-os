@@ -194,6 +194,36 @@ def test_schedules_on_the_page_add_pause_resume_end_and_call_off(office, live): 
     assert [x["state"] for x in dr.routines(office, include_ended=True)["watches"]] == ["ended"]
 
 
+def test_the_page_installs_as_an_app_on_a_phone(office, live):  # noqa: F811
+    import struct
+    import zlib
+    from office_os import dost_app
+    html = api._dost_html().decode()
+    assert 'rel="manifest"' in html and 'rel="apple-touch-icon"' in html and "viewport-fit=cover" in html
+    m = json.loads(dost_app.manifest())
+    assert m["name"] == "Dost" and m["display"] == "standalone" and m["start_url"] == m["scope"] == "./"
+    for icon in m["icons"]:
+        assert icon["src"] in dost_app.ROUTE_NAMES and icon["type"] == "image/png"
+    for n in dost_app.SIZES:
+        png = dost_app.icon_png(n)
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack(">II", png[16:24]) == (n, n)
+        idat = png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8]
+        assert len(zlib.decompress(idat)) == n * (1 + 3 * n)
+    with pytest.raises(ValueError):
+        dost_app.icon_png(64)
+    # served without a token even beyond loopback, because nothing in them is private
+    auth.add_token(office, "aryan", "read,submit,approve")
+    base = live(dataclasses.replace(office, host="0.0.0.0"))
+    status, body, headers = call(base + "/dost/app.webmanifest")
+    assert status == 200 and headers["Content-Type"] == "application/manifest+json"
+    assert json.loads(body)["short_name"] == "Dost"
+    status, body, headers = call(base + "/dost/icon-192.png")
+    assert status == 200 and headers["Content-Type"] == "image/png" and body == dost_app.icon_png(192)
+    assert call(base + "/dost/icon-64.png")[0] in (401, 404)
+    assert call(base + "/dost/../api/dost/chat")[0] in (400, 401, 404)
+
+
 @pytest.fixture(autouse=True)
 def _fresh_rate_limit(monkeypatch):
     from office_os import auth as _auth, tools as _tools

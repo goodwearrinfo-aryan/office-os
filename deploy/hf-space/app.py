@@ -209,6 +209,15 @@ def accounting_more():
         gr.Button("Work it out").click(_safe(lambda m, g, b, s2, p2: acct.gstr3b_prep(S, m, g or "", s2 or "", b or "",
                                                                                     p2 or "")),
                                        [g3_month, g3_gstin, g3_2b, g3_sales, g3_buys], g3_out)
+    with gr.Accordion("TDS: what to deduct, deposit and report", open=False):
+        with gr.Row():
+            tds_reg = gr.File(label="Purchase and expense register CSV (blank: the books)", type="filepath")
+            tds_payer = gr.Radio(["business", "individual"], value="business",
+                                 label="Who pays (business: company, firm, or audited individual)")
+            tds_q = gr.Textbox(label="Quarter for return lines (Q1 to Q4; blank: all)")
+        tds_out = gr.JSON(label="TDS worksheet (check it with your CA; Office doesn't deposit or file)")
+        gr.Button("Check TDS").click(_safe(lambda f, p, q: acct.tds_check(S, f or "", p, q or "")),
+                                     [tds_reg, tds_payer, tds_q], tds_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

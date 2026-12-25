@@ -171,6 +171,22 @@ def gstr3b_prep(settings, month: str, our_gstin: str = "", sales_path: str = "",
     return gstr3b.worksheet(sales, month, portal, match)
 
 
+def tds_check(settings, register_path: str = "", payer: str = "business", quarter: str = "") -> Dict[str, Any]:
+    """TDS due on each bill (section 393(1), Income-tax Act 2025) from a register CSV or the books,
+    with what to deposit each month and the quarter's return lines. Nothing is deposited or filed."""
+    from pathlib import Path
+    from . import tds
+    rows = (tds.read_register(Path(register_path).read_text(encoding="utf-8", errors="replace"))
+            if register_path else tds.from_ledger(settings))
+    if not rows:
+        return {"error": "no bills found: add a register CSV (date, vendor, PAN, category, amount, TDS)"}
+    out = tds.readable(tds.check(rows, payer=payer))
+    q = (quarter or "").strip()
+    if q:
+        out["returns"] = {k: v for k, v in out["returns"].items() if k.endswith(q) or k == q}
+    return out
+
+
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
 
 

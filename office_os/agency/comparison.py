@@ -125,6 +125,10 @@ OURS: Dict[str, Dict[str, tuple]] = {
                        "test_gstr1_draft_and_checks"),
         "itc_match_2b": ("GSTR-2B match before GSTR-3B: credit safe, at risk or blocked, bill by bill, "
                          "with supplier follow-ups drafted for a yes", "test_gstr2b_itc_match"),
+        "tds_check": ("TDS on each bill under the Income-tax Act 2025 (contractors, commission, rent, "
+                      "professional and technical fees, goods): limits with catch-up, no-PAN rate, short "
+                      "deductions, monthly deposits and the quarter's return lines",
+                      "test_crossing_the_yearly_contract_limit_brings_a_catch_up"),
         "gstr3b_worksheet": ("GSTR-3B worksheet from the GSTR-1 sales and the GSTR-2B credit, with credit set "
                              "off in the legal order and the cash to pay; never filed for you",
                              "test_gstr3b_worksheet_and_set_off"),

@@ -64,3 +64,60 @@ def test_transcriber_config():
     import pytest
     with pytest.raises(ValueError):
         Transcriber("http://plain")
+
+
+class SpeakingSender(Sender):
+    def __init__(self):
+        super().__init__()
+        self.audios = []
+
+    def audio(self, to, ogg):
+        self.audios.append((to, ogg))
+        return {"messages": [{"id": "a1"}]}
+
+
+def test_voice_reply_speaks_the_approved_words(office):
+    from office_os.agency.voice import Speaker, speaker_from_env
+    said = []
+    speak = Speaker("https://tts.example/v1/audio/speech", "k",
+                    transport=lambda u, h, b: said.append(b) or b"OggS-reply")
+    transcribe = Transcriber("https://asr.example/v1/audio/transcriptions", transport=lambda u, h, b: {"text": "hours?"})
+    s = SpeakingSender()
+    plan = {"intent": "hours", "reply": "We're open 10 to 7.", "action": "reply", "confidence": 0.9}
+    a = WhatsAppAgent(office, ScriptedBrain([plan]), s, AgentConfig(transcribe=transcribe, speak=speak))
+    out = a.handle(voice_payload("wamid.v9"))[0]
+    c = checks.get(office, out["check"])
+    assert c["args"]["speak"] and "by voice" in c["summary"] and s.audios == []  # nothing before the yes
+    checks.decide(office, c["id"], True, "yes", "aryan")
+    assert a.carry_out(c["id"])["status"] == "done"
+    assert s.audios == [(CUSTOMER, b"OggS-reply")] and said[0]["input"] == "We're open 10 to 7."
+    assert said[0]["response_format"] == "opus" and s.sent == []
+    assert speaker_from_env({}) is None
+
+
+def test_voice_reply_falls_back_to_text(office):
+    from office_os.agency.voice import Speaker
+
+    def broken(u, h, b):
+        raise RuntimeError("tts down")
+    transcribe = Transcriber("https://asr.example/v1/audio/transcriptions", transport=lambda u, h, b: {"text": "hi"})
+    s = SpeakingSender()
+    plan = {"intent": "hi", "reply": "Hello!", "action": "reply", "confidence": 0.9}
+    a = WhatsAppAgent(office, ScriptedBrain([plan]), s,
+                      AgentConfig(transcribe=transcribe, speak=Speaker("https://tts.example/s", transport=broken)))
+    n = a.handle(voice_payload("wamid.v10"))[0]["check"]
+    checks.decide(office, n, True, "yes", "aryan")
+    a.carry_out(n)
+    assert s.sent == ["Hello!"] and s.audios == []
+
+
+def test_cloud_sender_uploads_audio():
+    from office_os.agency.whatsapp import CloudAPISender
+    calls = []
+
+    def transport(url, headers, body):
+        calls.append((url, headers, body))
+        return {"id": "media-9"} if url.endswith("/media") else {"messages": [{"id": "m"}]}
+    CloudAPISender("123", "tok", transport=transport).audio("91", b"OggS")
+    assert calls[0][0].endswith("/123/media") and b"OggS" in calls[0][2]
+    assert calls[1][2]["type"] == "audio" and calls[1][2]["audio"] == {"id": "media-9"}

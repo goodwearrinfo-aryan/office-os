@@ -60,7 +60,7 @@ as proof passed.
 | Piece | Tests | Verdict | Still missing |
 |---|---|---|---|
 | dashboard | 18 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
-| whatsapp | 15 passed | not ahead yet | voice agents |
+| whatsapp | 23 passed | **ahead**: covers all 7 of theirs, adds 7 | nothing |
 | accounting | 66 passed | **ahead**: covers all 8 of theirs, adds 9 | nothing |
 | pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
 
@@ -157,3 +157,13 @@ such plan back at once; Nemotron's version stays on the Jobs table until the
 new one arrives. Each call's seconds are in `nim-usage.jsonl`.
 `compare-daily` re-scores every piece and re-reads the agencies' pages
 each morning, as its run summary.
+
+### Phone calls
+
+`calls.py` answers live phone calls through Twilio's voice webhooks: it greets
+the caller, listens, answers from the business's notes with the fast model,
+and listens again. Bookings become checks for a person to confirm; questions
+the notes can't answer are passed to `OFFICE_CALLS_HANDOFF_NUMBER` if set, or
+left as a call-back check. Run `python3 -m office_os.agency calls-webhook`
+behind HTTPS with `TWILIO_AUTH_TOKEN` and `OFFICE_CALLS_PUBLIC_URL`, and point
+the Twilio number's voice webhook at `/voice`. Calls cost what Twilio charges.

@@ -128,6 +128,28 @@ class CloudAPISender:
             tpl["components"] = [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in params]}]
         return self._send({"messaging_product": "whatsapp", "to": to, "type": "template", "template": tpl})
 
+    def audio(self, to: str, ogg: bytes) -> Dict[str, Any]:
+        """Upload a spoken reply (OGG/Opus) and send it as a voice message."""
+        import uuid as _uuid
+        boundary = _uuid.uuid4().hex
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"messaging_product\"\r\n\r\nwhatsapp\r\n"
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\naudio/ogg\r\n"
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"reply.ogg\"\r\n"
+                "Content-Type: audio/ogg\r\n\r\n").encode() + ogg + f"\r\n--{boundary}--\r\n".encode()
+        headers = {"Authorization": f"Bearer {self.token}",
+                   "Content-Type": f"multipart/form-data; boundary={boundary}"}
+        upload_url = self.url.rsplit("/messages", 1)[0] + "/media"
+        if self.transport:
+            media = self.transport(upload_url, headers, body)
+        else:
+            req = urllib.request.Request(upload_url, data=body, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                media = json.loads(resp.read().decode())
+        media_id = (media or {}).get("id")
+        if not media_id:
+            raise RuntimeError("WhatsApp didn't take the voice reply")
+        return self._send({"messaging_product": "whatsapp", "to": to, "type": "audio", "audio": {"id": media_id}})
+
     def media(self, media_id: str) -> bytes:
         """Download a customer's media (a voice note) by its id."""
         headers = {"Authorization": f"Bearer {self.token}"}
@@ -168,6 +190,7 @@ class AgentConfig:
     crm_auto: str = ""                 # the owner's own words that let CRM notes go in without asking
     transcribe: Any = None             # voice.Transcriber: voice notes become text
     booking: Any = None                # a callable(details) that books; each booking waits for a yes
+    speak: Any = None                  # voice.Speaker: answer a voice note with a voice note
     catalog: Any = None                # orders.Catalog: orders are priced from it and booked after a yes
     order_prefix: str = "WA"           # invoice number prefix for WhatsApp orders
 
@@ -296,8 +319,9 @@ class WhatsAppAgent:
                     "voice": msg.kind == "voice"}
         who = msg.name or mask(msg.sender)
         c = checks.ask(self.s, "whatsapp", "whatsapp.send",
-                       {"to": msg.sender, "text": reply, "intent": intent, "handoff": action == "handoff"},
-                       f"Reply to {who} ({intent}): {reply}", risk="low" if action == "reply" else "medium",
+                       {"to": msg.sender, "text": reply, "intent": intent, "handoff": action == "handoff",
+                        "speak": msg.kind == "voice" and bool(self.cfg.speak)},
+                       f"Reply to {who} ({intent}){' by voice' if msg.kind == 'voice' and self.cfg.speak else ''}: {reply}", risk="low" if action == "reply" else "medium",
                        ref=msg.msg_id)
         out = {"check": c["id"], "action": action, "intent": intent, "confidence": sure,
                "voice": msg.kind == "voice"}
@@ -399,11 +423,19 @@ class WhatsAppAgent:
             return done
         if not self.send:
             return checks.finish(self.s, n, False, "no WhatsApp sender configured")
-        try:
-            sent = self.send(to, text)
-        except Exception as exc:  # the API said no: keep the reason, don't retry blindly
-            return checks.finish(self.s, n, False, f"send failed: {exc}")
-        self._note_turn(to, "business", text)
+        spoken = False
+        if c["args"].get("speak") and self.cfg.speak and hasattr(self.send, "audio"):
+            try:  # the same approved words, spoken; plain text if anything goes wrong
+                sent = self.send.audio(to, self.cfg.speak(text))
+                spoken = True
+            except Exception:
+                spoken = False
+        if not spoken:
+            try:
+                sent = self.send(to, text)
+            except Exception as exc:  # the API said no: keep the reason, don't retry blindly
+                return checks.finish(self.s, n, False, f"send failed: {exc}")
+        self._note_turn(to, "business", ("(voice) " if spoken else "") + text)
         done = checks.finish(self.s, n, True, {"message_id": ((sent or {}).get("messages") or [{}])[0].get("id")})
         self._crm(to, f"WhatsApp reply sent ({c['args'].get('intent', 'reply')}): {text}", ref=f"crm:{n}")
         return done

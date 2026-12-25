@@ -84,6 +84,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("approvers"); p.add_argument("--port", type=int, default=4791)
     p.add_argument("--host", default="127.0.0.1")
     sub.add_parser("notify")
+    p = sub.add_parser("calls-webhook", help="answer phone calls from Twilio (needs its env vars)")
+    p.add_argument("--port", type=int, default=4792); p.add_argument("--host", default="127.0.0.1")
     p = sub.add_parser("compare-all", help="score every piece and re-read the agencies' pages")
     p.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
     p.add_argument("--no-web", action="store_true")
@@ -137,11 +139,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             from . import orders, voice
             agent = WhatsAppAgent(s, Brain(s), sender, AgentConfig(
                 business=os.environ.get("WHATSAPP_BUSINESS_NAME", "our business"),
-                knowledge=notes, owner_numbers=owners, transcribe=voice.from_env(),
+                knowledge=notes, owner_numbers=owners, transcribe=voice.from_env(), speak=voice.speaker_from_env(),
                 followup_template=os.environ.get("WHATSAPP_FOLLOWUP_TEMPLATE", ""),
                 catalog=orders.load_catalog(s)))
             server = serve_webhook(agent, args.host, args.port)
             print(f"WhatsApp webhook on http://{args.host}:{args.port}/ (put it behind HTTPS)")
+            server.serve_forever()
+        elif args.cmd == "calls-webhook":
+            from .brain import Brain
+            from .calls import CallAgent, CallConfig, serve
+            notes_file = os.environ.get("WHATSAPP_NOTES_FILE", "")
+            agent = CallAgent(s, Brain(s), CallConfig(
+                business=os.environ.get("WHATSAPP_BUSINESS_NAME", "our business"),
+                knowledge=Path(notes_file).read_text() if notes_file else "",
+                handoff_number=os.environ.get("OFFICE_CALLS_HANDOFF_NUMBER", ""),
+                voice=os.environ.get("OFFICE_CALLS_VOICE", "")))
+            server = serve(agent, args.host, args.port)
+            print(f"phone webhook on http://{args.host}:{args.port}/voice (put it behind HTTPS)")
             server.serve_forever()
         elif args.cmd == "compare-all":
             from . import watch

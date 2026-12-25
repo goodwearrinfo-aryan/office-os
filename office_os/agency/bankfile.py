@@ -157,7 +157,8 @@ def read_rows(rows: List[List[str]], side: str = "bank") -> Dict[str, Any]:
     at, cols = _header_at(rows)
     header = rows[at]
     lines: List[Line] = []
-    balances: List[Tuple[int, int, int]] = []  # (row, amount, balance)
+    balances: List[Tuple[int, int, int, int]] = []  # (row, amount, balance, amounts of rows since the last balance)
+    gap = 0
     skipped = 0
     for i, row in enumerate(rows[at + 1:], start=at + 2):
         cell = lambda c: (row[cols[c]].strip() if c in cols and cols[c] < len(row) else "")  # noqa: E731
@@ -194,35 +195,53 @@ def read_rows(rows: List[List[str]], side: str = "bank") -> Dict[str, Any]:
         if info.get("party"):
             raw["party"] = info["party"]
         lines.append(Line(side, i, day, amount, text, ref, raw))
+        bal = None
         if "balance" in cols and cell("balance"):
             try:
-                balances.append((i, amount, parse_amount(cell("balance"))))
+                bal = parse_amount(cell("balance"))
             except AccountingError:
-                pass
+                bal = None
+        if bal is None:
+            gap += amount  # a line with no balance shown still moves the balance
+        else:
+            balances.append((i, amount, bal, gap))
+            gap = 0
     if not lines:
         raise AccountingError("the statement has a header but no transactions under it")
     return {"lines": lines, "header_row": at + 1, "columns": sorted(cols), "skipped": skipped,
             "balance": check_balance(balances)}
 
 
-def check_balance(balances: List[Tuple[int, int, int]]) -> Dict[str, Any]:
-    """Each running balance should be the one before plus that line (or, for a statement newest
-    first, the one after). Returns which way it runs and any breaks."""
-    if len(balances) < 2:
+def check_balance(balances: List[Tuple[int, ...]]) -> Dict[str, Any]:
+    """Each running balance should be the one before plus the lines in between (a statement can
+    leave the balance blank on some lines), or, for a statement newest first, the other way round.
+    Returns which way it runs and any breaks."""
+    seq = [tuple(b) + (0,) * (4 - len(b)) for b in balances]
+    if len(seq) < 2:
         return {"checked": False, "why": "no running balance column"}
-    def breaks(seq):
+
+    def breaks_up():
         out = []
-        for (r0, _, b0), (r1, a1, b1) in zip(seq, seq[1:]):
-            if abs(b0 + a1 - b1) > BALANCE_SLACK:
-                out.append({"after_row": r0, "row": r1, "expected": round((b0 + a1) / 100, 2),
-                            "statement": round(b1 / 100, 2)})
+        for (r0, _, b0, _g0), (r1, a1, b1, g1) in zip(seq, seq[1:]):
+            want = b0 + g1 + a1
+            if abs(want - b1) > BALANCE_SLACK:
+                out.append({"after_row": r0, "row": r1, "expected": round(want / 100, 2), "statement": round(b1 / 100, 2)})
         return out
-    up, down = breaks(balances), breaks(list(reversed(balances)))
-    order, found = ("oldest first", up) if len(up) <= len(down) else ("newest first", down)
-    return {"checked": True, "order": order, "ok": not found, "breaks": found,
-            "opening": round((balances[0][2] - balances[0][1]) / 100, 2) if order == "oldest first" else
-            round((balances[-1][2] - balances[-1][1]) / 100, 2),
-            "closing": round(balances[-1][2] / 100, 2) if order == "oldest first" else round(balances[0][2] / 100, 2),
+
+    def breaks_down():
+        out = []
+        for (ry, ay, by, _gy), (rx, _ax, bx, gx) in zip(seq, seq[1:]):  # x is older, y newer
+            want = bx + gx + ay
+            if abs(want - by) > BALANCE_SLACK:
+                out.append({"after_row": rx, "row": ry, "expected": round(want / 100, 2), "statement": round(by / 100, 2)})
+        return out
+
+    up, down = breaks_up(), breaks_down()
+    newest_first = len(down) < len(up)
+    found = down if newest_first else up
+    first, last = (seq[-1], seq[0]) if newest_first else (seq[0], seq[-1])
+    return {"checked": True, "order": "newest first" if newest_first else "oldest first", "ok": not found,
+            "breaks": found, "opening": round((first[2] - first[1]) / 100, 2), "closing": round(last[2] / 100, 2),
             "note": "" if not found else "a line is missing, doubled or changed near each break; download the "
                                          "statement again for those dates"}
 

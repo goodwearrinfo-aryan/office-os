@@ -151,8 +151,39 @@ HTTP: `GET /api/dost/routines?ended=1`; `POST /api/dost/reminders`,
 `dost_routines`, `dost_remind`, `dost_reminder_end`, `dost_routine_add`,
 `dost_watch_add`, `dost_routine_set`, `dost_run_due`.
 
+## Memory
+
+Dost remembers rules, goals, people, projects, preferences, open loops and
+notes, one line each, and every line says where it came from:
+
+* **told**: the owner said it. His words are kept with it. Only told lines
+  can be rules (`dost remember rules "..." --said "..."`, or the
+  `dost_remember` tool, which needs the `approve` scope).
+* **guessed**: Dost worked it out. It carries the evidence and stays
+  *proposed* until he confirms it in his words (`dost confirm`). Nothing read
+  in a page, mail or file can become a rule.
+
+`correct` takes his new wording. `forget` removes the line's words for good,
+on his word; only its number and that it was forgotten remain. Lines that look
+like passwords, one-time codes, card, bank or ID numbers, or API keys are
+refused. `dost_memory_context` gives a short block (rules first, guesses
+marked as guesses, 2,000 characters by default) to put in a model prompt, so
+memory adds few tokens.
+
+```
+python3 -m office_os dost remember rules "Nothing goes out without my yes" --said "nothing goes out without my yes"
+python3 -m office_os dost remember preferences "Prefers short replies" --evidence "said too long twice"
+python3 -m office_os dost confirm 2 --said "yes, keep it short"
+python3 -m office_os dost recall "office mac mini"
+python3 -m office_os dost memory --markdown
+python3 -m office_os dost forget 2 --said "forget that"
+```
+
+HTTP: `GET /api/dost/memory?section=`, `/api/dost/memory/recall?q=`,
+`/api/dost/memory/context`; `POST /api/dost/memory` (a guess, or with
+`owner_said` a told line), `/api/dost/memory/<id>/<confirm|correct|forget>`.
+
 ## What comes next
 
-Built on this list, in order: fuller memory,
-and wiring Office's browser into tasks so a step that would pay, send or sign
+Built on this list, next: wiring Office's browser into tasks so a step that would pay, send or sign
 stops as a question.

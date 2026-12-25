@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-from . import auth
+from . import auth, think
 from .api import LOOPBACK, MIN_TOKEN
 from .config import Settings
 
@@ -79,6 +79,14 @@ def run(settings: Settings, check_port: bool = True) -> Dict[str, Any]:
                          str(settings.reports) if settings.reports.is_dir() else f"{settings.reports} not found; no briefs to show"))
     if settings.mini_stop_file.exists():
         checks.append(_check("mini_worker", WARN, "STOP file present, worker is paused"))
+
+    try:
+        tc = think.load_config()
+        checks.append(_check("think", OK, (
+            "NIM key set; " + ", ".join(f"{k}={v}" for k, v in tc.models.items())) if tc.enabled
+            else "no NIM key; model calls are off"))
+    except think.ThinkError as exc:
+        checks.append(_check("think", WARN, str(exc)))
 
     if settings.token is None:
         checks.append(_check("token", OK, "not set; the API is read-only"))

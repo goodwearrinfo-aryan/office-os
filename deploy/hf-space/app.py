@@ -266,6 +266,21 @@ with gr.Blocks(title="Office") as demo:
         wa = gr.JSON(value=space.whatsapp_summary(S), label="Today")
         gr.Button("Refresh").click(lambda: space.whatsapp_summary(S), None, wa)
         gr.Markdown("Each reply the agent drafts waits on the Approvals tab.")
+        with gr.Accordion("Orders on WhatsApp: your catalogue", open=False):
+            gr.Markdown("Orders are priced from this list, never by the model. Columns: sku, name, price "
+                        "(₹ before GST), gst, hsn, stock (blank for no limit), aliases (other names, split by |). "
+                        "Each order waits on the Approvals tab, then becomes a sales invoice.")
+            cat_file = gr.File(label="Catalogue (CSV)", type="filepath")
+            cat_out = gr.JSON(label="What was found")
+            gr.Button("Keep this catalogue").click(_safe(
+                lambda f: __import__("office_os.agency.orders", fromlist=["orders"]).save_catalog(
+                    S, open(f, encoding="utf-8", errors="replace").read()) if f else {"error": "add a file"}),
+                cat_file, cat_out)
+            try_txt = gr.Textbox(label="Try an order, like: 2 black leggings M, 1 navy bra S")
+            try_out = gr.JSON(label="How it would be priced (nothing is booked or sent)")
+            gr.Button("Price it").click(_safe(
+                lambda t: __import__("office_os.agency.orders", fromlist=["orders"]).try_order(S, t)),
+                try_txt, try_out)
     with gr.Tab("Accounting"):
         with gr.Row():
             bank = gr.File(label="Bank statement (CSV)", type="filepath")

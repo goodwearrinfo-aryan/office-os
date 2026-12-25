@@ -93,6 +93,11 @@ def models_tick():
 
 
 def tick(show_all):
+    try:  # approved accounting steps (booking, month locks, pushes to apps) are done once, here
+        from office_os.agency.accounting_runner import carry_out
+        carry_out(S)
+    except Exception:
+        pass  # the Accounting tab's "Do approved steps" button shows any error
     SYNC.push("timer")
     return (*refresh(show_all), SYNC.status())
 
@@ -100,6 +105,67 @@ def tick(show_all):
 
 
 
+
+def _safe(fn):
+    def run(*a):
+        try:
+            return fn(*a)
+        except Exception as exc:  # shown to the owner, never a stack trace
+            return {"error": str(exc)}
+    return run
+
+
+def accounting_more():
+    from office_os.agency import accounting_tab as acct
+    with gr.Accordion("Capture an invoice or bill (PDF, text or photo)", open=False):
+        doc = gr.File(label="Invoice or bill", type="filepath")
+        kind = gr.Radio(["bill", "invoice"], value="bill", label="It is a")
+        cap = gr.JSON(label="What was read, and what needs a look")
+        gr.Button("Read it").click(_safe(lambda f, k: acct.capture_file(S, f, k) if f else {"error": "add a file"}),
+                                   [doc, kind], cap)
+    with gr.Accordion("Receivables and payables", open=False):
+        side = gr.Radio(["invoice", "bill"], value="invoice", label="Who owes")
+        age = gr.JSON(label="Aging")
+        gr.Button("Show aging").click(_safe(lambda k: acct.aging(S, k)), side, age)
+        bank2 = gr.File(label="Bank statement (CSV) to match against open invoices and bills", type="filepath")
+        m = gr.JSON(label="Matched receipts and payments (each waits on Approvals)")
+        gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
+        rem = gr.JSON(label="Reminders")
+        gr.Button("Draft reminders for late customers").click(_safe(lambda: acct.draft_reminders(S)), None, rem)
+    with gr.Accordion("Expenses", open=False):
+        with gr.Row():
+            emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")
+        cat, desc = gr.Textbox(label="Category (blank to guess)"), gr.Textbox(label="What for")
+        rec = gr.File(label="Receipt", type="filepath")
+        eo = gr.JSON(label="Claim")
+        gr.Button("Submit claim").click(_safe(lambda *a: acct.submit_expense(S, *a)), [emp, day, amt, cat, desc, rec], eo)
+    with gr.Accordion("Reports", open=False):
+        name = gr.Dropdown(list(acct.REPORTS), value="profit and loss", label="Report")
+        with gr.Row():
+            a, b = gr.Textbox(label="From (blank: 1 April)"), gr.Textbox(label="To (blank: today)")
+        ro = gr.JSON(label="Report")
+        gr.Button("Run").click(_safe(lambda n, x, y: acct.report(S, n, x, y)), [name, a, b], ro)
+    with gr.Accordion("Month-end close", open=False):
+        month = gr.Textbox(label="Month (YYYY-MM)")
+        askit = gr.Checkbox(label="Put suggested accruals and depreciation on the Approvals tab", value=False)
+        co = gr.JSON(label="Checklist")
+        gr.Button("Run the checklist").click(_safe(lambda mo, q: acct.month_close(S, mo, q)), [month, askit], co)
+    with gr.Accordion("Connected apps (Tally, Zoho Books, QuickBooks, Xero, Odoo, ERPNext, Business Central)",
+                      open=False):
+        cs = gr.JSON(label="Which apps have their settings (Space secrets)")
+        gr.Button("Check").click(_safe(lambda: acct.connectors_status()), None, cs)
+        with gr.Row():
+            app_name = gr.Dropdown(["tally", "zoho_books", "quickbooks", "xero", "odoo", "erpnext",
+                                    "business_central", "webhook"], value="tally", label="App")
+            vno = gr.Textbox(label="Booked voucher #")
+        po = gr.JSON(label="Push request (waits on Approvals)")
+        gr.Button("Ask to send it to the app").click(_safe(lambda a, v: acct.push_to_app(S, a, v)), [app_name, vno], po)
+    with gr.Accordion("Approved steps", open=False):
+        gr.Markdown("Approved bookings, month locks and app pushes are done once, every minute. "
+                    "Approved reminders are listed for you to send; Office never sends them.")
+        ro2 = gr.JSON(label="What was done")
+        gr.Button("Do approved steps now").click(_safe(lambda: acct.carry_out(S)), None, ro2)
+        gr.Markdown("Pushing an entry into an app always waits on the Approvals tab first.")
 
 CSS = """
 @media (max-width: 640px) { .gradio-container { padding: 6px !important; } .tab-nav button { font-size: 13px; } }
@@ -157,6 +223,7 @@ with gr.Blocks(title="Office") as demo:
         rep_out = gr.JSON(label="Trial balance and profit and loss")
         gr.Button("Make reports").click(lambda f: space.reports_file(f) if f else {"error": "add a file"},
                                         ledger, rep_out)
+        accounting_more()
     with gr.Tab("Agent pipelines"):
         gr.HTML(f'<iframe src="/gradio_api/file={EDITOR}/index.html" style="width:100%;height:560px;border:0"></iframe>')
         spec = gr.Code(label="Paste the editor's JSON to check it", language="json")

@@ -19,9 +19,9 @@ Dost's task list ([DOST.md](DOST.md)) adds:
 
 | Scope | Tools |
 |---|---|
-| `read` | `dost_board`, `dost_task`, `dost_drafts`, `dost_outbox`, `dost_brief`, `dost_routines`, `dost_memory`, `dost_memory_recall`, `dost_memory_context`, `dost_review`, `dost_search` |
+| `read` | `dost_board`, `dost_task`, `dost_drafts`, `dost_outbox`, `dost_brief`, `dost_routines`, `dost_memory`, `dost_memory_recall`, `dost_memory_context`, `dost_review`, `dost_search`, `dost_chat_history` |
 | `submit` | `dost_task_add`, `dost_task_note`, `dost_task_steps`, `dost_task_step`, `dost_task_ask`, `dost_task_wait`, `dost_task_block`, `dost_task_resume`, `dost_task_propose_done`, `dost_draft_add`, `dost_draft_edit`, `dost_draft_withdraw`, `dost_outbox_ack`, `dost_sync_brain`, `dost_checkin`, `dost_remind`, `dost_reminder_end`, `dost_routine_add`, `dost_watch_add`, `dost_routine_set`, `dost_run_due`, `dost_memory_guess`, `dost_browse` |
-| `approve` | `dost_task_answer`, `dost_draft_approve`, `dost_draft_decline`, `dost_task_close`, `dost_task_reopen`, `dost_remember`, `dost_memory_confirm`, `dost_memory_correct`, `dost_memory_forget`, `dost_browse_answer` (each needs `owner_said`) |
+| `approve` | `dost_task_answer`, `dost_draft_approve`, `dost_draft_decline`, `dost_task_close`, `dost_task_reopen`, `dost_remember`, `dost_memory_confirm`, `dost_memory_correct`, `dost_memory_forget`, `dost_browse_answer` (each needs `owner_said`), `dost_say` (the owner's own message) |
 
 Every tool carries MCP annotations (read-only, idempotent) so a client can show
 what it does before it runs, and object results come back as structured content.

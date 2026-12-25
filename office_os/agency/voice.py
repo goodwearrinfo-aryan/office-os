@@ -58,6 +58,47 @@ class Transcriber:
         return text
 
 
+class Speaker:
+    """Text to speech through any OpenAI-style /audio/speech endpoint, as OGG/Opus
+    (what WhatsApp plays as a voice message). OFFICE_TTS_URL, OFFICE_TTS_MODEL,
+    OFFICE_TTS_VOICE, OFFICE_TTS_KEY. Off unless OFFICE_TTS_URL is set."""
+
+    def __init__(self, url: str, key: str = "", model: str = "tts-1", voice: str = "alloy",
+                 transport: Optional[Callable[[str, Dict[str, str], Dict], bytes]] = None):
+        if not url.startswith("https://"):
+            raise ValueError("OFFICE_TTS_URL must be an https:// address")
+        self.url, self.key, self.model, self.voice, self.transport = url, key, model, voice, transport
+
+    def __call__(self, text: str) -> bytes:
+        text = " ".join(str(text).split())[:1000]
+        if not text:
+            raise ValueError("nothing to say")
+        body = {"model": self.model, "input": text, "voice": self.voice, "response_format": "opus"}
+        headers = {"Content-Type": "application/json"}
+        if self.key:
+            headers["Authorization"] = f"Bearer {self.key}"
+        if self.transport:
+            audio = self.transport(self.url, headers, body)
+        else:
+            req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    audio = resp.read(MAX_AUDIO)
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError(f"text-to-speech answered {exc.code}")
+        if not audio:
+            raise RuntimeError("text-to-speech sent no audio")
+        return audio
+
+
+def speaker_from_env(env: Optional[Dict[str, str]] = None) -> Optional[Speaker]:
+    e = dict(os.environ if env is None else env)
+    if not e.get("OFFICE_TTS_URL"):
+        return None
+    return Speaker(e["OFFICE_TTS_URL"], e.get("OFFICE_TTS_KEY") or e.get("NVIDIA_API_KEY", ""),
+                   e.get("OFFICE_TTS_MODEL", "tts-1"), e.get("OFFICE_TTS_VOICE", "alloy"))
+
+
 def from_env(env: Optional[Dict[str, str]] = None) -> Optional[Transcriber]:
     e = dict(os.environ if env is None else env)
     if not e.get("OFFICE_ASR_URL"):

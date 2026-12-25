@@ -36,7 +36,7 @@ THEIRS: Dict[str, Dict[str, tuple]] = {
         "knowledge_answers": ("answers from the business's own information (RAG)", "RisonAI Tech"),
         "human_handoff": ("hands the chat to a person", "InfyOm Technologies"),
         "crm_sync": ("syncs chats and leads to a CRM", "RisonAI Tech"),
-        "voice_agents": ("voice agents that take live phone calls for bookings", "InfyOm Technologies"),
+        "voice_agents": ("voice agents for bookings and reservations", "InfyOm Technologies"),
         "templates_outside_window": ("sends approved templates outside the 24-hour window", "RisonAI Tech"),
     },
     "accounting": {
@@ -83,11 +83,17 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "approve_from_whatsapp": ("the owner approves by replying YES 12 on WhatsApp", "test_owner_yes_on_whatsapp"),
         "safe_auto_intents": ("the owner can let named low-risk intents go out alone", "test_auto_intent_policy"),
         "opt_out": ("STOP opts a number out for good", "test_stop_opts_out"),
+        "orders_to_invoice": ("orders taken on WhatsApp, priced from the owner's catalogue (never by the model), "
+                              "booked as a GST invoice after a yes, then confirmed to the customer",
+                              "test_whatsapp_order_priced_from_catalog_then_booked"),
         "window_rule": ("refuses free text outside the 24-hour window", "test_window_refused"),
         "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
         "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",
                      "test_crm_sync_after_send"),
+        "voice_agents": ("answers live phone calls (Twilio), talks with the caller, takes bookings that "
+                         "a person confirms, and passes hard questions to you", "test_phone_call_takes_a_booking_and_asks_a_person"),
         "voice_notes": ("understands customers' WhatsApp voice notes", "test_voice_note_understood_and_booking_waits"),
+        "voice_replies": ("answers a voice note with a voice note, in the approved words", "test_voice_reply_speaks_the_approved_words"),
         "bookings_with_yes": ("takes bookings from chat or voice notes; each waits for a yes, and the "
                               "confirmation only goes once it's booked", "test_voice_note_understood_and_booking_waits"),
         "templates_outside_window": ("offers an approved template once the 24-hour window has closed",
@@ -100,18 +106,50 @@ OURS: Dict[str, Dict[str, tuple]] = {
                        "test_gst_invoice_checks"),
         "journal_with_yes": ("suggested journal entries wait for a yes, then export as CSV",
                              "test_journal_needs_yes"),
-        "invoice_processing": ("reads an invoice's text with the brain, checks its GST, asks before booking",
-                               "test_invoice_capture"),
-        "ap_ar": ("receivables and payables aging, with payment reminders drafted for a yes",
-                  "test_aging_and_reminders"),
-        "financial_close": ("month-end checklist, then a period lock that refuses back-dated entries",
-                            "test_month_end_close"),
-        "expense_management": ("expense claims with per-category limits; over-limit claims flagged",
-                               "test_expense_claims"),
-        "reporting": ("trial balance, profit and loss, and GST input/output totals",
-                      "test_reports_and_gst_summary"),
-        "accounting_integrations": ("posts to Zoho Books, imports into Tally, and a journal CSV that "
-                                    "QuickBooks and Xero import", "test_exports_tally_zoho_csv"),
+        "accounting_integrations": ("Tally (XML), Zoho Books, QuickBooks and Xero: read invoices and bills, "
+                                    "push approved journals", "test_tally_voucher_xml"),
+        "erp_integrations": ("Odoo, ERPNext and Business Central built in; SAP, NetSuite, Sage and others "
+                             "through an n8n, Zapier or Make webhook", "test_erp_webhook_bridge"),
+        "invoice_processing": ("invoice and bill capture from PDF, text or photo (NIM vision); code re-checks "
+                               "every figure the model reads", "test_invoice_capture_checks_the_model"),
+        "ap_ar": ("receivables and payables aging, bank receipts matched to invoices and bills, pay plan",
+                  "test_ap_ar_aging_and_receipts"),
+        "financial_close": ("month-end checklist with accruals and depreciation, then the month locks after a yes",
+                            "test_month_close_locks_after_yes"),
+        "expense_management": ("expense claims checked against a policy (limits, receipts, age, duplicates)",
+                               "test_expense_policy_rules"),
+        "reporting": ("trial balance, P&L, balance sheet, cash flow and a monthly GST summary",
+                      "test_reports_balance"),
+        "ewaybill_prep": ("e-way bill upload file from a sales invoice, checked: the ₹50,000 limit, GSTINs, PINs, "
+                          "HSN, distance, vehicle number, 180-day limit and how long it lasts; never sent for you",
+                          "test_ewaybill_json_and_checks"),
+        "einvoice_prep": ("e-invoice JSON (schema 1.1) for the IRP, checked for what the portal refuses: "
+                          "number format, GSTINs, PINs, HSN, totals, the 30-day limit; never sent for you",
+                          "test_einvoice_json_and_checks"),
+        "gstr1_prep": ("GSTR-1 draft for the offline tool: B2B, B2CL, B2CS, HSN and document series, "
+                       "with GSTIN, rate, IGST-vs-CGST and missing-number checks; never filed for you",
+                       "test_gstr1_draft_and_checks"),
+        "itc_match_2b": ("GSTR-2B match before GSTR-3B: credit safe, at risk or blocked, bill by bill, "
+                         "with supplier follow-ups drafted for a yes", "test_gstr2b_itc_match"),
+        "tds_check": ("TDS on each bill under the Income-tax Act 2025 (contractors, commission, rent, "
+                      "professional and technical fees, goods): limits with catch-up, no-PAN rate, short "
+                      "deductions, monthly deposits and the quarter's return lines",
+                      "test_crossing_the_yearly_contract_limit_brings_a_catch_up"),
+        "gstr3b_worksheet": ("GSTR-3B worksheet from the GSTR-1 sales and the GSTR-2B credit, with credit set "
+                             "off in the legal order and the cash to pay; never filed for you",
+                             "test_gstr3b_worksheet_and_set_off"),
+        "capture_without_model": ("invoice capture still works with no model or key, by rules",
+                                  "test_invoice_capture_without_model"),
+        "pushes_need_yes": ("nothing goes into Tally, Zoho or an ERP without an approved check, and only once",
+                            "test_push_needs_approved_check"),
+        "reminders_as_drafts": ("payment reminders are drafted for a yes, never sent on their own",
+                                "test_reminders_are_drafts"),
+        "expense_needs_yes": ("each claim and each reimbursement waits for a yes", "test_expense_needs_yes"),
+        "approved_steps_done_once": ("once approved, bookings, month locks and app pushes are done once, "
+                                     "on their own; reminders still wait for the owner to send",
+                                     "test_runner_does_approved_steps_once"),
+        "one_month_lock": ("a closed month is closed everywhere: the ledger, books.py and every export",
+                           "test_one_lock_for_books_and_ledger"),
     },
     "pipelines": {
         "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),

@@ -137,7 +137,10 @@ def _closed(settings) -> Store:
 
 
 def closed_periods(settings) -> List[str]:
-    return sorted(p["period"] for p in _closed(settings).all() if p.get("closed"))
+    """Closed here or locked in Office's ledger (close.py): the same lock either way."""
+    closed = {p["period"] for p in _closed(settings).all() if p.get("closed")}
+    closed |= {m["month"] for m in Store(agency_root(settings), "ledger_meta").find(type="lock")}
+    return sorted(closed)
 
 
 def close_checklist(settings, period: str, recon: Optional[Dict[str, Any]] = None,

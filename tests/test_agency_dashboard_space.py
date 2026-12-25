@@ -10,7 +10,7 @@ def test_space_functions_decide_with_words(office):
     r = releases.register(office, "whatsapp", "abcdef123")
     assert space.release_rows(office)[0][3] == "built"
     assert "Not done" in space.decide_release(office, r["id"], True, "ship", "hf:aryan")
-    assert "missing" in space.gaps_text("accounting") and "0 of" in space.brain_text(office)
+    assert "ours adds" in space.gaps_text("accounting") and "0 of" in space.brain_text(office)
 
 
 def test_space_state_dir(tmp_path):

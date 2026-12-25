@@ -52,7 +52,7 @@ def test_release_gate_order(office):
         releases.decide(office, r["id"], True, "ship it", "aryan")  # not verified yet
     with pytest.raises(releases.ReleaseError):
         releases.verify(office, r["id"], {"passed": 3, "failed": 1}, {})
-    behind = comparison.score("whatsapp", comparison.evidence_tests("whatsapp"))
+    behind = comparison.score("whatsapp", [])  # nothing proven yet, so not ahead
     assert not behind["ahead"]
     releases.verify(office, r["id"], {"passed": 9, "failed": 0}, behind)
     with pytest.raises(releases.ReleaseError, match="isn't ahead"):

@@ -147,6 +147,15 @@ def accounting_more():
                 return {"error": str(exc)}, None
             return out, out.get("file")
         gr.Button("Prepare").click(_g1, [g1_month, g1_gstin, g1_reg], [g1_out, g1_file])
+    with gr.Accordion("GSTR-2B: check purchase GST credit before filing", open=False):
+        with gr.Row():
+            g2b = gr.File(label="GSTR-2B from the GST portal (JSON, or the Excel saved as CSV)", type="filepath")
+            reg = gr.File(label="Purchase register CSV (blank: the bills in Office's books)", type="filepath")
+        g_ask = gr.Checkbox(label="Draft follow-ups for suppliers with credit at risk (on the Approvals tab)",
+                            value=False)
+        g_out = gr.JSON(label="Credit that's safe, at risk or blocked, bill by bill")
+        gr.Button("Match").click(_safe(lambda f, r, q: acct.gstr2b_match(S, f, r or "", q) if f
+                                       else {"error": "add the GSTR-2B file"}), [g2b, reg, g_ask], g_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

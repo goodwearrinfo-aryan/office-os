@@ -18,7 +18,7 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
                  "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
                  "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\"",
                  "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end",
-                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff"):
+                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff", "/api/dost/doctor"):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -262,6 +262,22 @@ def test_handoff_levels_on_the_page(office, live):  # noqa: F811
     # a kind he keeps only ever suggests
     t = dost_trust.start(office, "invoices", "Chase the Acme invoice")
     assert t["state"] == "suggested"
+
+
+def test_setup_checks_on_the_page(office, live, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OFFICE_DOST_TZ", raising=False)
+    base = live(office)
+    status, body, _ = call(base + "/api/dost/doctor")
+    r = json.loads(body)
+    assert status == 200 and {"name", "level", "detail", "fix"} <= set(r["checks"][0])
+    by = {c["name"]: c for c in r["checks"]}
+    assert by["dost_db"]["level"] == "ok"
+    # what's missing comes with the step that fixes it, and nothing in it is a secret
+    for c in r["checks"]:
+        if c["level"] != "ok":
+            assert c["fix"]
+        assert "nvapi-" not in c["detail"] + c["fix"]
 
 
 @pytest.fixture(autouse=True)

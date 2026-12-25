@@ -166,7 +166,8 @@ def _code(settings: Settings, text: str, now: float) -> Optional[str]:
         return f"I'll remind you on {r['when']}: {r['text']}."
     m = _ADD.match(text.strip())
     if m:
-        t = dost.create(settings, m.group("what")[: dost.MAX_TITLE], who="owner", now=now)
+        what = m.group("what").strip().rstrip(".")
+        t = dost.create(settings, (what[:1].upper() + what[1:])[: dost.MAX_TITLE], who="owner", now=now)
         return f"Added {t['title']} to your tasks."
     m = _HANDOFF.match(text.strip())
     if m:
@@ -186,7 +187,8 @@ def _code(settings: Settings, text: str, now: float) -> Optional[str]:
     if m:
         from . import dost_memory
         what = m.group("what").strip().rstrip(".")
-        section = "rules" if re.match(r"^(never|always|don't|do not|no )\b", what, re.I) else "notes"
+        section = "rules" if re.match(r"^(never|always|don't|do not|no|nothing|only|stop)\b", what, re.I) \
+            else "notes"
         dost_memory.remember(settings, section, what[0].upper() + what[1:], owner_said=text, now=now)
         return f"Got it: {what}."
     return _answer_pending(settings, text, now)

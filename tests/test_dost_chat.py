@@ -11,7 +11,7 @@ def test_commands_cost_no_tokens(office):
         return {"text": "x", "model": "nemo"}
 
     say = lambda text: dost_chat.say(office, text, think_fn=model)  # noqa: E731
-    assert say("add a task renew the parking permit")["reply"] == "Added renew the parking permit to your tasks."
+    assert say("add a task renew the parking permit")["reply"] == "Added Renew the parking permit to your tasks."
     r = say("remind me to call the bank in 2h")
     assert r["by"] == "code" and r["reply"].startswith("I'll remind you on ") and "call the bank" in r["reply"]
     assert dost_routines.routines(office)["reminders"][0]["text"] == "call the bank"
@@ -23,7 +23,7 @@ def test_commands_cost_no_tokens(office):
     assert say("what needs me")["reply"] == "Nothing needs you right now. I'm on 1 task."
     assert say("what's scheduled")["reply"].startswith("- Reminder: call the bank")
     assert "search lease" in say("help")["reply"]
-    assert say("search permit")["reply"].startswith("- renew the parking permit")
+    assert say("search permit")["reply"].startswith("- Renew the parking permit")
     assert say("brief")["reply"]
     assert say("weekly review")["reply"].startswith("This week")
     assert say(f"forget #{rules[0]['id']}")["reply"] == f"Forgotten: #{rules[0]['id']}."

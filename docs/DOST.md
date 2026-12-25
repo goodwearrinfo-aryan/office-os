@@ -232,7 +232,7 @@ tokens:
 * `remind me to call the bank in 2h`, `... at 09:00`, `... on 2026-12-28 10:00`
 * `add a task renew the parking permit`
 * `remember that never book me before 10` (a line starting never, always,
-  don't or no becomes a rule; the rest a note, both as told, with his words)
+  don't, no, nothing, only or stop becomes a rule; the rest a note, both as told, with his words)
 * `forget #12`, `what needs me`, `brief`, `weekly review`, `search lease`,
   `what's scheduled`, `help`
 

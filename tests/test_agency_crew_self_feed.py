@@ -69,3 +69,42 @@ def test_the_loop_feeds_itself_when_the_queue_is_empty(office, monkeypatch):
     loop.last_plan = 0
     loop.once()
     assert len(fed) == 1  # jobs still queued, so no more feeding
+
+
+def test_a_restart_puts_cut_off_jobs_back_without_counting_a_try(office):
+    j = orchestra.add(office, "watch", "Read page", {"agency": "A", "lines": "x", "piece": "p"}, ref="w-r")
+    orchestra.claim(office, "GLM Flash #1")
+    loop = crew.Loop(office, plan=lambda: None, env={})
+    loop._run = lambda: None  # don't start working, only the start-up check
+    loop.start()
+    back = orchestra._jobs(office).get(j["id"])
+    assert back["status"] == "queued" and back["tries"] == 0
+    assert any("cut off by a restart" in a["note"] for a in orchestra.activity(office))
+
+
+def test_a_paced_round_says_so_in_the_log_once(office, monkeypatch):
+    monkeypatch.setattr(crew, "pace", lambda brain, now=None: {"ahead": True, "used": 179, "allowed_now": 170, "cap": 200})
+    crew._LAST_PACE_LOG[0] = 0.0
+    crew.run(office, env={"NVIDIA_API_KEY": "nvapi-x"}, seconds=1)
+    crew.run(office, env={"NVIDIA_API_KEY": "nvapi-x"}, seconds=1)
+    waits = [a for a in orchestra.activity(office) if a["status"] == "waiting"]
+    assert len(waits) == 1 and "179 used" in waits[0]["note"]
+
+
+def test_a_model_nim_wont_serve_or_that_keeps_timing_out_sits_out(office):
+    from office_os.agency.brain import BrainError, TIMED_OUT
+    b = Brain(office, env={"NVIDIA_API_KEY": "nvapi-x"})
+    b._bench("nvidia/nemotron-3-ultra-550b-a55b", 404)
+    b._bench("moonshotai/kimi-k3.1-pro", TIMED_OUT)
+    assert b.benched() == ["nvidia/nemotron-3-ultra-550b-a55b"]  # one time-out isn't enough
+    b._bench("moonshotai/kimi-k3.1-pro", TIMED_OUT)
+    assert "moonshotai/kimi-k3.1-pro" in b.benched()
+    root = Path(agency_root(office))
+    served = ["z-ai/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b", "moonshotai/kimi-k3.1-pro",
+              "deepseek-ai/deepseek-v4"]
+    (root / "nim-models.json").write_text(json.dumps({"ts": 1e12, "models": served}))
+    b.clock = lambda: 1e12 + 10
+    b2 = Brain(office, env={"NVIDIA_API_KEY": "nvapi-x"})
+    hard = b2.worker_models("hard")
+    assert "nvidia/nemotron-3-ultra-550b-a55b" not in hard and "z-ai/glm-5.3-flash" in hard
+    assert "nvidia/nemotron-3-ultra-550b-a55b" not in b2.chain("hard")

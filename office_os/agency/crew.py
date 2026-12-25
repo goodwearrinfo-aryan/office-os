@@ -82,7 +82,8 @@ def sort_queue(settings) -> int:
     return moved
 
 
-def reap(settings, now: Optional[float] = None, stale_after: float = STALE_AFTER) -> List[Dict[str, Any]]:
+def reap(settings, now: Optional[float] = None, stale_after: float = STALE_AFTER,
+         restart: bool = False) -> List[Dict[str, Any]]:
     """Put stuck jobs back in the queue for another worker. A job counts as stuck when it has run
     longer than `stale_after` and its worker isn't alive in this process (a restart kills them all)."""
     now = time.time() if now is None else now
@@ -93,6 +94,11 @@ def reap(settings, now: Optional[float] = None, stale_after: float = STALE_AFTER
         if now - float(j.get("started_at") or 0) < stale_after:
             continue
         tries, worker = int(j.get("tries", 1)), j.get("worker") or "a worker"
+        if restart:  # the job did nothing wrong: give it back as it was
+            new = store.update(j["id"], lambda x: dict(x, status="queued", worker="",
+                                                     tries=max(0, int(x.get("tries", 1)) - 1)))
+            out.append(new)
+            continue
         if tries >= MAX_TRIES:
             new = store.update(j["id"], lambda x: dict(x, status="failed", finished_at=now,
                                                      error=f"stuck {tries} times; no worker finished it"))
@@ -118,6 +124,16 @@ def pace(brain, now: Optional[float] = None) -> Dict[str, Any]:
     used, cap = brain.usage_today()["calls"], max(1, int(getattr(brain, "cap", 200)))
     allowed = int(cap * min(1.0, share + PACE_SLACK))
     return {"ahead": used >= allowed, "used": used, "allowed_now": allowed, "cap": cap}
+
+
+_LAST_PACE_LOG = [0.0]
+
+
+def _log_pace(settings, note: str, every: float = 1800) -> None:
+    """Say in the live log that the crew is waiting, at most every half hour."""
+    if time.time() - _LAST_PACE_LOG[0] >= every:
+        _LAST_PACE_LOG[0] = time.time()
+        orchestra.log(settings, {"kind": "crew"}, "waiting", note)
 
 
 def roster(brain: Brain, fast: int, hard: int) -> List[Dict[str, str]]:
@@ -155,15 +171,16 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
     probe = Brain(settings, env=env)
     if not probe.key and brain_for is None:
         return {"ran": 0, "workers": [], "note": "No NVIDIA_API_KEY yet, so the workers can't start."}
+    reap(settings)  # free jobs a dead worker left running, even when this round waits
     if brain_for is None and env.get("OFFICE_CREW_PACE", "on").lower() not in ("off", "0", "false"):
         p = pace(probe)
         if p["ahead"]:
-            return {"ran": 0, "workers": [], "paced": True,
-                    "note": f"Pacing the day's calls: {p['used']} used, {p['allowed_now']} allowed by now "
-                            f"(cap {p['cap']}). The crew goes on in a few minutes."}
+            note = (f"Pacing the day's calls: {p['used']} used, {p['allowed_now']} allowed by now "
+                    f"(cap {p['cap']}). The crew goes on in a few minutes.")
+            _log_pace(settings, note)
+            return {"ran": 0, "workers": [], "paced": True, "note": note}
     sizes = _sizes(env)
     crew = roster(probe, sizes["fast"] if fast is None else fast, sizes["hard"] if hard is None else hard)
-    reap(settings)
     sort_queue(settings)
     deadline = time.time() + seconds
     stop = threading.Event()
@@ -230,6 +247,11 @@ class Loop:
     def start(self) -> bool:
         if self.thread and self.thread.is_alive():
             return False
+        # a fresh process has no live workers: anything still marked running was cut off by a restart
+        back = reap(self.s, stale_after=0, restart=True)
+        if back:
+            orchestra.log(self.s, {"kind": "crew"}, "queued",
+                          f"Orchestrator: {len(back)} job(s) were cut off by a restart; back in the queue")
         self._stop.clear()
         self.thread = threading.Thread(target=self._run, name="office-crew-loop", daemon=True)
         self.thread.start()

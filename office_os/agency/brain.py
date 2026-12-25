@@ -63,6 +63,8 @@ class BudgetExceeded(BrainError):
 
 
 TIMED_OUT = 408
+# Settings some models refuse with a 400; the call is then made again without them.
+OPTIONAL_KEYS = ("chat_template_kwargs", "reasoning_effort")
 
 
 def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) -> Dict[str, Any]:
@@ -70,10 +72,17 @@ def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) 
 
     A thinking model can stay quiet for minutes before its first word; a stream
     keeps the line busy, so only a gap longer than the socket timeout, or the
-    whole call passing `deadline`, stops it."""
+    whole call passing `deadline`, stops it. The answer is returned as soon as
+    the model says it has finished. If the deadline passes after the model has
+    started writing its answer, the words so far are kept (finish_reason "time")
+    rather than thrown away; if it passes while the model is still only
+    thinking, the call times out."""
     content, thought, usage, finish = [], [], {}, ""
     for raw in lines:
         if clock() > deadline:
+            if "".join(content).strip():
+                finish = "time"
+                break
             raise BrainError("the model took longer than allowed", TIMED_OUT)
         line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else str(raw).strip()
         if not line.startswith("data:"):
@@ -91,6 +100,8 @@ def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) 
             content.append(str(delta.get("content") or ""))
             thought.append(str(delta.get("reasoning_content") or delta.get("reasoning") or ""))
             finish = ch.get("finish_reason") or finish
+        if finish:
+            break  # done: don't wait on the server to close the line
     return {"choices": [{"message": {"content": "".join(content), "reasoning_content": "".join(thought)},
                          "finish_reason": finish}], "usage": usage}
 
@@ -145,7 +156,11 @@ class Brain:
                 return max(10.0, float(env.get(name, default)))
             except ValueError:
                 return default
-        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 300)}
+        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 240)}
+        # Kimi spends most of a hard call thinking. Asking for less thinking is what lets it
+        # finish a plan inside the limit; a model that doesn't take the setting gets asked plainly.
+        effort = env.get("OFFICE_NIM_HARD_EFFORT", "low").strip().lower()
+        self.hard_effort = "" if effort in ("", "off", "none", "default") else effort
         self.stream_hard = env.get("OFFICE_NIM_STREAM", "on").strip().lower() not in ("off", "0", "false")
         self.clock = clock
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
@@ -169,13 +184,14 @@ class Brain:
                 tokens += int(row.get("tokens", 0))
         return {"calls": calls, "tokens": tokens, "cap": self.cap}
 
-    def _record(self, tier: str, model: str, usage: Dict[str, Any], ok: bool, purpose: str) -> None:
+    def _record(self, tier: str, model: str, usage: Dict[str, Any], ok: bool, purpose: str,
+                secs: float = 0.0) -> None:
         self.log.parent.mkdir(parents=True, exist_ok=True)
         now = self.clock()
         row = {"ts": now, "day": self._day(now), "tier": tier, "model": model, "ok": ok,
                "purpose": purpose[:80], "tokens": int(usage.get("total_tokens", 0) or 0),
                "prompt": int(usage.get("prompt_tokens", 0) or 0),
-               "completion": int(usage.get("completion_tokens", 0) or 0)}
+               "completion": int(usage.get("completion_tokens", 0) or 0), "secs": round(max(secs, 0.0), 1)}
         with open(self.log, "a") as fh:
             fh.write(json.dumps(row) + "\n")
 
@@ -199,16 +215,21 @@ class Brain:
                 body["chat_template_kwargs"] = {"enable_thinking": False}
             if tier == "hard" and self.stream_hard:
                 body["stream"] = True
+            if tier == "hard" and self.hard_effort:
+                body["reasoning_effort"] = self.hard_effort
+            started = self.clock()
             try:
                 try:
                     data = self._send(headers, body, tier)
                 except BrainError as exc:
-                    if exc.code != 400 or "chat_template_kwargs" not in body:
+                    extras = [k for k in OPTIONAL_KEYS if k in body]
+                    if exc.code != 400 or not extras:
                         raise
-                    body.pop("chat_template_kwargs")  # this model doesn't take the switch: ask plainly
+                    for k in extras:  # this model doesn't take the switches: ask plainly
+                        body.pop(k)
                     data = self._send(headers, body, tier)
             except BrainError as exc:
-                self._record(tier, model, {}, False, purpose)
+                self._record(tier, model, {}, False, purpose, self.clock() - started)
                 if exc.code in GONE:
                     continue  # retired or renamed: try the next model in this tier
                 raise BrainError(redact(str(exc), self.key), exc.code)
@@ -220,7 +241,7 @@ class Brain:
         else:
             raise BrainError(f"no {tier} model answered; NVIDIA may have retired them. "
                              f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
-        self._record(tier, model, data.get("usage") or {}, True, purpose)
+        self._record(tier, model, data.get("usage") or {}, True, purpose, self.clock() - started)
         return answer_text(data)
 
     def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str) -> Dict[str, Any]:

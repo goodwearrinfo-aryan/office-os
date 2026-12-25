@@ -83,6 +83,10 @@ def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) 
             if "".join(content).strip():
                 finish = "time"
                 break
+            words = len("".join(thought).split())
+            if words:
+                raise BrainError(f"the model was still thinking when the limit passed ({words} words of "
+                                 "thinking, no answer yet)", TIMED_OUT)
             raise BrainError("the model took longer than allowed", TIMED_OUT)
         line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else str(raw).strip()
         if not line.startswith("data:"):
@@ -172,7 +176,7 @@ class Brain:
                 return max(10.0, float(env.get(name, default)))
             except ValueError:
                 return default
-        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 240)}
+        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 600)}
         # Kimi spends most of a hard call thinking. Asking for less thinking is what lets it
         # finish a plan inside the limit; a model that doesn't take the setting gets asked plainly.
         effort = env.get("OFFICE_NIM_HARD_EFFORT", "low").strip().lower()
@@ -217,7 +221,10 @@ class Brain:
             fh.write(json.dumps(row) + "\n")
 
     def chat(self, messages: List[Dict[str, str]], tier: str = "fast", purpose: str = "",
-             max_tokens: int = 600, temperature: float = 0.2, as_json: bool = False) -> str:
+             max_tokens: int = 600, temperature: float = 0.2, as_json: bool = False,
+             thinking: Optional[bool] = None, limit: Optional[float] = None) -> str:
+        """One chat call. `thinking=False` asks a hard model to answer without thinking first
+        (Kimi's quick mode); `limit` sets this call's time limit in seconds."""
         if tier not in self.models:
             raise BrainError("tier must be fast or hard")
         if not self.key:
@@ -237,19 +244,21 @@ class Brain:
             if tier == "hard" and self.stream_hard:
                 body["stream"] = True
                 body["stream_options"] = {"include_usage": True}
-            if tier == "hard" and self.hard_effort:
+            if tier == "hard" and thinking is False:
+                body["chat_template_kwargs"] = {"thinking": False, "enable_thinking": False}
+            elif tier == "hard" and self.hard_effort:
                 body["reasoning_effort"] = self.hard_effort
             started = self.clock()
             try:
                 try:
-                    data = self._send(headers, body, tier)
+                    data = self._send(headers, body, tier, limit)
                 except BrainError as exc:
                     extras = [k for k in OPTIONAL_KEYS if k in body]
                     if exc.code != 400 or not extras:
                         raise
                     for k in extras:  # this model doesn't take the switches: ask plainly
                         body.pop(k)
-                    data = self._send(headers, body, tier)
+                    data = self._send(headers, body, tier, limit)
             except BrainError as exc:
                 self.last_secs = self.clock() - started
                 self._record(tier, model, {}, False, purpose, self.last_secs)
@@ -268,10 +277,12 @@ class Brain:
         self._record(tier, model, data.get("usage") or {}, True, purpose, self.last_secs)
         return answer_text(data)
 
-    def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str) -> Dict[str, Any]:
+    def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str,
+              limit: Optional[float] = None) -> Dict[str, Any]:
         if self._default_transport:
-            per_read = self.idle[tier] if body.get("stream") else self.timeouts[tier]
-            return _http(self.endpoint, headers, body, timeout=per_read, total=self.timeouts[tier])
+            total = min(limit, self.timeouts[tier]) if limit else self.timeouts[tier]
+            per_read = min(self.idle[tier], total) if body.get("stream") else total
+            return _http(self.endpoint, headers, body, timeout=per_read, total=total)
         return self.transport(self.endpoint, headers, body)
 
     def chat_json(self, messages: List[Dict[str, str]], tier: str = "fast", purpose: str = "",
@@ -335,8 +346,8 @@ class ScriptedBrain:
         self.calls: List[Dict[str, Any]] = []
 
     def chat(self, messages, tier="fast", purpose="", max_tokens=600, temperature=0.2,
-             as_json=False) -> str:
-        self.calls.append({"messages": messages, "tier": tier, "purpose": purpose})
+             as_json=False, thinking=None, limit=None) -> str:
+        self.calls.append({"messages": messages, "tier": tier, "purpose": purpose, "thinking": thinking})
         if not self.answers:
             raise BrainError("scripted brain has no answers left")
         a = self.answers.pop(0)

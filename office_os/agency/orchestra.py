@@ -20,11 +20,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import checks, comparison
-from .brain import BrainError, BudgetExceeded, redact
+from .brain import TIMED_OUT, BrainError, BudgetExceeded, redact
 from .store import Store, agency_root
 
 KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
 MAX_OUT = 4000
+QUICK_TOKENS = 350  # Kimi's quick mode: no thinking, so a small cap is plenty
+QUICK_LIMIT = 180  # seconds for the quick try
 HARD_TOKENS = 450  # a 6-line plan fits; a smaller cap is what lets Kimi finish in time
 
 PROMPTS = {
@@ -126,12 +128,27 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
 
     def took() -> str:
         return f"{time.time() - started:.0f} s"
+    failure: Optional[BrainError] = None
     try:
         out = brain.chat([{"role": "user", "content": prompt}], tier=used_tier,
                          purpose=f"orchestra:{job['kind']}", max_tokens=HARD_TOKENS if used_tier == "hard" else 250)
     except BrainError as exc:
-        err = redact(str(exc), key)
-        if used_tier == "hard" and not isinstance(exc, BudgetExceeded):
+        out, failure = None, exc
+    if failure is not None and used_tier == "hard" and failure.code == TIMED_OUT \
+            and not isinstance(failure, BudgetExceeded):
+        # Kimi ran out of time while thinking: ask Kimi again in its quick mode, for a short plan
+        log(settings, job, "running", f"{model} stopped after {took()} ({redact(str(failure), key)}); "
+            f"asking {model} again for a quick plan without thinking first", model)
+        started = time.time()
+        try:
+            out = brain.chat([{"role": "user", "content": prompt}], tier="hard", thinking=False,
+                             purpose=f"orchestra:{job['kind']}:quick", max_tokens=QUICK_TOKENS, limit=QUICK_LIMIT)
+            failure = None
+        except BrainError as exc:
+            failure = exc
+    if failure is not None:
+        err = redact(str(failure), key)
+        if used_tier == "hard" and not isinstance(failure, BudgetExceeded):
             # Kimi took too long or failed: let Nemotron write a shorter version instead
             fast = getattr(brain, "models", {}).get("fast", "fast")
             log(settings, job, "running", f"{model} stopped after {took()} ({err}); {fast} is writing it instead",

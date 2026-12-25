@@ -16,7 +16,8 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
     for path in ("/api/dost/chat", "/api/dost/outbox", "/api/dost/outbox/ack", "/api/dost/say",
                  "/api/dost/drafts?status=waiting", "/approve", "/edit", "/decline",
                  "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
-                 "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\""):
+                 "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\"",
+                 "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end"):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -158,6 +159,39 @@ def test_memory_on_the_page_confirm_correct_and_forget(office, live):  # noqa: F
     shown = json.loads(call(base + "/api/dost/memory")[1])
     assert sorted(m["text"] for m in shown) == ["Likes aisle seats", "Lives in Meerut"]
     assert all(m["source"] == "told" for m in shown)
+
+
+def test_schedules_on_the_page_add_pause_resume_end_and_call_off(office, live):  # noqa: F811
+    from office_os import dost_routines as dr
+    base = live(office)
+    owner = {"Authorization": "Bearer " + auth.add_token(office, "aryan", "read,submit,approve")}
+    task = dost.create(office, "Ship the release")
+    daily = dr.add_routine(office, "Morning repo check", "daily 09:00", "Look at failing checks")
+    watch = dr.add_watch(office, "Release finished", "dost_task", task["id"])
+    # he adds a reminder from the page
+    status, body, _ = call(base + "/api/dost/reminders", "POST",
+                           {"text": "call the bank", "when": "in 2h"}, headers=owner)
+    rem = json.loads(body)
+    assert status == 200 and rem["when"]
+    shown = json.loads(call(base + "/api/dost/routines")[1])
+    assert [m["text"] for m in shown["reminders"]] == ["call the bank"]
+    assert [x["id"] for x in shown["scheduled"]] == [daily["id"]] and shown["scheduled"][0]["next"]
+    assert [x["id"] for x in shown["watches"]] == [watch["id"]]
+    # nobody signed in can change them
+    assert call(base + f"/api/dost/routines/{daily['id']}/pause", "POST", {})[0] == 401
+    # pause, then resume, a scheduled task
+    status, body, _ = call(base + f"/api/dost/routines/{daily['id']}/pause", "POST", {}, headers=owner)
+    assert json.loads(body)["state"] == "paused"
+    assert json.loads(call(base + "/api/dost/routines")[1])["scheduled"][0]["next"] is None
+    status, body, _ = call(base + f"/api/dost/routines/{daily['id']}/resume", "POST", {}, headers=owner)
+    assert json.loads(body)["state"] == "active"
+    # end the watch and call off the reminder: both leave the list, and the rows stay in the record
+    call(base + f"/api/dost/routines/{watch['id']}/end", "POST", {}, headers=owner)
+    status, body, _ = call(base + f"/api/dost/reminders/{rem['id']}/end", "POST", {}, headers=owner)
+    assert status == 200 and json.loads(body)["ended_at"]
+    shown = json.loads(call(base + "/api/dost/routines")[1])
+    assert shown["reminders"] == [] and shown["watches"] == []
+    assert [x["state"] for x in dr.routines(office, include_ended=True)["watches"]] == ["ended"]
 
 
 @pytest.fixture(autouse=True)

@@ -24,6 +24,10 @@
   .card textarea { width: 100%; box-sizing: border-box; min-height: 120px; font: inherit; margin-top: 6px;
                    padding: 6px; border-radius: 8px; border: 1px solid var(--line); }
   .card button.primary { font-weight: 600; }
+  #tasks-box details { margin: 6px 0; }
+  #tasks-box summary { font-weight: 600; cursor: pointer; }
+  .task { border-top: 1px solid var(--line); padding: 6px 0; }
+  .task:first-of-type { border-top: none; }
   #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -34,6 +38,10 @@
   <span class="muted">Talking to Dost needs a token with the approve scope, because your messages are your own words.</span>
   <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:240px"> <button>Use token</button>
 </form>
+<section id="tasks-box" hidden>
+  <h2 style="font-size:16px;margin:12px 0 0">Your tasks</h2>
+  <div id="tasks"></div>
+</section>
 <section id="drafts-box" hidden>
   <h2 style="font-size:16px;margin:0">Waiting for your yes</h2>
   <div class="muted">Approving records your yes on exactly these words. Nothing is sent from this page.</div>
@@ -126,6 +134,49 @@ async function drafts() {
   const list = await call("GET", "/api/dost/drafts?status=waiting");
   $("drafts").replaceChildren(...list.map(draftCard)); $("drafts-box").hidden = !list.length;
 }
+// The Tasks page: what needs you first, then the rest. A press is your own word on that task.
+const GROUPS = [["ready", "Ready for you", true], ["working", "Working", true], ["waiting", "Waiting on someone", false],
+  ["stopped", "Stopped", true], ["suggested", "Up next (suggested)", false], ["done", "Done", false]];
+function taskLine(t) {
+  if (t.state === "ready" && t.question) return t.question;
+  if (t.state === "ready" && t.proposed_done) return "Finished: " + (t.done_note || "ready to mark done");
+  if (t.state === "ready") return "Ready for you to look over";
+  if (t.state === "waiting") return "Waiting on " + (t.waiting_on || "someone") + (t.waiting_for ? " for " + t.waiting_for : "");
+  if (t.state === "stopped") return "Stopped: " + (t.blocked_reason || "no reason given");
+  if (t.state === "done") return t.done_note || "Done";
+  return t.next_step ? "Next: " + t.next_step : (t.description || "");
+}
+function taskRow(t) {
+  const row = div("task"); row.appendChild(div("title", t.title + (t.due_on ? "  · due " + t.due_on : "")));
+  row.appendChild(div("muted", taskLine(t)));
+  const note = div("muted"), btns = div("buttons");
+  const press = (label, path, body, after) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    b.addEventListener("click", async () => {
+      btns.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      try { await call("POST", "/api/dost/tasks/" + encodeURIComponent(t.id) + "/" + path, body); note.textContent = after; setTimeout(tasks, 1200); }
+      catch (e) { note.textContent = "Not done: " + e.message; btns.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+    });
+    btns.appendChild(b);
+  };
+  if (t.state === "ready" && t.question) (t.options || []).forEach((o) => press(o, "answer", { answer: o, owner_said: o }, "Got it: " + o));
+  if (t.state === "ready" && t.proposed_done) press("Mark done", "close", { owner_said: "Marked done on the Dost page" }, "Marked done.");
+  if (t.state === "suggested") press("Start", "resume", { what: "You added it on the Dost page" }, "Started.");
+  if (t.state === "done") press("Reopen", "reopen", { owner_said: "Reopened on the Dost page" }, "Reopened.");
+  if (btns.childNodes.length) row.appendChild(btns);
+  row.appendChild(note); return row;
+}
+async function tasks() {
+  const b = await call("GET", "/api/dost/board?done_limit=5");
+  const box = $("tasks"); const open = {};
+  box.querySelectorAll("details").forEach((d) => (open[d.dataset.state] = d.open));
+  const parts = GROUPS.filter(([k]) => (b[k] || []).length).map(([k, label, dflt]) => {
+    const d = document.createElement("details"); d.dataset.state = k; d.open = k in open ? open[k] : dflt;
+    const s = document.createElement("summary"); s.textContent = label + " (" + b[k].length + ")"; d.appendChild(s);
+    b[k].forEach((t) => d.appendChild(taskRow(t))); return d;
+  });
+  box.replaceChildren(...parts); $("tasks-box").hidden = !parts.length;
+}
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -133,7 +184,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await drafts(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await tasks(); await drafts(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

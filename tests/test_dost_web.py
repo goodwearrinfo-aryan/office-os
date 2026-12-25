@@ -14,7 +14,8 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
     assert "<title>Dost</title>" in html
     assert "innerHTML" not in html and "eval(" not in html
     for path in ("/api/dost/chat", "/api/dost/outbox", "/api/dost/outbox/ack", "/api/dost/say",
-                 "/api/dost/drafts?status=waiting", "/approve", "/edit", "/decline"):
+                 "/api/dost/drafts?status=waiting", "/approve", "/edit", "/decline",
+                 "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\""):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -92,6 +93,43 @@ def test_drafts_on_the_page_wait_for_his_yes_on_the_words_he_saw(office, live): 
     assert json.loads(body)["status"] == "declined" and json.loads(body)["body"] == "One more thing."
     said = [u["text"] for u in dost.get(office, t["id"])["updates"]]
     assert f"Draft #{d['id']} approved (you said: Approved on the Dost page)" in said
+
+
+def test_tasks_on_the_page_answer_start_mark_done_and_reopen(office, live):  # noqa: F811
+    base = live(office)
+    owner = {"Authorization": "Bearer " + auth.add_token(office, "aryan", "read,submit,approve")}
+    bot = {"Authorization": "Bearer " + auth.add_token(office, "dost-bot", "read,submit")}
+    plumber = dost.create(office, "Book the plumber")
+    dost.ask(office, plumber["id"], "Which day?", ["Tue", "Thu"])
+    idea = dost.create(office, "Renew the domain", suggested=True)
+    report = dost.create(office, "Write the GST summary")
+    dost.propose_done(office, report["id"], "Summary is on the task")
+    board = json.loads(call(base + "/api/dost/board?done_limit=5")[1])
+    assert {t["id"] for t in board["ready"]} == {plumber["id"], report["id"]}
+    assert [t["id"] for t in board["suggested"]] == [idea["id"]]
+    # pressing an option is his answer; only his own token can give it
+    assert call(base + f"/api/dost/tasks/{plumber['id']}/answer", "POST",
+                {"answer": "Thu", "owner_said": "Thu"}, headers=bot)[0] == 403
+    status, body, _ = call(base + f"/api/dost/tasks/{plumber['id']}/answer", "POST",
+                           {"answer": "Thu", "owner_said": "Thu"}, headers=owner)
+    assert status == 200 and json.loads(body)["state"] == "working"
+    # Start on a suggested task adds it
+    status, body, _ = call(base + f"/api/dost/tasks/{idea['id']}/resume", "POST",
+                           {"what": "You added it on the Dost page"}, headers=owner)
+    assert json.loads(body)["state"] == "working"
+    # Mark done needs his token too, then Reopen brings it back
+    assert call(base + f"/api/dost/tasks/{report['id']}/close", "POST",
+                {"owner_said": "Marked done on the Dost page"}, headers=bot)[0] == 403
+    status, body, _ = call(base + f"/api/dost/tasks/{report['id']}/close", "POST",
+                           {"owner_said": "Marked done on the Dost page"}, headers=owner)
+    assert json.loads(body)["state"] == "done"
+    board = json.loads(call(base + "/api/dost/board?done_limit=5")[1])
+    assert board["ready"] == [] and [t["id"] for t in board["done"]] == [report["id"]]
+    status, body, _ = call(base + f"/api/dost/tasks/{report['id']}/reopen", "POST",
+                           {"owner_said": "Reopened on the Dost page"}, headers=owner)
+    assert status == 200 and json.loads(body)["state"] != "done"
+    said = [u["text"] for u in dost.get(office, report["id"])["updates"]]
+    assert "Done (you said: Marked done on the Dost page)" in said
 
 
 @pytest.fixture(autouse=True)

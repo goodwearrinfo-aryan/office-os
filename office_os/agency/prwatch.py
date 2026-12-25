@@ -16,7 +16,8 @@ from typing import Any, Callable, Dict, List, Optional
 API = "https://api.github.com"
 REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
 DIFF_CHARS = 5000   # what one review sees of the changes, at most
-FILE_CHARS = 700    # of each file's patch
+FILE_CHARS = 2500   # of each file's patch
+MAX_PARTS = 3       # a big PR is reviewed in up to this many parts, so less of it is cut off
 Fetch = Callable[[str], Any]
 
 
@@ -61,6 +62,30 @@ def diff_text(files: List[Dict[str, Any]], limit: int = DIFF_CHARS) -> str:
     return "".join(out)
 
 
+def diff_parts(files: List[Dict[str, Any]], limit: int = DIFF_CHARS, most: int = MAX_PARTS) -> List[str]:
+    """The changes split into up to `most` parts of about `limit` characters, biggest files first.
+    Every part starts with the full list of files, so each review knows what else changed."""
+    files = sorted(files, key=lambda f: -(int(f.get("additions", 0)) + int(f.get("deletions", 0))))
+    head = ("Files: " + ", ".join(f"{f.get('filename')} (+{f.get('additions', 0)}/-{f.get('deletions', 0)})"
+                                  for f in files[:30]))[:1200]
+    parts: List[str] = []
+    cur, used = [head], len(head)
+    for f in files:
+        patch = (f.get("patch") or "")[:FILE_CHARS]
+        if not patch:
+            continue
+        block = f"\n--- {f.get('filename')}\n{patch}"
+        if used + len(block) > limit and len(cur) > 1:
+            parts.append("".join(cur))
+            if len(parts) >= most:
+                return parts
+            cur, used = [head], len(head)
+        cur.append(block)
+        used += len(block)
+    parts.append("".join(cur))
+    return parts[:most]
+
+
 def open_prs(repo: str, fetch: Optional[Fetch] = None, token: str = "", most: int = 20) -> List[Dict[str, Any]]:
     """The newest `most` open PRs, each with its number, title, head, a short description and diff."""
     if not REPO_RE.match(repo or ""):
@@ -78,5 +103,5 @@ def open_prs(repo: str, fetch: Optional[Fetch] = None, token: str = "", most: in
                     "head": str((p.get("head") or {}).get("sha", ""))[:12],
                     "base": str((p.get("base") or {}).get("ref", ""))[:100],
                     "draft": bool(p.get("draft")), "about": str(p.get("body") or "")[:800],
-                    "diff": diff_text(files), "files": len(files)})
+                    "diff": diff_text(files), "diffs": diff_parts(files), "files": len(files)})
     return out

@@ -204,6 +204,19 @@ private addresses, never types passwords or codes, a step cap and a log.
 A resumed job opens the page it stopped on again in a fresh browser, so the
 brain types again anything it had typed before the stop.
 
+## Weekly review and search
+
+`dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the
+last 7 days in code: the first line says how many tasks got done and how many
+still need the owner, then what's ready for him with how long it has waited,
+what's stopped or waiting longest, drafts he decided, schedules that ran or
+failed, reminders and the week's model use from think.py's log. `--queue`
+puts it in the outbox once a week.
+
+`dost search TEXT` (or `dost_search`, `GET /api/dost/search?q=`) finds text
+in Dost's tasks, their timelines, drafts and memory, newest first. Forgotten
+memory lines have no words left, so they never turn up.
+
 ## On the dashboard
 
 The Office OS dashboard (`office_os serve`) shows Dost's side too: what's ready

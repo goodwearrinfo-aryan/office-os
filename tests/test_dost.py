@@ -250,7 +250,8 @@ def test_tools_need_the_right_scope(office):
                       "dost_memory_correct", "dost_memory_forget", "dost_browse_answer"):
             assert t.scope == auth.APPROVE and "owner_said" in t.schema["required"]
         elif t.name in ("dost_board", "dost_task", "dost_drafts", "dost_outbox", "dost_brief", "dost_routines",
-                        "dost_memory", "dost_memory_recall", "dost_memory_context"):
+                        "dost_memory", "dost_memory_recall", "dost_memory_context",
+                        "dost_review", "dost_search"):
             assert t.scope == auth.READ
         elif t.name.startswith("dost_"):
             assert t.scope == auth.SUBMIT

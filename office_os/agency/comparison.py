@@ -121,6 +121,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "call_budget": ("each run has a brain-call budget", "test_pipeline_budget"),
         "triggers": ("start a pipeline on a schedule (\"weekdays 18:30\") or by a secret webhook; a missed time "
                      "runs once, and every run still stops at its approvals", "test_scheduled_pipeline_starts_once_and_stops_at_its_approval"),
+        "parallel_workers": ("many free models work at once: an orchestrator hands each job to a fast or hard "
+                             "worker by difficulty, under NVIDIA's rate limit, and gives a stuck job to another",
+                             "test_many_workers_share_the_queue_and_no_job_runs_twice"),
         "multi_agent": ("teams of agents with their own roles, then a lead weighs them", "test_team_of_agents"),
         "app_integrations": ("reach thousands of apps through n8n, Zapier or Make webhooks, allow-listed",
                              "test_webhook_tool_allow_list"),

@@ -66,5 +66,5 @@ def test_space_runs_the_models(office):
     out = space.run_models(office, n=2, env=env,
                            transport=lambda u, h, b: {"choices": [{"message": {"content": "1. Plan step"}}]})
     assert out.startswith("Ran 2 job(s).")
-    assert space.activity_rows(office)[0][3] == "done" and space.job_rows(office)
+    assert space.activity_rows(office)[0][4] == "done" and space.job_rows(office)
     assert "working on" in space.models_now(office) or "waiting" in space.models_now(office)

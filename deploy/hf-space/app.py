@@ -11,6 +11,9 @@ from office_os.agency.space_sync import StateSync
 S = space.settings_for_space()
 SYNC = StateSync(S.state)
 SYNC.pull()
+# Office's own workers: every free NIM model the key may use, working in parallel in the
+# background, with an orchestrator handing out jobs by difficulty. Nothing is sent or merged.
+CREW = space.start_crew(S, after=lambda _r: SYNC.push("crew"))
 EDITOR = space.editor_dir()
 
 
@@ -73,9 +76,10 @@ def run_jobs():
     """Called by the keep-awake workflow: run due jobs, give the models work, then save."""
     from office_os.agency import approvers
     out = approvers.run_due(S, approvers.channels_from_env(S))
+    space.start_crew(S, after=lambda _r: SYNC.push("crew"))  # starts it again if the Space restarted
     space.plan_jobs(S, check_pages=True)
     models = space.run_models(S, n=3)
-    pipelines = space.run_triggers(S)
+    pipelines = "The crew starts due pipelines." if space.crew_running() else space.run_triggers(S)
     SYNC.push("jobs")
     return {"waiting": out["waiting"], "notified": len(out["notified"]), "channels": out["channels"],
             "models": models, "pipelines": pipelines}
@@ -89,7 +93,8 @@ def run_one():
 
 def models_tick():
     msg = space.run_models(S, n=1) if space.Brain(S).key else space.models_now(S)
-    space.run_triggers(S)
+    if not space.crew_running():
+        space.run_triggers(S)
     SYNC.push("models")
     return space.models_now(S), space.activity_rows(S), space.job_rows(S), msg
 
@@ -118,7 +123,8 @@ with gr.Blocks(title="Office") as demo:
             kimi_btn = gr.Button(f"Re-run with {space.hard_name()}")
             nim_btn = gr.Button("Check NIM's models")
         m_msg = gr.Markdown()
-        act = gr.Dataframe(headers=["When", "Model", "Job", "Status", "What it's doing"],
+        crew_line = gr.Markdown(space.crew_status(S))
+        act = gr.Dataframe(headers=["When", "Worker", "Model", "Job", "Status", "What it's doing"],
                            value=space.activity_rows(S), interactive=False, label="Live log")
         jobs_tbl = gr.Dataframe(headers=["#", "Kind", "Job", "Status", "Model", "What it wrote"],
                                 value=space.job_rows(S), interactive=False, label="Jobs", wrap=True)
@@ -131,6 +137,7 @@ with gr.Blocks(title="Office") as demo:
         nim_btn.click(lambda: (space.models_now(S), space.activity_rows(S), space.job_rows(S),
                                space.nim_models(S)), None, m_outs)
         gr.Timer(60).tick(models_tick, None, m_outs)
+        gr.Timer(15).tick(lambda: (space.crew_status(S), space.activity_rows(S)), None, [crew_line, act])
     with gr.Tab("Approvals"):
         approvals_tab()
     with gr.Tab("WhatsApp agent"):

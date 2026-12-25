@@ -208,8 +208,38 @@ def models_now(settings) -> str:
 def activity_rows(settings) -> List[List[Any]]:
     import time as _t
     from . import orchestra
-    return [[_t.strftime("%H:%M:%S", _t.gmtime(a["ts"])) + " UTC", a.get("model") or "-", a.get("kind", ""),
-             a.get("status", ""), a.get("note", "")] for a in orchestra.activity(settings)]
+    return [[_t.strftime("%H:%M:%S", _t.gmtime(a["ts"])) + " UTC", a.get("worker") or "-", a.get("model") or "-",
+             a.get("kind", ""), a.get("status", ""), a.get("note", "")] for a in orchestra.activity(settings)]
+
+
+_CREW = {}
+
+
+def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
+    """Start the background crew once per process: it plans work, runs due pipelines and keeps
+    every free NIM worker busy. Returns the loop, or None without an NVIDIA key."""
+    import os
+    from . import crew
+    e = os.environ if env is None else env
+    if not Brain(settings, env=dict(e)).key:
+        return None
+    loop = _CREW.get("loop")
+    if loop is None:
+        loop = crew.Loop(settings, plan=lambda: plan_jobs(settings, check_pages=True),
+                         pipelines=lambda: run_triggers(settings, env=dict(e)), env=dict(e), after=after)
+        _CREW["loop"] = loop
+    loop.start()
+    return loop
+
+
+def crew_running() -> bool:
+    loop = _CREW.get("loop")
+    return bool(loop and loop.running())
+
+
+def crew_status(settings) -> str:
+    from . import crew
+    return crew.status(settings, _CREW.get("loop"))
 
 
 def job_rows(settings) -> List[List[Any]]:
@@ -322,8 +352,11 @@ rerun_with_kimi = rerun_hard  # the name the dashboard used before GLM Flash too
 
 
 def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, transport=None) -> str:
-    """Hand up to n queued jobs to the models. Stops at the daily cap or when nothing waits."""
+    """Hand up to n queued jobs to the models. Stops at the daily cap or when nothing waits.
+    While the background crew runs, it does the work, so this only reports."""
     from . import orchestra
+    if crew_running() and transport is None:
+        return crew_status(settings)
     brain = Brain(settings, env=env, transport=transport)
     if not brain.key:
         return "No NVIDIA_API_KEY in this Space's secrets yet, so the models can't start."

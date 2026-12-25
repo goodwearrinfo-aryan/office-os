@@ -322,6 +322,13 @@ then approve the new version, so a yes always covers exactly what you read.
 Approving only records your yes: nothing is sent from the page. The page is text only: nothing Dost or the office writes is ever
 run as markup.
 
+### On your phone, as an app
+
+The page installs as an app: open `/dost` on your phone (over Tailscale) and
+pick Add to Home Screen. It opens full screen with its own icon, and a
+tenant's `/t/<id>/dost/` installs as its own app. The manifest and icons hold
+nothing private, so they load without a token, like the page itself.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

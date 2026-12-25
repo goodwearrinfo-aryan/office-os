@@ -130,6 +130,8 @@ def _tds_step(settings, start: date, end: date):
     from . import tds
     fy_start = date(start.year if start.month >= 4 else start.year - 1, 4, 1)
     bills = [b for b in tds.from_ledger(settings) if fy_start <= b["date"] <= end]
+    for n, b in enumerate(bills):  # bills from two suppliers can share a number: give each its own row
+        b["row"] = f"{b['party']}/{b['number']}#{n}"
     if not bills:
         return "TDS", True, "no bills this year", []
     r = tds.check(bills)

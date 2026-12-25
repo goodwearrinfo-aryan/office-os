@@ -51,6 +51,9 @@ def short_name(model: str) -> str:
         return "Nemotron"
     return model.split("/")[-1] or model
 GONE = (404, 410)
+# Busy, slow or cut off by NVIDIA's gateway (which ends calls at about 5 minutes with 504):
+# the next model in the tier is tried, each with its own time limit.
+BUSY = (408, 429, 500, 502, 503, 504)
 DEFAULT_DAILY_CALLS = 200
 TIMEOUT = 60
 
@@ -183,14 +186,15 @@ class Brain:
         self.fast_thinking = env.get("OFFICE_NIM_FAST_THINKING", "off").strip().lower() in ("on", "1", "true")
         self.transport = transport or _http
         self._default_transport = transport is None
-        # Hard models can think for a long time. It streams, so a long think doesn't
+        # NVIDIA's gateway ends a call at about 5 minutes (504), so each hard model gets
+        # 170 seconds and then the next one is tried. Hard models can think for a long time. It streams, so a long think doesn't
         # look like a dead line, and the whole call may take this long before it stops.
         def secs(name: str, default: float) -> float:
             try:
                 return max(10.0, float(env.get(name, default)))
             except ValueError:
                 return default
-        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 600)}
+        self.timeouts = {"fast": secs("OFFICE_NIM_FAST_TIMEOUT", 60), "hard": secs("OFFICE_NIM_HARD_TIMEOUT", 170)}
         # GLM Flash thinks at "max" effort unless told otherwise. Asking for less is what lets it
         # finish a plan inside the limit; a model that doesn't take the setting gets asked plainly.
         effort = env.get("OFFICE_NIM_HARD_EFFORT", "low").strip().lower()
@@ -248,6 +252,8 @@ class Brain:
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
                    "Accept": "application/json"}
         data: Dict[str, Any] = {}
+        tried: List[str] = []
+        last_code = 0
         for model in [self.models[tier]] + self.fallbacks[tier]:
             body: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max(max_tokens, 32),
                                     "temperature": temperature}
@@ -279,7 +285,12 @@ class Brain:
                 self.last_secs = self.clock() - started
                 self._record(tier, model, {}, False, purpose, self.last_secs)
                 if exc.code in GONE:
+                    tried.append(f"{model}: not on NIM ({exc.code})")
                     continue  # retired or renamed: try the next model in this tier
+                if exc.code in BUSY:
+                    tried.append(f"{model}: {redact(str(exc), self.key)} after {self.last_secs:.0f} s")
+                    last_code = exc.code
+                    continue  # busy, too slow or cut off: the next model may answer in time
                 raise BrainError(redact(str(exc), self.key), exc.code)
             except Exception as exc:  # anything else: say what kind, never what it held
                 self._record(tier, model, {}, False, purpose)
@@ -287,8 +298,12 @@ class Brain:
             self.models[tier] = model  # remember the one that answered
             break
         else:
-            raise BrainError(f"no {tier} model answered; NVIDIA may have retired them. "
-                             f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
+            if not last_code:
+                raise BrainError(f"no {tier} model answered; NVIDIA may have retired them. "
+                                 f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
+            if len(tried) == 1:
+                raise BrainError(tried[0].split(": ", 1)[1], last_code)
+            raise BrainError(f"every {tier} model was tried: " + "; ".join(tried), last_code)
         self.last_secs = self.clock() - started
         self._record(tier, model, data.get("usage") or {}, True, purpose, self.last_secs)
         return answer_text(data)

@@ -118,16 +118,19 @@ another model; leave it unset to use GLM Flash. Hard calls are kept short
 enough to finish: they stream, ask for less thinking (`OFFICE_NIM_HARD_EFFORT`,
 default `low`, since GLM Flash otherwise thinks at `max`; `off` drops it, and a
 model that refuses the setting is asked again without it), ask for a plan of
-at most 6 one-line steps with a 450-token cap, and stop at
-`OFFICE_NIM_HARD_TIMEOUT` seconds (default 600). A streamed call may stay
-silent for that whole time (`OFFICE_NIM_HARD_IDLE` sets a shorter silence
-limit), and a timeout says whether NIM went quiet, closed the line, or the
-whole limit ran out, and after how many seconds. If the limit passes after the
-model has started writing, the words so far are kept. If it passes while the
-model is still only thinking, it is asked once more for a quick 350-token plan
-with the least thinking, within 3 minutes; only if that fails too does
-Nemotron write the plan, and the log says which happened and how long each
-try took. A plan Nemotron wrote goes back to the hard model on the next round
+at most 5 one-line steps with a 400-token cap, and stop at
+`OFFICE_NIM_HARD_TIMEOUT` seconds (default 170). NVIDIA's gateway ends a call
+at about 5 minutes with a 504, so a longer limit doesn't help. When a model is
+busy, too slow or cut off (408, 429, 5xx), the next model in the chain is
+tried, each with its own limit: GLM Flash, the other GLM Flash id, then
+Nemotron Ultra, and the error names every model that failed and why. A
+streamed call may stay silent for its whole limit (`OFFICE_NIM_HARD_IDLE` sets
+a shorter silence limit). If the limit passes after the model has started
+writing, the words so far are kept. If it passes while the model is still
+only thinking, it is asked once more for a quick 350-token plan with the least
+thinking, within 2 minutes; only if that fails too does fast Nemotron write
+the plan, and the log says which happened and how long each try took.
+A plan Nemotron wrote goes back to the hard model on the next round
 of planning, up to 3 times, and the "Re-run with GLM Flash" button sends every
 such plan back at once; Nemotron's version stays on the Jobs table until the
 new one arrives. Each call's seconds are in `nim-usage.jsonl`.

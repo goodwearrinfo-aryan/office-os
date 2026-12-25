@@ -45,11 +45,10 @@ def test_same_job_is_not_planned_twice(office):
 
 def test_kimi_too_slow_falls_back_to_nemotron(office):
     orchestra.add(office, "upgrade", "Plan voice calls", {"piece": "whatsapp", "goal": "add calls"}, ref="u1")
-    brain = Brainy([BrainError("the model took longer than allowed", 408), BrainError("slow", 408), "1. Use the calling API"])
+    brain = Brainy([BrainError("the model took longer than allowed", 408), "1. Use the calling API"])
     job = orchestra.run_next(office, brain)
     assert job["status"] == "done" and job["model"] == Brainy.models["fast"]
-    assert [c["tier"] for c in brain.calls] == ["hard", "hard", "fast"]
-    assert brain.calls[1]["thinking"] is False
+    assert [c["tier"] for c in brain.calls] == ["hard", "fast"]  # no quick try unless it was still thinking
     assert any("is writing it instead" in a["note"] for a in orchestra.activity(office))
 
 
@@ -63,7 +62,7 @@ def test_budget_stop_does_not_fall_back(office):
 def test_plans_nemotron_wrote_go_back_to_kimi(office):
     from office_os.agency import space
     orchestra.add(office, "upgrade", "Plan voice calls", {"piece": "whatsapp", "goal": "add calls"}, ref="u3")
-    brain = Brainy([BrainError("the model took longer than allowed", 408), BrainError("slow", 408), "1. Nemotron's plan"])
+    brain = Brainy([BrainError("the model took longer than allowed", 408), "1. Nemotron's plan"])
     job = orchestra.run_next(office, brain)
     assert job["fell_back"] is True and orchestra.wrote_by_fallback(job)
     assert "hard model didn't finish" in space.job_rows(office)[0][5]
@@ -82,7 +81,7 @@ def test_kimi_retries_are_capped_unless_asked(office):
     orchestra.add(office, "upgrade", "Plan x", {"piece": "a", "goal": "b"}, ref="u4")
     for _ in range(orchestra.MAX_HARD_TRIES):
         orchestra.requeue_fallbacks(office)
-        orchestra.run_next(office, Brainy([BrainError("slow", 408), BrainError("slow", 408), "1. fast plan"]))
+        orchestra.run_next(office, Brainy([BrainError("slow", 408), "1. fast plan"]))
     assert orchestra.requeue_fallbacks(office) == []  # Kimi had its tries
     msg = space.rerun_with_kimi(office, env={"NVIDIA_API_KEY": ""})
     assert msg.startswith("Sent 1 plan(s) back to GLM Flash")
@@ -97,7 +96,7 @@ def test_old_jobs_without_the_mark_are_recognised(office):
 
 def test_live_log_shows_how_long_each_call_took(office):
     orchestra.add(office, "upgrade", "Plan z", {"piece": "a", "goal": "b"}, ref="u6")
-    orchestra.run_next(office, Brainy([BrainError("NIM sent nothing for 90 s", 408), BrainError("NIM sent nothing for 90 s", 408), "1. plan"]))
+    orchestra.run_next(office, Brainy([BrainError("NIM sent nothing for 90 s", 408), "1. plan"]))
     notes = [a["note"] for a in orchestra.activity(office)]
     assert any("stopped after 0 s (NIM sent nothing for 90 s)" in n for n in notes)
     assert any("finished in 0 s: 1. plan" in n for n in notes)

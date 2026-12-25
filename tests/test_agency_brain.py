@@ -157,7 +157,7 @@ def test_real_http_passes_timeouts(office, monkeypatch):
     b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9", OFFICE_NIM_HARD_TIMEOUT="400"))
     b.transport = brain_mod._http
     b.chat([{"role": "user", "content": "x"}], tier="hard")
-    assert got == {"timeout": 90.0, "total": 400.0, "stream": True}
+    assert got == {"timeout": 400.0, "total": 400.0, "stream": True}
 
 
 def test_stream_stops_at_finish_and_keeps_late_words():
@@ -203,3 +203,33 @@ def test_hard_calls_ask_for_less_thinking_and_retry_without(office):
     assert "reasoning_effort" not in seen[0]
     rows = [json.loads(l) for l in b.log.read_text().splitlines()]
     assert all("secs" in r for r in rows)
+
+
+def test_stream_may_stay_quiet_for_the_whole_limit_and_timeouts_say_which(office, monkeypatch):
+    from office_os.agency import brain as brain_mod
+    b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"))
+    assert b.idle == {"fast": 60.0, "hard": 240.0}  # no 90-second cut on a thinking model
+    assert brain_mod.Brain(office, env=env(OFFICE_NIM_HARD_IDLE="100")).idle["hard"] == 100.0
+
+    def quiet(req, timeout=0):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr(brain_mod.urllib.request, "urlopen", quiet)
+    with pytest.raises(BrainError) as err:
+        brain_mod._http("https://x", {}, {"stream": True}, timeout=100, total=240)
+    assert err.value.code == 408 and "sent nothing for 100 s" in str(err.value)
+
+    class Closed:
+        def __enter__(self):
+            return iter([b": ping"])
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(brain_mod.urllib.request, "urlopen", lambda req, timeout=0: Closed())
+    with pytest.raises(BrainError) as err:
+        brain_mod._http("https://x", {}, {"stream": True}, timeout=100, total=240)
+    assert "closed the stream without an answer" in str(err.value)
+    sent = []
+    brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+                    transport=lambda u, h, body: sent.append(body) or {"choices": [{"message": {"content": "ok"}}]}
+                    ).chat([{"role": "user", "content": "x"}], tier="hard")
+    assert sent[0]["stream_options"] == {"include_usage": True}

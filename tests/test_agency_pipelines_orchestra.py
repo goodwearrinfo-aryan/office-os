@@ -92,3 +92,11 @@ def test_old_jobs_without_the_mark_are_recognised(office):
     j = orchestra.add(office, "upgrade", "Plan y", {"piece": "a", "goal": "b"}, ref="u5")
     orchestra._jobs(office).update(j["id"], lambda x: dict(x, status="done", model=Brainy.models["fast"]))
     assert len(orchestra.requeue_fallbacks(office)) == 1
+
+
+def test_live_log_shows_how_long_each_call_took(office):
+    orchestra.add(office, "upgrade", "Plan z", {"piece": "a", "goal": "b"}, ref="u6")
+    orchestra.run_next(office, Brainy([BrainError("NIM sent nothing for 90 s", 408), "1. plan"]))
+    notes = [a["note"] for a in orchestra.activity(office)]
+    assert any("stopped after 0 s (NIM sent nothing for 90 s)" in n for n in notes)
+    assert any("finished in 0 s: 1. plan" in n for n in notes)

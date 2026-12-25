@@ -122,6 +122,10 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     prompt = PROMPTS[job["kind"]].format(**{k: v for k, v in job["inputs"].items()})
     key = getattr(brain, "key", "")
     used_tier = job["tier"]
+    started = time.time()
+
+    def took() -> str:
+        return f"{time.time() - started:.0f} s"
     try:
         out = brain.chat([{"role": "user", "content": prompt}], tier=used_tier,
                          purpose=f"orchestra:{job['kind']}", max_tokens=HARD_TOKENS if used_tier == "hard" else 250)
@@ -130,17 +134,20 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
         if used_tier == "hard" and not isinstance(exc, BudgetExceeded):
             # Kimi took too long or failed: let Nemotron write a shorter version instead
             fast = getattr(brain, "models", {}).get("fast", "fast")
-            log(settings, job, "running", f"{model} didn't finish ({err}); {fast} is writing it instead", fast)
+            log(settings, job, "running", f"{model} stopped after {took()} ({err}); {fast} is writing it instead",
+                fast)
             used_tier, model = "fast", fast
+            started = time.time()
             try:
                 out = brain.chat([{"role": "user", "content": prompt}], tier="fast",
                                  purpose=f"orchestra:{job['kind']}:fallback", max_tokens=400)
             except BrainError as exc2:
-                err = redact(f"{err}; then {exc2}", key)
+                err = redact(f"{err}; then {exc2} after {took()}", key)
                 done = store.update(job["id"], lambda j: dict(j, status="failed", error=err, finished_at=time.time()))
                 log(settings, job, "failed", err, model)
                 return done
         else:
+            err = f"{err} after {took()}"
             done = store.update(job["id"], lambda j: dict(j, status="failed", error=err, finished_at=time.time()))
             log(settings, job, "failed", err, model)
             return done
@@ -151,7 +158,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
         j, status="done", output=text, model=model, finished_at=time.time(), fell_back=fell_back,
         hard_tries=int(j.get("hard_tries", 0)) + (1 if job["tier"] == "hard" else 0)))
     first = text.splitlines()[0] if text else "(no words)"
-    log(settings, job, "done", f"{model} finished: {first}", model)
+    log(settings, job, "done", f"{model} finished in {took()}: {first}", model)
     return done
 
 

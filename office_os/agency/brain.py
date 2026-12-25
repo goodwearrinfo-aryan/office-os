@@ -288,6 +288,7 @@ class Brain:
         self.clock = clock
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
         self.models_file = Path(agency_root(settings)) / "nim-models.json"
+        self.benched_file = Path(agency_root(settings)) / "nim-benched.json"
 
     # --- which models NIM serves to this key ---
     def served(self) -> List[str]:
@@ -326,8 +327,53 @@ class Brain:
             raise BrainError(f"NIM answered {exc.code} to the model list", exc.code)
         return [str(m.get("id")) for m in data.get("data") or [] if m.get("id")]
 
+    # A model NIM lists but won't serve (404) sits out a day; one that runs out of time twice
+    # in a day sits out the rest of it. That keeps workers off models that only waste minutes.
+    BENCH_404 = 24 * 3600
+    BENCH_SLOW_AFTER = 2
+
+    def _benched_read(self) -> Dict[str, Any]:
+        try:
+            data = json.loads(self.benched_file.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def benched(self) -> List[str]:
+        """Models sitting out now, because NIM answered 404 or they ran out of time too often today."""
+        now, today, out = self.clock(), self._day(self.clock()), []
+        for m, row in self._benched_read().items():
+            if row.get("gone_at") and now - float(row["gone_at"]) < self.BENCH_404:
+                out.append(m)
+            elif row.get("slow_day") == today and int(row.get("slow", 0)) >= self.BENCH_SLOW_AFTER:
+                out.append(m)
+        return sorted(out)
+
+    def _bench(self, model: str, code: int) -> None:
+        data, today = self._benched_read(), self._day(self.clock())
+        row = data.get(model, {})
+        if code in GONE:
+            row["gone_at"] = self.clock()
+        elif code == TIMED_OUT:
+            row["slow"] = (int(row.get("slow", 0)) if row.get("slow_day") == today else 0) + 1
+            row["slow_day"] = today
+        else:
+            return
+        data[model] = row
+        try:
+            self.benched_file.parent.mkdir(parents=True, exist_ok=True)
+            self.benched_file.write_text(json.dumps(data))
+        except OSError:
+            pass
+
     def chain(self, tier: str) -> List[str]:
-        """The models tried for a tier, in order: the chosen one, then the backups NIM serves."""
+        """The models tried for a tier, in order: the chosen one, then the backups NIM serves,
+        leaving out benched ones (unless that would leave none)."""
+        full = self._chain(tier)
+        out = set(self.benched())
+        return [m for m in full if m not in out] or full
+
+    def _chain(self, tier: str) -> List[str]:
         first = self.models[tier]
         rest = [m for m in self.fallbacks[tier] if m != first]
         served = set(self.served())
@@ -424,6 +470,8 @@ class Brain:
             except BrainError as exc:
                 self.last_secs = self.clock() - started
                 self._record(tier, model, {}, False, purpose, self.last_secs)
+                if self._default_transport or getattr(self, "bench_in_tests", False):
+                    self._bench(model, exc.code)
                 if exc.code in GONE:
                     tried.append(f"{model}: not on NIM ({exc.code})")
                     continue  # retired or renamed: try the next model in this tier
@@ -466,7 +514,8 @@ class Brain:
         """Every chat model NIM serves to this key that suits a tier, best first: the crew gives
         each one its own worker. Before the first model check, the tier's usual chain."""
         prefs = HARD_PREFERENCES if tier == "hard" else FAST_PREFERENCES
-        served = [m for m in self.served() if not any(k in m.lower() for k in SKIP_KINDS)]
+        out_now = set(self.benched())
+        served = [m for m in self.served() if not any(k in m.lower() for k in SKIP_KINDS) and m not in out_now]
         out: List[str] = []
         first = self.models[tier]
         if not served or first in served:

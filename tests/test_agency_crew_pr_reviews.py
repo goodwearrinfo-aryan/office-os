@@ -97,3 +97,15 @@ def test_reviews_can_be_switched_off_and_github_errors_dont_stop_planning(office
     assert space.review_prs({}, fetch=broken) == []
     out = prwatch.open_prs("a/b", fetch=fake_github(PRS, fail_files=True))
     assert out[0]["files"] == 0  # the PR is still reviewed from its own text
+
+
+def test_a_big_pr_is_reviewed_in_parts_so_less_is_cut_off(office):
+    files = [{"filename": f"office_os/agency/m{i}.py", "additions": 100 - i, "deletions": 0, "patch": "+x\n" * 900}
+             for i in range(8)]
+    parts = prwatch.diff_parts(files)
+    assert 1 < len(parts) <= prwatch.MAX_PARTS and all(p.startswith("Files: office_os/agency/m0.py") for p in parts)
+    space.plan_jobs(office, check_pages=True, env={}, fetch=fake_github(PRS[:1], files=files))
+    reviews = [j for j in orchestra.jobs(office, limit=50) if j["kind"] == "pr_review"]
+    assert len(reviews) == len(parts) and "part 1 of" in reviews[-1]["title"]
+    text = orchestra.PROMPTS["pr_review"].format(**reviews[0]["inputs"])
+    assert "Changes (part" in text

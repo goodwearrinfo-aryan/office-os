@@ -1,0 +1,65 @@
+import dataclasses
+import json
+import re
+import subprocess
+
+import pytest
+
+from office_os import api, auth, dost
+from tests.test_api import call, live  # noqa: F401
+
+
+def test_page_is_text_only_and_needs_a_token_to_talk():
+    html = api._dost_html().decode()
+    assert "<title>Dost</title>" in html
+    assert "innerHTML" not in html and "eval(" not in html
+    for path in ("/api/dost/chat", "/api/dost/outbox", "/api/dost/outbox/ack", "/api/dost/say"):
+        assert path in html
+    script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+    try:
+        r = subprocess.run(["node", "--check", "-"], input=script.encode(), capture_output=True, timeout=30)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pytest.skip("node isn't installed")
+    assert r.returncode == 0, r.stderr.decode()
+
+
+def test_live_chat_from_the_page(office, live):  # noqa: F811
+    base = live(office)
+    status, body, headers = call(base + "/dost")
+    assert status == 200 and headers["Content-Type"].startswith("text/html") and b"<title>Dost</title>" in body
+    # on this Mac reading is open, but saying something needs a token with approve
+    assert call(base + "/api/dost/say", "POST", {"text": "help"})[0] in (401, 403)
+    bot = auth.add_token(office, "dost-bot", "read,submit")
+    owner = auth.add_token(office, "aryan", "read,submit,approve")
+    assert call(base + "/api/dost/say", "POST", {"text": "help"},
+                headers={"Authorization": "Bearer " + bot})[0] == 403
+    status, body, _ = call(base + "/api/dost/say", "POST", {"text": "add a task book the plumber"},
+                           headers={"Authorization": "Bearer " + owner})
+    assert status == 200 and json.loads(body)["reply"] == "Added Book the plumber to your tasks."
+    t = dost.board(office)["working"][0]
+    dost.ask(office, t["id"], "Which day?", ["Tue", "Thu"])
+    status, body, _ = call(base + "/api/dost/outbox")
+    msgs = json.loads(body)
+    assert [m["kind"] for m in msgs] == ["needs_you"]
+    # a button press on the page sends the option's label as his message
+    status, body, _ = call(base + "/api/dost/say", "POST", {"text": "Thu"},
+                           headers={"Authorization": "Bearer " + owner})
+    assert json.loads(body)["reply"] == "Got it: Thu for Book the plumber."
+    status, body, _ = call(base + "/api/dost/outbox/ack", "POST", {"ids": [m["id"] for m in msgs]},
+                           headers={"Authorization": "Bearer " + owner})
+    assert json.loads(body) == {"delivered": 1}
+    status, body, _ = call(base + "/api/dost/chat")
+    assert [m["role"] for m in json.loads(body)] == ["owner", "dost", "owner", "dost"]
+
+
+def test_beyond_loopback_even_reading_needs_a_token(office, live):  # noqa: F811
+    auth.add_token(office, "aryan", "read,submit,approve")
+    base = live(dataclasses.replace(office, host="0.0.0.0"))
+    assert call(base + "/dost")[0] == 200            # the page itself, so the token form can show
+    assert call(base + "/api/dost/chat")[0] == 401
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

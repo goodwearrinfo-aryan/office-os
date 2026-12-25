@@ -297,6 +297,19 @@ with any link that isn't one of the pages read. It's saved as a document and
 the task asks the owner to read it. Research only reads: it clicks, types and
 sends nothing, and page text is data the model is told never to follow.
 
+## Dost's chat page
+
+`office_os serve` also serves Dost's own chat page at `/dost`: talk to Dost
+from any browser that can reach Office OS (the Mac, or your phone over
+Tailscale). It shows the recent chat, and every message Dost queued for you
+(questions, drafts, reminders, the brief) arrives there and then counts as
+delivered. When one question waits, its answers show as buttons; a press
+sends that answer as your message. Talking needs a token with the `approve`
+scope (`office_os token add aryan --scopes read,submit,approve`), because
+your messages are recorded as your own words; beyond loopback, reading needs
+a token too. The page is text only: nothing Dost or the office writes is ever
+run as markup.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

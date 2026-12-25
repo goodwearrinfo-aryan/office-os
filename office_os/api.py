@@ -27,6 +27,7 @@ MCP over streamable HTTP (needs a bearer token; its scopes pick the tools):
 Other:
   /healthz                 liveness only, no office data, no sign-in
   /                        the dashboard
+  /dost                    Dost's chat page (talking needs a token with the approve scope)
 
 Safety:
   * Binds to 127.0.0.1 by default. Binding anywhere else needs a token, and the
@@ -140,6 +141,11 @@ class Sessions:
 
 def _dashboard_html() -> bytes:
     return resources.files("office_os").joinpath("dashboard.html").read_bytes()
+
+
+def _dost_html() -> bytes:
+    """Dost's chat page: talk to Dost and get its messages, from any browser that can reach Office OS."""
+    return resources.files("office_os").joinpath("dost.html").read_bytes()
 
 
 def route(settings: Settings, method: str, path: str, query: Dict[str, str],
@@ -394,6 +400,8 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                                   headers={"Allow": "POST, DELETE"})
             if path in ("/", "/index.html"):
                 return self._send(HTTPStatus.OK, _dashboard_html(), "text/html; charset=utf-8")
+            if path in ("/dost", "/dost/"):
+                return self._send(HTTPStatus.OK, _dost_html(), "text/html; charset=utf-8")
             principal = None
             if reads_need_sign_in(self.s):
                 # Beyond this Mac, or with SSO on, reading needs a signed-in principal.

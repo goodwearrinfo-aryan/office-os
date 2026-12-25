@@ -75,9 +75,10 @@ def run_jobs():
     out = approvers.run_due(S, approvers.channels_from_env(S))
     space.plan_jobs(S, check_pages=True)
     models = space.run_models(S, n=3)
+    pipelines = space.run_triggers(S)
     SYNC.push("jobs")
     return {"waiting": out["waiting"], "notified": len(out["notified"]), "channels": out["channels"],
-            "models": models}
+            "models": models, "pipelines": pipelines}
 
 
 def run_one():
@@ -88,6 +89,7 @@ def run_one():
 
 def models_tick():
     msg = space.run_models(S, n=1) if space.Brain(S).key else space.models_now(S)
+    space.run_triggers(S)
     SYNC.push("models")
     return space.models_now(S), space.activity_rows(S), space.job_rows(S), msg
 
@@ -164,6 +166,20 @@ with gr.Blocks(title="Office") as demo:
         runs = gr.Dataframe(headers=["#", "Pipeline", "Status", "Brain calls", "Note"],
                             value=space.run_rows(S), interactive=False)
         gr.Button("Refresh").click(lambda: space.run_rows(S), None, runs)
+        with gr.Accordion("Start a pipeline on a schedule or a webhook", open=False):
+            t_name = gr.Textbox(label="Name")
+            t_sched = gr.Textbox(label='Schedule, like "daily 09:00", "weekdays 18:30" or "every 2h" (IST)')
+            t_hook = gr.Checkbox(label="A webhook instead (you get a token, shown once)", value=False)
+            t_msg = gr.Markdown()
+            trig = gr.Dataframe(headers=["#", "Name", "Kind", "When", "Next", "Pipeline", "Runs", "On"],
+                                value=space.trigger_rows(S), interactive=False)
+            gr.Button("Add trigger for the pipeline above").click(
+                lambda n, sp, sc, h: (space.add_trigger(S, n, sp, "" if h else sc, h), space.trigger_rows(S)),
+                [t_name, spec, t_sched, t_hook], [t_msg, trig])
+            hook_token, hook_body = gr.Textbox(visible=False), gr.Textbox(visible=False)
+            hook_out = gr.JSON(visible=False)
+            gr.Button("Call trigger", visible=False).click(lambda tok, b: space.call_trigger(S, tok, b),
+                                                         [hook_token, hook_body], hook_out, api_name="run_trigger")
     with gr.Tab("Browser"):
         gr.Markdown("What the browser tool did, newest first. It never types passwords and asks "
                     "before paying, sending or deleting.")

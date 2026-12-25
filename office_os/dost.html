@@ -36,6 +36,8 @@
   .task:first-of-type { border-top: none; }
   .line { border-top: 1px solid var(--line); padding: 6px 0; }
   #memory-box input.fix { width: 100%; box-sizing: border-box; font: inherit; padding: 4px; margin-top: 4px; }
+  code.fix { display: block; white-space: pre-wrap; word-break: break-all; font: 12px ui-monospace, monospace;
+             background: var(--dost); padding: 6px 8px; border-radius: 8px; margin-top: 4px; }
   #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -91,6 +93,13 @@
       <button type="button" data-level="do">Just do it</button>
     </form>
     <div class="muted" id="handoff-note"></div>
+  </details>
+</section>
+<section id="setup-box" hidden>
+  <details id="setup-details">
+    <summary style="font-weight:600;cursor:pointer" id="setup-summary">Setup</summary>
+    <div class="muted">What Dost needs on the Mac mini to run fully. Each step runs on your Mac, not from this page.</div>
+    <div id="setup"></div>
   </details>
 </section>
 <section id="memory-box" hidden>
@@ -385,6 +394,29 @@ $("handoff-form").querySelectorAll("button").forEach((b) => b.addEventListener("
   setLevel(kind, b.dataset.level, $("handoff-note")).then(() => ($("handoff-kind").value = ""))
     .catch((e) => ($("handoff-note").textContent = "Not changed: " + e.message));
 }));
+// Setup: Dost's own checks (NIM key, time zone, timer, browser...), each with the step that fixes it.
+let setupOpened = false;
+async function setup() {
+  const r = await call("GET", "/api/dost/doctor");
+  const todo = r.checks.filter((c) => c.level !== "ok");
+  $("setup-summary").textContent = todo.length ? "Setup: " + todo.length + (todo.length === 1 ? " thing" : " things") + " to finish" : "Setup: all set";
+  if (todo.length && !setupOpened) { $("setup-details").open = true; setupOpened = true; }
+  $("setup").replaceChildren(...r.checks.map((c) => {
+    const row = div("line");
+    row.appendChild(div("title", (c.level === "ok" ? "✓ " : c.level === "fail" ? "✗ " : "! ") + c.name.replace(/_/g, " ")));
+    row.appendChild(div("muted", c.detail));
+    if (c.fix) {
+      const code = document.createElement("code"); code.className = "fix"; code.textContent = c.fix; row.appendChild(code);
+      if (navigator.clipboard) {
+        const b = document.createElement("button"); b.type = "button"; b.textContent = "Copy";
+        b.addEventListener("click", () => navigator.clipboard.writeText(c.fix).then(() => (b.textContent = "Copied")));
+        const btns = div("buttons"); btns.appendChild(b); row.appendChild(btns);
+      }
+    }
+    return row;
+  }));
+  $("setup-box").hidden = false;
+}
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -392,7 +424,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); await setup(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

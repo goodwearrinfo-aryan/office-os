@@ -331,6 +331,11 @@ it, Dost drafts it for you, or Dost just does it; each press is your own word
 for that kind. At every level a message in your name still waits for your
 yes, and paying, signing, accepting terms and deleting stay yours.
 
+Setup shows Dost's own checks (its database, the NIM key, time zone, quiet
+hours, the timer, waiting messages, the browser and schedules). Anything not
+yet set up opens the section, with the step that fixes it and a Copy button;
+the steps run on your Mac, never from the page.
+
 ### On your phone, as an app
 
 The page installs as an app: open `/dost` on your phone (over Tailscale) and

@@ -132,6 +132,15 @@ def accounting_more():
         gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
         rem = gr.JSON(label="Reminders")
         gr.Button("Draft reminders for late customers").click(_safe(lambda: acct.draft_reminders(S)), None, rem)
+    with gr.Accordion("GSTR-2B: check purchase GST credit before filing", open=False):
+        with gr.Row():
+            g2b = gr.File(label="GSTR-2B from the GST portal (JSON, or the Excel saved as CSV)", type="filepath")
+            reg = gr.File(label="Purchase register CSV (blank: the bills in Office's books)", type="filepath")
+        g_ask = gr.Checkbox(label="Draft follow-ups for suppliers with credit at risk (on the Approvals tab)",
+                            value=False)
+        g_out = gr.JSON(label="Credit that's safe, at risk or blocked, bill by bill")
+        gr.Button("Match").click(_safe(lambda f, r, q: acct.gstr2b_match(S, f, r or "", q) if f
+                                       else {"error": "add the GSTR-2B file"}), [g2b, reg, g_ask], g_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

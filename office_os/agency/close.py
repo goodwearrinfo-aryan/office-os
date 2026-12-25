@@ -12,6 +12,11 @@
                           (rent, salaries, software) become suggested accrual entries
   7. depreciation         a straight-line entry for fixed assets, if a yearly rate is set
   8. GST summary          output, input and payable for the month
+  9. TDS                  the month's bills checked under section 393(1): no bill short of
+                          TDS or missing a PAN, and the amount to deposit and by when
+
+A bank statement read through bankfile.py that doesn't add up (its running balance
+breaks) keeps step 1 open, since a missing line can't be reconciled.
 
 `ask_to_close(month)` puts the close on the Approvals tab only once every step is
 done or explained. `close(check_id)` locks the month after the yes: from then on
@@ -54,8 +59,13 @@ def checklist(settings, month: str, reconciliation: Optional[Dict[str, Any]] = N
         step("bank reconciled", False, "add this month's bank statement and books on the Accounting tab")
     else:
         left = reconciliation.get("unmatched_bank", []) + reconciliation.get("unmatched_books", [])
-        step("bank reconciled", not left, f"{len(left)} line(s) still unexplained" if left else "all lines matched",
-             left[:20])
+        breaks = ((reconciliation.get("statement") or {}).get("balance") or {}).get("breaks") or []
+        if breaks:
+            step("bank reconciled", False, f"the statement's running balance breaks {len(breaks)} time(s), so a "
+                 "line may be missing; download it again for those dates", breaks[:20])
+        else:
+            step("bank reconciled", not left,
+                 f"{len(left)} line(s) still unexplained" if left else "all lines matched", left[:20])
 
     waiting = [c for c in checks.listing(settings, checks.PENDING)
                if c["action"] in ("ledger.post", "accounting.journal", "accounting.purchase_invoice")
@@ -108,9 +118,29 @@ def checklist(settings, month: str, reconciliation: Optional[Dict[str, Any]] = N
     gst = reports.gst_summary(settings, month)
     step("GST summary", True, f"payable ₹{gst['payable']:,.2f}", [gst])
 
+    step(*_tds_step(settings, start, end))
+
     left = [s["step"] for s in steps if not s["done"]]
     return {"month": month, "locked": month in led.locked(), "ready": not left, "left": left, "steps": steps,
             "suggested": [v for v in accruals] + ([dep] if dep else [])}
+
+
+def _tds_step(settings, start: date, end: date):
+    """TDS on the year's bills so far (limits count from 1 April), judged for the month's bills."""
+    from . import tds
+    fy_start = date(start.year if start.month >= 4 else start.year - 1, 4, 1)
+    bills = [b for b in tds.from_ledger(settings) if fy_start <= b["date"] <= end]
+    if not bills:
+        return "TDS", True, "no bills this year", []
+    r = tds.check(bills)
+    inside = {l["row"] for l in r["lines"] if start.isoformat() <= l["date"] <= end.isoformat()}
+    problems = [f for f in r["flags"] if f["row"] in inside and f["flag"] in ("short", "no_pan", "unknown_nature")]
+    due = sum(l["due"] for l in r["lines"] if l["row"] in inside)
+    by = tds.deposit_by(end).isoformat()
+    note = (f"₹{due / 100:,.2f} TDS to deposit by {by}" if due else "no TDS due this month")
+    if problems:
+        note += f"; {len(problems)} bill(s) to sort out first"
+    return "TDS", not problems, note, problems
 
 
 def ask_suggested(settings, result: Dict[str, Any]) -> List[Dict[str, Any]]:

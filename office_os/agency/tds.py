@@ -151,7 +151,7 @@ def from_ledger(settings) -> List[Dict[str, Any]]:
     for d in L.Ledger(settings).documents("bill"):
         x = d.extra or {}
         out.append({"row": d.number, "date": d.issued, "party": d.party, "pan": str(x.get("pan", "")).upper(),
-                    "nature_text": str(x.get("nature") or x.get("category") or x.get("description") or ""),
+                    "nature_text": str(x.get("nature") or d.category or x.get("category") or x.get("description") or ""),
                     "amount": d.taxable, "number": d.number, "deducted": int(x.get("tds", 0) or 0),
                     "has_deducted": "tds" in x})
     return out

@@ -230,6 +230,24 @@ Every turn is kept, so `dost search` finds past chats too. Over MCP
 the message as the owner's own words: pass only what he wrote.
 `POST /api/dost/say {"text"}`, `GET /api/dost/chat`.
 
+## Trust in stages
+
+For each kind of task he names, the owner says how much Dost takes on:
+
+| Level | Means |
+|---|---|
+| `keep` | He keeps it. Dost only suggests: a new task of this kind waits as suggested. |
+| `draft` | The default. Dost does the work; anything in his name waits as a draft. |
+| `do` | Dost just does the work, without checking in along the way. |
+
+At every level a message in his name still waits for his yes, and paying,
+signing, accepting terms and deleting stay his. Levels are set only by his
+words: `dost handoff calendar keep --said "..."`, the `dost_handoff_set` tool
+(`approve` scope), or in chat with clear words only: `just do research from
+now on`, `draft email replies for me from now on`, `I'll keep calendar`,
+`handoff store work: keep`. `dost_task_start` adds a task of a kind and
+follows its level.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

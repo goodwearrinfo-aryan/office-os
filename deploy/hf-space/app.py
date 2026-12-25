@@ -150,6 +150,30 @@ def accounting_more():
                 return {"error": str(exc)}, None
             return out, out.get("file")
         gr.Button("Prepare").click(_ei, [ei_no, ei_pin, ei_addr, ei_place, ei_big], [ei_out, ei_file])
+    with gr.Accordion("GSTR-1: prepare the month's sales return", open=False):
+        with gr.Row():
+            g1_month = gr.Textbox(label="Month (YYYY-MM)")
+            g1_gstin = gr.Textbox(label="Your GSTIN (blank: OFFICE_GSTIN)")
+        g1_reg = gr.File(label="Sales register CSV (blank: the invoices in Office's books)", type="filepath")
+        g1_out = gr.JSON(label="Summary and problems to fix before filing")
+        g1_file = gr.File(label="GSTR-1 draft for the GST offline tool (check it, then upload it yourself)")
+
+        def _g1(mo, g, r):
+            try:
+                out = acct.gstr1_prep(S, mo, g or "", r or "")
+            except Exception as exc:  # shown to the owner, never a stack trace
+                return {"error": str(exc)}, None
+            return out, out.get("file")
+        gr.Button("Prepare").click(_g1, [g1_month, g1_gstin, g1_reg], [g1_out, g1_file])
+    with gr.Accordion("GSTR-2B: check purchase GST credit before filing", open=False):
+        with gr.Row():
+            g2b = gr.File(label="GSTR-2B from the GST portal (JSON, or the Excel saved as CSV)", type="filepath")
+            reg = gr.File(label="Purchase register CSV (blank: the bills in Office's books)", type="filepath")
+        g_ask = gr.Checkbox(label="Draft follow-ups for suppliers with credit at risk (on the Approvals tab)",
+                            value=False)
+        g_out = gr.JSON(label="Credit that's safe, at risk or blocked, bill by bill")
+        gr.Button("Match").click(_safe(lambda f, r, q: acct.gstr2b_match(S, f, r or "", q) if f
+                                       else {"error": "add the GSTR-2B file"}), [g2b, reg, g_ask], g_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

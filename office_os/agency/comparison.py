@@ -114,6 +114,11 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "einvoice_prep": ("e-invoice JSON (schema 1.1) for the IRP, checked for what the portal refuses: "
                           "number format, GSTINs, PINs, HSN, totals, the 30-day limit; never sent for you",
                           "test_einvoice_json_and_checks"),
+        "gstr1_prep": ("GSTR-1 draft for the offline tool: B2B, B2CL, B2CS, HSN and document series, "
+                       "with GSTIN, rate, IGST-vs-CGST and missing-number checks; never filed for you",
+                       "test_gstr1_draft_and_checks"),
+        "itc_match_2b": ("GSTR-2B match before GSTR-3B: credit safe, at risk or blocked, bill by bill, "
+                         "with supplier follow-ups drafted for a yes", "test_gstr2b_itc_match"),
         "capture_without_model": ("invoice capture still works with no model or key, by rules",
                                   "test_invoice_capture_without_model"),
         "pushes_need_yes": ("nothing goes into Tally, Zoho or an ERP without an approved check, and only once",

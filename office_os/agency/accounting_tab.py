@@ -82,6 +82,40 @@ def einvoice_prep(settings, number: str, address: str = "", place: str = "", pin
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps([out["draft"]], indent=2))
     return {"ready": out["ready"], "problems": out["problems"], "file": str(path), "note": out["note"]}
+def gstr1_prep(settings, month: str, our_gstin: str = "", register_path: str = "") -> Dict[str, Any]:
+    """Build and check the month's GSTR-1 draft from the books (or a sales register CSV).
+    The draft JSON is saved next to Office's state for the owner to download; nothing is filed."""
+    from pathlib import Path
+    from . import gstr1
+    from .store import agency_root
+    g = (our_gstin or os.environ.get("OFFICE_GSTIN", "")).strip().upper()
+    if not g:
+        return {"error": "add your GSTIN (or set OFFICE_GSTIN in the Space's secrets)"}
+    if not re.match(r"^\d{4}-\d{2}$", month or ""):
+        return {"error": "month should look like 2026-11"}
+    sales = (gstr1.read_register(Path(register_path).read_text(encoding="utf-8", errors="replace"), g[:2])
+             if register_path else gstr1.from_ledger(settings, g[:2]))
+    out = gstr1.build(sales, g, month)
+    path = Path(agency_root(settings)) / "gst" / f"GSTR1-{g}-{month}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(gstr1.to_json(out))
+    return {"summary": out["summary"], "problems": out["problems"], "file": str(path), "note": out["note"]}
+def gstr2b_match(settings, two_b_path: str, register_path: str = "", ask: bool = False,
+                 sender: str = "Good Wearr") -> Dict[str, Any]:
+    """Match purchase bills (Office's books, or a purchase register CSV) against GSTR-2B.
+    With `ask`, draft a follow-up for each supplier with credit at risk, as checks."""
+    from pathlib import Path
+    from . import gstr2b
+    portal = gstr2b.read_2b(Path(two_b_path).read_text(encoding="utf-8", errors="replace"))
+    books = (gstr2b.read_register(Path(register_path).read_text(encoding="utf-8", errors="replace"))
+             if register_path else gstr2b.books_from_ledger(settings))
+    result = gstr2b.match(portal, books)
+    out = gstr2b.readable(result)
+    if ask:
+        made = gstr2b.ask_followups(settings, result, gstr2b.period_of(portal), sender=sender)
+        out["follow_ups"] = {"drafted": len(made), "checks": [c["id"] for c in made],
+                             "note": "Each note waits on the Approvals tab. Nothing is sent from here."}
+    return out
 
 
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")

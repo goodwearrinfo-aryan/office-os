@@ -40,6 +40,8 @@ theirs was used; their offerings were read from their public pages only.
 | `reports.py` | Trial balance, P&L, balance sheet (Indian financial year), cash flow and a monthly GST summary for checking before filing. |
 | `accounting_runner.py` | Once a person says yes, bookings, month locks and pushes into an app are done once, on their own (the Space runs it every minute; `python3 -m office_os.agency accounting-run` by hand). Approved reminders are listed for the owner to send; Office never sends them. A month closed in `close.py` or `books.py` is one lock. |
 | `einvoice.py` | E-invoice prep: one sales invoice from the books as e-invoice JSON (schema 1.1) for the Invoice Registration Portal, with your details from `OFFICE_SELLER` and the buyer's address and PIN. Lists what the portal would refuse first: the invoice number's format, GSTINs, PINs, HSN length, lines and tax that don't add up, and the 30-day limit at ₹10 crore turnover. Office never calls the IRP; the owner uploads the file and records the IRN. |
+| `gstr1.py` | GSTR-1 prep for a month from the sales invoices in the books, or a sales register CSV: B2B (registered buyers), B2CL (inter-state B2C above ₹1 lakh), B2CS (the rest, by place and rate), HSN summary and the invoice number series, as JSON in the GST offline tool's shape. Checks buyer GSTINs, duplicates, skipped numbers, tax against the rate, and IGST vs CGST+SGST by place of supply. A draft for the owner or their CA to upload; Office never files or signs in to the GST portal. |
+| `gstr2b.py` | GSTR-2B match before filing GSTR-3B: reads the portal's 2B (JSON, or the Excel saved as CSV) and checks every purchase bill in the books, or a purchase register CSV, against it. Each bill is matched, differs in tax (claim the lower), probably the same bill under a differently written number, missing from 2B (credit at risk), blocked or under reverse charge; 2B lines not in the books and supplier credit notes are listed to record. Follow-ups to suppliers with credit at risk are drafted as checks and never sent. |
 | `pipelines.py` | JSON pipelines of brain, tool, approval and branch steps. Saved after every step, resumable after a restart, a brain-call budget per run, and a tool that writes can't run unless an approval step came before it. Ships a lead follow-up example. |
 | `approvers.py` | Approve or decline from Telegram (bot webhook, secret header, allow-listed chats), Slack (slash command, signed and under 5 minutes old, allow-listed users) or email (reply to the notice; counts only with DKIM or SPF passing for the owner's own domain). Same words everywhere: `yes 12 send it`. |
 | `brain.py` | NVIDIA NIM: Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) for quick calls, GLM 5.3 Flash (`z-ai/glm-5.3-flash`, then `zai-org/glm-5.3-flash`, then Nemotron 3 Ultra) for hard ones, falling back to the next model if NVIDIA retires one. A daily call cap and a token log. Key from `NVIDIA_API_KEY` only, trimmed, and hidden from every error. |
@@ -55,7 +57,7 @@ as proof passed.
 |---|---|---|---|
 | dashboard | 18 passed | **ahead**: covers all 3 of theirs, adds 3 | nothing |
 | whatsapp | 15 passed | not ahead yet | voice agents |
-| accounting | 61 passed | **ahead**: covers all 8 of theirs, adds 8 | nothing |
+| accounting | 66 passed | **ahead**: covers all 8 of theirs, adds 9 | nothing |
 | pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
 
 Where ours is already ahead: approvals in the owner's own words, single-use

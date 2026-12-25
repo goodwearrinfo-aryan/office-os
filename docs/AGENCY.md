@@ -138,7 +138,13 @@ writing, the words so far are kept. If it passes while the model is still
 only thinking, it is asked once more for a quick 350-token plan with the least
 thinking, within 2 minutes; only if that fails too does fast Nemotron write
 the plan, and the log says which happened and how long each try took.
-A plan Nemotron wrote goes back to the hard model on the next round
+Hard plans are written one step per call (3 steps, each a one-line answer
+within 2 minutes), so each call is small; if a later step doesn't come back,
+the steps already written are kept. Office asks NIM which models this key may
+call (`GET /v1/models`, at most every 12 hours, and from the "Check NIM's
+models" button); backups that NIM doesn't list are skipped, and up to three
+served models are added as backups, preferring GLM, Nemotron 3 Ultra or Super,
+DeepSeek and Qwen 3, never embedding, vision or safety models. A plan Nemotron wrote goes back to the hard model on the next round
 of planning, up to 3 times, and the "Re-run with GLM Flash" button sends every
 such plan back at once; Nemotron's version stays on the Jobs table until the
 new one arrives. Each call's seconds are in `nim-usage.jsonl`.

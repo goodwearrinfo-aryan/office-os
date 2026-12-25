@@ -87,6 +87,8 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
         "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",
                      "test_crm_sync_after_send"),
+        "voice_agents": ("answers live phone calls (Twilio), talks with the caller, takes bookings that "
+                         "a person confirms, and passes hard questions to you", "test_phone_call_takes_a_booking_and_asks_a_person"),
         "voice_notes": ("understands customers' WhatsApp voice notes", "test_voice_note_understood_and_booking_waits"),
         "bookings_with_yes": ("takes bookings from chat or voice notes; each waits for a yes, and the "
                               "confirmation only goes once it's booked", "test_voice_note_understood_and_booking_waits"),

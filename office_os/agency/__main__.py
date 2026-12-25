@@ -135,7 +135,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             from . import voice
             agent = WhatsAppAgent(s, Brain(s), sender, AgentConfig(
                 business=os.environ.get("WHATSAPP_BUSINESS_NAME", "our business"),
-                knowledge=notes, owner_numbers=owners, transcribe=voice.from_env(),
+                knowledge=notes, owner_numbers=owners, transcribe=voice.from_env(), speak=voice.speaker_from_env(),
                 followup_template=os.environ.get("WHATSAPP_FOLLOWUP_TEMPLATE", "")))
             server = serve_webhook(agent, args.host, args.port)
             print(f"WhatsApp webhook on http://{args.host}:{args.port}/ (put it behind HTTPS)")

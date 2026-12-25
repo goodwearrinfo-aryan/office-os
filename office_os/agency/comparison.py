@@ -83,6 +83,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "approve_from_whatsapp": ("the owner approves by replying YES 12 on WhatsApp", "test_owner_yes_on_whatsapp"),
         "safe_auto_intents": ("the owner can let named low-risk intents go out alone", "test_auto_intent_policy"),
         "opt_out": ("STOP opts a number out for good", "test_stop_opts_out"),
+        "orders_to_invoice": ("orders taken on WhatsApp, priced from the owner's catalogue (never by the model), "
+                              "booked as a GST invoice after a yes, then confirmed to the customer",
+                              "test_whatsapp_order_priced_from_catalog_then_booked"),
         "window_rule": ("refuses free text outside the 24-hour window", "test_window_refused"),
         "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
         "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",
@@ -117,6 +120,24 @@ OURS: Dict[str, Dict[str, tuple]] = {
                                "test_expense_policy_rules"),
         "reporting": ("trial balance, P&L, balance sheet, cash flow and a monthly GST summary",
                       "test_reports_balance"),
+        "ewaybill_prep": ("e-way bill upload file from a sales invoice, checked: the ₹50,000 limit, GSTINs, PINs, "
+                          "HSN, distance, vehicle number, 180-day limit and how long it lasts; never sent for you",
+                          "test_ewaybill_json_and_checks"),
+        "einvoice_prep": ("e-invoice JSON (schema 1.1) for the IRP, checked for what the portal refuses: "
+                          "number format, GSTINs, PINs, HSN, totals, the 30-day limit; never sent for you",
+                          "test_einvoice_json_and_checks"),
+        "gstr1_prep": ("GSTR-1 draft for the offline tool: B2B, B2CL, B2CS, HSN and document series, "
+                       "with GSTIN, rate, IGST-vs-CGST and missing-number checks; never filed for you",
+                       "test_gstr1_draft_and_checks"),
+        "itc_match_2b": ("GSTR-2B match before GSTR-3B: credit safe, at risk or blocked, bill by bill, "
+                         "with supplier follow-ups drafted for a yes", "test_gstr2b_itc_match"),
+        "tds_check": ("TDS on each bill under the Income-tax Act 2025 (contractors, commission, rent, "
+                      "professional and technical fees, goods): limits with catch-up, no-PAN rate, short "
+                      "deductions, monthly deposits and the quarter's return lines",
+                      "test_crossing_the_yearly_contract_limit_brings_a_catch_up"),
+        "gstr3b_worksheet": ("GSTR-3B worksheet from the GSTR-1 sales and the GSTR-2B credit, with credit set "
+                             "off in the legal order and the cash to pay; never filed for you",
+                             "test_gstr3b_worksheet_and_set_off"),
         "capture_without_model": ("invoice capture still works with no model or key, by rules",
                                   "test_invoice_capture_without_model"),
         "pushes_need_yes": ("nothing goes into Tally, Zoho or an ERP without an approved check, and only once",

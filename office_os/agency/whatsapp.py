@@ -191,6 +191,8 @@ class AgentConfig:
     transcribe: Any = None             # voice.Transcriber: voice notes become text
     booking: Any = None                # a callable(details) that books; each booking waits for a yes
     speak: Any = None                  # voice.Speaker: answer a voice note with a voice note
+    catalog: Any = None                # orders.Catalog: orders are priced from it and booked after a yes
+    order_prefix: str = "WA"           # invoice number prefix for WhatsApp orders
 
 
 SYSTEM = (
@@ -199,7 +201,8 @@ SYSTEM = (
     "prices, refunds or dates the notes don't state. Reply in the customer's language, in at "
     "most three short sentences. Answer only with JSON: {{\"intent\": short_snake_case, "
     "\"reply\": text, \"action\": \"reply\"|\"handoff\"|\"none\", \"confidence\": 0..1, and when they ask to "
-    "book: \"booking\": {{\"date\", \"time\", \"people\", \"service\"}}}}.\n"
+    "book: \"booking\": {{\"date\", \"time\", \"people\", \"service\"}}, and when they order "
+    "products: \"order\": [{{\"item\": what they called it, \"qty\": number}}] (never prices)}}.\n"
     "Business notes:\n{knowledge}")
 
 
@@ -298,6 +301,9 @@ class WhatsAppAgent:
             sure = 0.0
         if action == "none" or not reply:
             return {"action": "none", "intent": intent}
+        wanted = plan.get("order") if isinstance(plan.get("order"), list) else None
+        if wanted and self.cfg.catalog is not None:
+            return self._order(msg, wanted, intent)
         booking = plan.get("booking") if isinstance(plan.get("booking"), dict) else None
         if booking and self.cfg.booking:
             who = msg.name or mask(msg.sender)
@@ -328,6 +334,26 @@ class WhatsAppAgent:
                 self.send(owner, f"Check #{c['id']}: {c['summary'][:300]}\nReply YES {c['id']} or NO {c['id']}.")
         return out
 
+    def _order(self, msg: Incoming, wanted: List[Any], intent: str) -> Dict[str, Any]:
+        """Price the order from the catalogue (never from the model), then ask the owner to book it.
+        The confirmation to the customer waits until the order is booked."""
+        from . import orders
+        who = msg.name or mask(msg.sender)
+        priced = orders.price(self.cfg.catalog, [w for w in wanted if isinstance(w, dict)][:30])
+        if priced["problems"] or not priced["lines"]:
+            c = checks.ask(self.s, "whatsapp", "whatsapp.handoff", {"to": msg.sender},
+                           f"{who} wants to order, but a person should check: " + "; ".join(priced["problems"]),
+                           risk="low", ref=msg.msg_id)
+            return {"check": c["id"], "action": "handoff", "intent": intent, "problems": priced["problems"]}
+        o = orders.ask_to_book(self.s, msg.sender, msg.name, priced, msg.msg_id)
+        text = orders.confirmation(priced, self.cfg.business)
+        c = checks.ask(self.s, "whatsapp", "whatsapp.send",
+                       {"to": msg.sender, "text": text, "intent": intent, "after_order": o["id"]},
+                       f"Confirm {who}'s order once #{o['id']} is booked: {orders.summary_text(priced)}",
+                       risk="low", ref=msg.msg_id)
+        return {"check": c["id"], "order_check": o["id"], "action": "order", "intent": intent,
+                "total": priced["total"]}
+
     # --- deciding and sending ---
     def owner_decides(self, n: int, yes: bool, said: str, who: str) -> Dict[str, Any]:
         try:
@@ -353,6 +379,27 @@ class WhatsAppAgent:
                 return checks.finish(self.s, n, True, self.cfg.booking(c["args"]))
             except Exception as exc:
                 return checks.finish(self.s, n, False, f"booking failed: {exc}")
+        if c["action"] == "order.book":
+            from . import orders
+            try:
+                done = checks.finish(self.s, n, True, orders.book(self.s, c["args"], self.cfg.catalog,
+                                                                    self.cfg.order_prefix))
+            except Exception as exc:
+                return checks.finish(self.s, n, False, f"order not booked: {exc}")
+            for early in checks.listing(self.s):  # a confirmation approved before the booking: ask again
+                if early["args"].get("after_order") == n and early["status"] == checks.FAILED:
+                    again = checks.ask(self.s, "whatsapp", "whatsapp.send",
+                                       {k: v for k, v in early["args"].items() if k != "after_order"},
+                                       early["summary"].replace(" once #", ", booked as #"), risk="low",
+                                       ref=f"confirm:{n}")
+                    done = dict(done, confirmation_check=again["id"])
+            return done
+        after_order = c["args"].get("after_order")
+        if after_order:
+            o = checks.get(self.s, after_order)
+            if not o or o["status"] != checks.DONE:
+                return checks.finish(self.s, n, False, f"order #{after_order} isn't booked, so the confirmation "
+                                                       "wasn't sent")
         after = c["args"].get("after_booking")
         if after:
             b = checks.get(self.s, after)

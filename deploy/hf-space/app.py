@@ -132,6 +132,21 @@ def accounting_more():
         gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
         rem = gr.JSON(label="Reminders")
         gr.Button("Draft reminders for late customers").click(_safe(lambda: acct.draft_reminders(S)), None, rem)
+    with gr.Accordion("GSTR-1: prepare the month's sales return", open=False):
+        with gr.Row():
+            g1_month = gr.Textbox(label="Month (YYYY-MM)")
+            g1_gstin = gr.Textbox(label="Your GSTIN (blank: OFFICE_GSTIN)")
+        g1_reg = gr.File(label="Sales register CSV (blank: the invoices in Office's books)", type="filepath")
+        g1_out = gr.JSON(label="Summary and problems to fix before filing")
+        g1_file = gr.File(label="GSTR-1 draft for the GST offline tool (check it, then upload it yourself)")
+
+        def _g1(mo, g, r):
+            try:
+                out = acct.gstr1_prep(S, mo, g or "", r or "")
+            except Exception as exc:  # shown to the owner, never a stack trace
+                return {"error": str(exc)}, None
+            return out, out.get("file")
+        gr.Button("Prepare").click(_g1, [g1_month, g1_gstin, g1_reg], [g1_out, g1_file])
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

@@ -4,6 +4,7 @@ on the Approvals tab; nothing here posts, pushes or sends on its own."""
 from __future__ import annotations
 
 import os
+import re
 from datetime import date
 from typing import Any, Dict, Optional
 
@@ -54,6 +55,26 @@ def report(settings, name: str, start: str = "", end: str = "", month: str = "")
     if name == "GST summary":
         return reports.gst_summary(settings, month or end_d.strftime("%Y-%m"))
     raise AccountingError(f"no report called {name!r}")
+
+
+def gstr1_prep(settings, month: str, our_gstin: str = "", register_path: str = "") -> Dict[str, Any]:
+    """Build and check the month's GSTR-1 draft from the books (or a sales register CSV).
+    The draft JSON is saved next to Office's state for the owner to download; nothing is filed."""
+    from pathlib import Path
+    from . import gstr1
+    from .store import agency_root
+    g = (our_gstin or os.environ.get("OFFICE_GSTIN", "")).strip().upper()
+    if not g:
+        return {"error": "add your GSTIN (or set OFFICE_GSTIN in the Space's secrets)"}
+    if not re.match(r"^\d{4}-\d{2}$", month or ""):
+        return {"error": "month should look like 2026-11"}
+    sales = (gstr1.read_register(Path(register_path).read_text(encoding="utf-8", errors="replace"), g[:2])
+             if register_path else gstr1.from_ledger(settings, g[:2]))
+    out = gstr1.build(sales, g, month)
+    path = Path(agency_root(settings)) / "gst" / f"GSTR1-{g}-{month}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(gstr1.to_json(out))
+    return {"summary": out["summary"], "problems": out["problems"], "file": str(path), "note": out["note"]}
 
 
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")

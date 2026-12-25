@@ -111,6 +111,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
                                "test_expense_policy_rules"),
         "reporting": ("trial balance, P&L, balance sheet, cash flow and a monthly GST summary",
                       "test_reports_balance"),
+        "gstr1_prep": ("GSTR-1 draft for the offline tool: B2B, B2CL, B2CS, HSN and document series, "
+                       "with GSTIN, rate, IGST-vs-CGST and missing-number checks; never filed for you",
+                       "test_gstr1_draft_and_checks"),
         "capture_without_model": ("invoice capture still works with no model or key, by rules",
                                   "test_invoice_capture_without_model"),
         "pushes_need_yes": ("nothing goes into Tally, Zoho or an ERP without an approved check, and only once",

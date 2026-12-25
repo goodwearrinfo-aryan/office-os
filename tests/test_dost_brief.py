@@ -162,3 +162,33 @@ def _fresh_rate_limit(monkeypatch):
     # tools.call allows 30 acting calls a minute per caller name; these tests share names.
     from office_os import auth as _auth, tools as _tools
     monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())
+
+
+def test_tick_follows_the_brain_and_sends_the_weekly_review(office):
+    import sqlite3
+    t = dost.create(office, "Audit the screener", to_brain=True)
+    conn = sqlite3.connect(office.brain_db)
+    conn.execute("INSERT INTO tasks(task_id,title,body,category,status,created_at,updated_at,result)"
+                 " VALUES('b-7','Audit the screener',?,'audit','DONE',1,2,'All filters pass')",
+                 (f"x [dost {t['id']}]",))
+    conn.commit()
+    conn.close()
+    sunday_evening = datetime(2026, 12, 27, 18, 30, tzinfo=timezone.utc).timestamp()
+    env = {"OFFICE_DOST_TZ": "UTC", "OFFICE_DOST_QUIET": "off"}
+    out = dost_brief.tick(office, now=sunday_evening, env=env, brief_hour=23)
+    assert out["office"]["changed"][0]["status"] == "DONE"
+    assert dost.get(office, t["id"])["proposed_done"]
+    assert out["review"]["queued"] is True
+    again = dost_brief.tick(office, now=sunday_evening + 600, env=env, brief_hour=23)
+    assert again["review"] is None and again["office"]["changed"] == []
+    monday = sunday_evening + 86400
+    assert dost_brief.tick(office, now=monday, env=env, brief_hour=23)["review"] is None
+    assert [m["kind"] for m in dost.outbox(office)].count("review") == 1
+
+
+def test_review_time_setting():
+    assert dost_brief.review_time({}) == (6, 18)
+    assert dost_brief.review_time({"OFFICE_DOST_REVIEW": "Friday 17"}) == (4, 17)
+    assert dost_brief.review_time({"OFFICE_DOST_REVIEW": "off"}) is None
+    with pytest.raises(dost.DostError):
+        dost_brief.review_time({"OFFICE_DOST_REVIEW": "someday 9"})

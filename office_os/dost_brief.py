@@ -21,6 +21,8 @@ Settings (environment):
                       machine's local time)
   OFFICE_DOST_QUIET   quiet hours as START-END in 24-hour clock, default 22-9;
                       "off" for none
+  OFFICE_DOST_REVIEW  when `tick` sends the weekly review, default "sun 18";
+                      "off" for never
 """
 from __future__ import annotations
 
@@ -66,6 +68,21 @@ def quiet_hours(env: Optional[Mapping[str, str]] = None) -> Optional[Tuple[int, 
     if not m or not all(0 <= int(x) <= 23 for x in m.groups()) or m.group(1) == m.group(2):
         raise dost.DostError("OFFICE_DOST_QUIET must look like 22-9 (start-end hours), or off")
     return int(m.group(1)), int(m.group(2))
+
+
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def review_time(env: Optional[Mapping[str, str]] = None) -> Optional[Tuple[int, int]]:
+    """OFFICE_DOST_REVIEW, like "sun 18" (the default): weekday and hour for the weekly review; "off" for none."""
+    env = os.environ if env is None else env
+    raw = (env.get("OFFICE_DOST_REVIEW") or "sun 18").strip().lower()
+    if raw in ("off", "none"):
+        return None
+    m = re.fullmatch(r"([a-z]{3})[a-z]*\s+(\d{1,2})", raw)
+    if not m or m.group(1) not in _WEEKDAYS or not 0 <= int(m.group(2)) <= 23:
+        raise dost.DostError("OFFICE_DOST_REVIEW must look like sun 18 (weekday and hour), or off")
+    return _WEEKDAYS.index(m.group(1)), int(m.group(2))
 
 
 def is_quiet(hour: int, quiet: Optional[Tuple[int, int]]) -> bool:
@@ -335,8 +352,9 @@ def plist(python: str, every_minutes: int = 180, brief_hour: int = 9) -> str:
 
 def tick(settings: Settings, now: Optional[float] = None, brief_hour: int = 9,
          env: Optional[Mapping[str, str]] = None, phrase_it: bool = False, think_fn=None) -> Dict[str, Any]:
-    """What a timer runs: due reminders, scheduled tasks and watches first, then the
-    brief once a day from ``brief_hour``, then check-ins.
+    """What a timer runs: news from brain tasks Dost sent there, due reminders,
+    scheduled tasks and watches, the weekly review once a week, then the brief
+    once a day from ``brief_hour``, then check-ins.
 
     Brief items count as seen, so the first check-in after the brief only
     speaks of what is new since.
@@ -345,9 +363,16 @@ def tick(settings: Settings, now: Optional[float] = None, brief_hour: int = 9,
     tz = owner_tz(env)
     local = _local(now, tz)
     from . import dost_routines
-    out: Dict[str, Any] = {"brief": None, "checkin": None,
+    out: Dict[str, Any] = {"brief": None, "checkin": None, "review": None,
+                           "office": dost.sync_brain(settings, now),
                            "due": dost_routines.run_due(settings, now, env)}
     quiet = is_quiet(local.hour, quiet_hours(env))
+    when = review_time(env)
+    if when and not quiet and local.weekday() == when[0] and local.hour >= when[1]:
+        from . import dost_review
+        r = dost_review.review(settings, now, queue=True)
+        if r["queued"]:
+            out["review"] = r
     if local.hour >= int(brief_hour) and not quiet:
         b = brief(settings, now, phrase_it=phrase_it, queue=True, env=env, think_fn=think_fn)
         if b["queued"]:

@@ -11,7 +11,7 @@ Pieces:
   checks      human checks: every action that reaches a person, books money or
               changes a record waits here for a yes
   releases    the deploy gate above
-  brain       NVIDIA NIM chat client: Nemotron for quick calls, Kimi for hard
+  brain       NVIDIA NIM chat client: Nemotron for quick calls, GLM Flash for hard
               ones, with a daily call cap and a token log
   whatsapp    WhatsApp Business agent that drafts, then asks a person
   accounting  bank-to-ledger reconciliation and Indian GST invoice checks

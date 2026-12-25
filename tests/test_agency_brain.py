@@ -235,13 +235,13 @@ def test_stream_may_stay_quiet_for_the_whole_limit_and_timeouts_say_which(office
     assert sent[0]["stream_options"] == {"include_usage": True}
 
 
-def test_kimi_quick_mode_and_per_call_limit(office, monkeypatch):
+def test_quick_mode_and_per_call_limit(office, monkeypatch):
     from office_os.agency import brain as brain_mod
     sent = []
     b = brain_mod.Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
                         transport=lambda u, h, body: sent.append(body) or {"choices": [{"message": {"content": "ok"}}]})
     b.chat([{"role": "user", "content": "x"}], tier="hard", thinking=False)
-    assert sent[0]["chat_template_kwargs"]["thinking"] is False and "reasoning_effort" not in sent[0]
+    assert sent[0]["chat_template_kwargs"]["thinking"] is False and sent[0]["reasoning_effort"] == "low"
     got = {}
     monkeypatch.setattr(brain_mod, "_http", lambda url, h, body, timeout=0, total=None: got.update(
         timeout=timeout, total=total) or {"choices": [{"message": {"content": "ok"}}]})
@@ -256,3 +256,28 @@ def test_kimi_quick_mode_and_per_call_limit(office, monkeypatch):
         read_stream([b'data: {"choices": [{"delta": {"reasoning_content": "let me see"}}]}', b"data: x"], 10,
                     clock=lambda: next(ticks))
     assert "still thinking" in str(err.value) and "3 words" in str(err.value)
+
+
+def test_hard_work_goes_to_glm_flash_with_nemotron_behind(office):
+    from office_os.agency.brain import short_name
+    b = Brain(office, env=env())
+    assert b.models["hard"] == "z-ai/glm-5.3-flash"
+    assert b.fallbacks["hard"] == ["zai-org/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b"]
+    assert "moonshotai/kimi-k3.1-pro" not in b.fallbacks["hard"]
+    assert short_name("z-ai/glm-5.3-flash") == "GLM Flash" and short_name("nvidia/nemotron-3.5-bolt-e4b") == "Nemotron"
+    # if the catalog id is the container's spelling, the second id is tried
+    tried = []
+
+    def transport(url, headers, body):
+        tried.append(body["model"])
+        if body["model"] == "z-ai/glm-5.3-flash":
+            raise BrainError("NIM answered 404", 404)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport)
+    assert b.chat([{"role": "user", "content": "x"}], tier="hard") == "ok"
+    assert tried == ["z-ai/glm-5.3-flash", "zai-org/glm-5.3-flash"] and b.models["hard"] == "zai-org/glm-5.3-flash"
+    sent = []
+    Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"),
+          transport=lambda u, h, body: sent.append(body) or {"choices": [{"message": {"content": "ok"}}]}).chat(
+        [{"role": "user", "content": "x"}], tier="hard", thinking=False)
+    assert sent[0]["reasoning_effort"] == "low"  # GLM can't skip thinking, so it thinks the least

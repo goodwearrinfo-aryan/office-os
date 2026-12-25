@@ -26,13 +26,13 @@ from .store import Store, agency_root
 KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
 MAX_OUT = 4000
 QUICK_TOKENS = 350  # the quick try: least thinking, so a small cap is plenty
-QUICK_LIMIT = 180  # seconds for the quick try
-HARD_TOKENS = 450  # a 6-line plan fits; a smaller cap helps the hard model finish in time
+QUICK_LIMIT = 120  # seconds for the quick try (NVIDIA's gateway cuts calls at about 5 minutes)
+HARD_TOKENS = 400  # a 5-line plan fits; a smaller cap helps the hard model finish in time
 
 PROMPTS = {
     "upgrade": ("You are Office's lead engineer. Office is an open-source automation suite (Python, standard "
-                "library, NVIDIA NIM models). Write a build plan of at most 6 numbered steps, one line each, "
-                "under 150 words in all, to {goal} in the {piece} piece. Name the files and tests to add. "
+                "library, NVIDIA NIM models). Write a build plan of at most 5 numbered steps, one line each, "
+                "under 120 words in all, to {goal} in the {piece} piece. Name the files and tests to add. "
                 "Plain words, no code. Answer straight away; don't think aloud."),
     "watch": ("An automation agency, {agency}, added these lines to its public page:\n{lines}\n"
               "In two sentences: is this a new service, and does Office's {piece} piece need an upgrade to match?"),
@@ -135,7 +135,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     except BrainError as exc:
         out, failure = None, exc
     if failure is not None and used_tier == "hard" and failure.code == TIMED_OUT \
-            and not isinstance(failure, BudgetExceeded):
+            and "still thinking" in str(failure) and not isinstance(failure, BudgetExceeded):
         # the hard model ran out of time while thinking: ask it again in quick mode, for a short plan
         log(settings, job, "running", f"{model} stopped after {took()} ({redact(str(failure), key)}); "
             f"asking {model} again for a quick plan without thinking first", model)

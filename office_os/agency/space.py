@@ -6,6 +6,8 @@ needs the person's own words, and every decision goes in the audit log.
 """
 from __future__ import annotations
 
+import json
+
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -262,6 +264,58 @@ def nim_models(settings, env: Optional[Dict[str, str]] = None, lister=None) -> s
     return (f"NIM serves {len(served)} models to this key. Hard plans: " +
             ", then ".join(f"{short_name(m)} ({m})" for m in hard) + ". Quick jobs: " +
             ", then ".join(f"{short_name(m)} ({m})" for m in fast) + ".")
+
+
+# --- triggers: pipelines on a schedule or a webhook ---
+def pipeline_runner(settings, env: Optional[Dict[str, str]] = None, brain=None):
+    """The runner the Space starts triggered pipelines with. Its only tool is the allow-listed
+    webhook (OFFICE_WEBHOOK_HOSTS), which writes, so it always needs an approval before it."""
+    import os
+    from .pipelines import Runner, http_tool
+    e = os.environ if env is None else env
+    hosts = [h.strip() for h in e.get("OFFICE_WEBHOOK_HOSTS", "").split(",") if h.strip()]
+    tools = {"webhook": http_tool(hosts)} if hosts else {}
+    return Runner(settings, brain if brain is not None else Brain(settings, env=env), tools)
+
+
+def add_trigger(settings, name: str, spec_text: str, schedule: str = "", webhook: bool = False,
+                env: Optional[Dict[str, str]] = None) -> str:
+    from . import triggers
+    try:
+        spec = json.loads(spec_text or "")
+    except ValueError:
+        return "Paste the pipeline's JSON from the editor first."
+    runner = pipeline_runner(settings, env)
+    try:
+        t = triggers.add(settings, name, spec, runner.tools, schedule=schedule.strip(), webhook=webhook, env=env)
+    except triggers.TriggerError as exc:
+        return f"Not added: {exc}."
+    if t.get("token"):
+        return (f"Added webhook trigger #{t['id']}. Its token, shown only now: `{t['token']}`. Call the Space's "
+                "run_trigger API with it and a JSON body; each run still stops at its approval steps.")
+    nxt = [r for r in triggers.listing(settings, env) if r["id"] == t["id"]][0]["next"]
+    return f"Added schedule #{t['id']}: {t['schedule']}, first run {nxt}. Each run stops at its approval steps."
+
+
+def trigger_rows(settings) -> List[List[Any]]:
+    from . import triggers
+    return [[r["id"], r["name"], r["kind"], r.get("schedule", "webhook"), r.get("next", "-"), r["pipeline"],
+             r["runs"], "on" if r["on"] else "off"] for r in triggers.listing(settings)]
+
+
+def run_triggers(settings, env: Optional[Dict[str, str]] = None, brain=None) -> str:
+    from . import triggers
+    started = triggers.run_due(settings, pipeline_runner(settings, env, brain).start, env=env)
+    return f"Started {len(started)} scheduled pipeline(s)." if started else "No scheduled pipeline was due."
+
+
+def call_trigger(settings, token: str, body: str, env: Optional[Dict[str, str]] = None, brain=None) -> Dict[str, Any]:
+    from . import triggers
+    try:
+        return triggers.call_webhook(settings, token, body or "{}", pipeline_runner(settings, env, brain).start,
+                                     env=env)
+    except triggers.TriggerError as exc:
+        return {"error": str(exc)}
 
 
 rerun_with_kimi = rerun_hard  # the name the dashboard used before GLM Flash took over

@@ -157,6 +157,8 @@ OURS: Dict[str, Dict[str, tuple]] = {
         "writes_need_yes": ("a tool that writes can't run without an approval before it",
                             "test_write_tool_needs_approval"),
         "call_budget": ("each run has a brain-call budget", "test_pipeline_budget"),
+        "triggers": ("start a pipeline on a schedule (\"weekdays 18:30\") or by a secret webhook; a missed time "
+                     "runs once, and every run still stops at its approvals", "test_scheduled_pipeline_starts_once_and_stops_at_its_approval"),
         "multi_agent": ("teams of agents with their own roles, then a lead weighs them", "test_team_of_agents"),
         "app_integrations": ("reach thousands of apps through n8n, Zapier or Make webhooks, allow-listed",
                              "test_webhook_tool_allow_list"),

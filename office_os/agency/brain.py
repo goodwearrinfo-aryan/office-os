@@ -39,6 +39,14 @@ DEFAULT_FAST_FALLBACKS = ("nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3-sup
 # serves it as zai-org/glm-5.3-flash, so both are tried before Nemotron.
 DEFAULT_HARD = "z-ai/glm-5.3-flash"
 DEFAULT_HARD_FALLBACKS = ("zai-org/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b")
+# When NIM's model list is known (see Brain.refresh_models), backups that aren't on it are
+# skipped, and these kinds of models, in this order, are added from what it does serve.
+HARD_PREFERENCES = ("glm", "nemotron-3-ultra", "nemotron-3-super", "deepseek", "qwen3", "kimi", "gpt-oss",
+                    "llama-4", "nemotron-super", "llama-3.3")
+FAST_PREFERENCES = ("nemotron-3.5", "nemotron-3-nano", "nemotron-nano", "qwen3", "llama-3.1-8b", "gemma")
+SKIP_KINDS = ("embed", "rerank", "vision", "-vl", "guard", "safety", "reward", "parse", "ocr", "retriever",
+              "clip", "whisper", "tts", "asr", "nv-embed", "detector", "translate")
+MODELS_TTL = 12 * 3600
 NAMES = {"z-ai/glm-5.3-flash": "GLM Flash", "zai-org/glm-5.3-flash": "GLM Flash",
          "moonshotai/kimi-k3.1-pro": "Kimi", "nvidia/nemotron-3-ultra-550b-a55b": "Nemotron Ultra"}
 
@@ -207,6 +215,66 @@ class Brain:
         self.stream_hard = env.get("OFFICE_NIM_STREAM", "on").strip().lower() not in ("off", "0", "false")
         self.clock = clock
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
+        self.models_file = Path(agency_root(settings)) / "nim-models.json"
+
+    # --- which models NIM serves to this key ---
+    def served(self) -> List[str]:
+        """The model ids NIM listed for this key at the last check, or [] if never checked."""
+        try:
+            return list(json.loads(self.models_file.read_text()).get("models") or [])
+        except (OSError, ValueError):
+            return []
+
+    def refresh_models(self, lister: Optional[Callable[[], List[str]]] = None, force: bool = False) -> List[str]:
+        """Ask NIM which models this key may call (GET /v1/models; it doesn't count against the
+        daily cap), at most every 12 hours unless forced. A failure keeps the last list."""
+        try:
+            known = json.loads(self.models_file.read_text())
+        except (OSError, ValueError):
+            known = {}
+        if not force and known.get("models") and self.clock() - float(known.get("ts", 0)) < MODELS_TTL:
+            return list(known["models"])
+        try:
+            ids = sorted(set((lister or self._list_models)()))
+        except Exception:  # offline or refused: go on with what we had
+            return list(known.get("models") or [])
+        if ids:
+            self.models_file.parent.mkdir(parents=True, exist_ok=True)
+            self.models_file.write_text(json.dumps({"ts": self.clock(), "models": ids}))
+        return ids
+
+    def _list_models(self) -> List[str]:
+        url = self.endpoint.rsplit("/chat/completions", 1)[0] + "/models"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.key}",
+                                                   "Accept": "application/json"}, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as exc:
+            raise BrainError(f"NIM answered {exc.code} to the model list", exc.code)
+        return [str(m.get("id")) for m in data.get("data") or [] if m.get("id")]
+
+    def chain(self, tier: str) -> List[str]:
+        """The models tried for a tier, in order: the chosen one, then the backups NIM serves."""
+        first = self.models[tier]
+        rest = [m for m in self.fallbacks[tier] if m != first]
+        served = set(self.served())
+        if not served:
+            return [first] + rest
+        rest = [m for m in rest if m in served]
+        lead = [first] if first in served else []  # a model NIM doesn't list would only answer 404
+        prefs = HARD_PREFERENCES if tier == "hard" else FAST_PREFERENCES
+        for pat in prefs:
+            for m in sorted(served):
+                low = m.lower()
+                if pat in low and not any(k in low for k in SKIP_KINDS) and m != first and m not in rest:
+                    if tier == "hard" and m == self.models["fast"]:
+                        continue  # the fast tier's own model is no hard backup
+                    rest.append(m)
+                    break
+            if len(rest) >= 3:
+                break
+        return (lead + rest) or [first]
 
     def _day(self, ts: float) -> str:
         return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
@@ -254,7 +322,7 @@ class Brain:
         data: Dict[str, Any] = {}
         tried: List[str] = []
         last_code = 0
-        for model in [self.models[tier]] + self.fallbacks[tier]:
+        for model in self.chain(tier):
             body: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max(max_tokens, 32),
                                     "temperature": temperature}
             if as_json:

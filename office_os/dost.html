@@ -46,6 +46,17 @@
   <span class="muted">Talking to Dost needs a token with the approve scope, because your messages are your own words.</span>
   <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:240px"> <button>Use token</button>
 </form>
+<section id="today-box" hidden>
+  <details id="today-details" open>
+    <summary style="font-weight:600;cursor:pointer" id="today-summary">Today</summary>
+    <div class="msg note" id="today" style="max-width:100%;margin-top:6px"></div>
+  </details>
+</section>
+<form id="search-form" class="buttons" style="margin-top:10px">
+  <input id="search-q" placeholder="Search tasks, drafts, memory and chat" maxlength="200" style="flex:1;min-width:180px">
+  <button>Search</button>
+</form>
+<div id="search-results"></div>
 <section id="tasks-box" hidden>
   <h2 style="font-size:16px;margin:12px 0 0">Your tasks</h2>
   <div id="tasks"></div>
@@ -300,6 +311,37 @@ $("remind-form").addEventListener("submit", async (ev) => {
     schedules();
   } catch (e) { $("remind-note").textContent = "Not added: " + e.message; }
 });
+// Today: the brief, written by code from what's on the board, the same one the morning message carries.
+async function today() {
+  const b = await call("GET", "/api/dost/brief");
+  $("today").textContent = b.text || "Nothing to report.";
+  $("today-summary").textContent = "Today" + (b.asks ? " · " + b.asks + (b.asks === 1 ? " thing needs" : " things need") + " you" : "");
+  $("today-box").hidden = false;
+}
+// Search across tasks, their timelines, drafts, memory and chat, newest first.
+const WHERE = { task: "Task", timeline: "On a task", draft: "Draft", memory: "Memory", chat: "Chat" };
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return new Date(ts * 1000).toLocaleDateString();
+}
+$("search-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const q = $("search-q").value.trim(), box = $("search-results");
+  if (q.length < 2) { box.replaceChildren(div("muted", "Type at least 2 letters.")); return; }
+  try {
+    const hits = await call("GET", "/api/dost/search?q=" + encodeURIComponent(q));
+    if (!hits.length) { box.replaceChildren(div("muted", "Nothing found for " + q + ".")); return; }
+    box.replaceChildren(...hits.map((h) => {
+      const row = div("line");
+      row.appendChild(div("title", (WHERE[h.where] || h.where) + ": " + (h.title || "")));
+      row.appendChild(div("", h.text || ""));
+      if (h.ts) row.appendChild(div("muted", ago(h.ts)));
+      return row;
+    }));
+  } catch (e) { box.replaceChildren(div("muted", "Search didn't work: " + e.message)); }
+});
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -307,7 +349,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await tasks(); await drafts(); await memory(); await schedules(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

@@ -15,6 +15,14 @@ over both transports.
 | `submit` | `submit_brain_task`, `submit_mini_task` (they only queue work) |
 | `approve` | `approve_request`, `decline_request` |
 
+Dost's task list ([DOST.md](DOST.md)) adds:
+
+| Scope | Tools |
+|---|---|
+| `read` | `dost_board`, `dost_task`, `dost_drafts`, `dost_outbox` |
+| `submit` | `dost_task_add`, `dost_task_note`, `dost_task_steps`, `dost_task_step`, `dost_task_ask`, `dost_task_wait`, `dost_task_block`, `dost_task_resume`, `dost_task_propose_done`, `dost_draft_add`, `dost_draft_edit`, `dost_draft_withdraw`, `dost_outbox_ack`, `dost_sync_brain` |
+| `approve` | `dost_task_answer`, `dost_draft_approve`, `dost_draft_decline`, `dost_task_close`, `dost_task_reopen` (each needs `owner_said`) |
+
 Every tool carries MCP annotations (read-only, idempotent) so a client can show
 what it does before it runs, and object results come back as structured content.
 

@@ -250,6 +250,10 @@ TOOLS: List[Tool] = [
     ),
 ]
 
+# Dost's task list (dost.py): tasks with states, drafts that wait for a yes, messages.
+from . import dost_api as _dost_api  # noqa: E402
+TOOLS.extend(_dost_api.tools(Tool, _obj))
+
 BY_NAME: Dict[str, Tool] = {t.name: t for t in TOOLS}
 
 

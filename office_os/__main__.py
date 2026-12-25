@@ -34,6 +34,8 @@
                                               one model call on NVIDIA NIM
   python3 -m office_os think-usage            today's calls and tokens, by level
   python3 -m office_os think-models           model names the NIM endpoint serves
+  python3 -m office_os dost board|show|add|ask|answer|draft|approve|outbox ...
+                                              Dost's tasks, drafts and messages (docs/DOST.md)
 Add --json to any read command for raw JSON.
 """
 from __future__ import annotations
@@ -214,8 +216,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("think-usage", help="today's model calls and tokens, by level")
     p.add_argument("--day"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("think-models", help="model names the NIM endpoint serves")
+    p = sub.add_parser("dost", help="Dost's tasks, drafts and messages (see docs/DOST.md)",
+                       add_help=False)
+    p.add_argument("rest", nargs=argparse.REMAINDER)
 
-    args = ap.parse_args(argv)
+    args, extra = ap.parse_known_args(argv)
+    if args.cmd == "dost":   # its own parser, so its options pass through untouched
+        args.rest = list(args.rest) + extra
+    elif extra:
+        ap.error("unrecognized arguments: " + " ".join(extra))
     try:
         settings = config.load()
     except ValueError as exc:
@@ -241,6 +250,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.cmd == "upgrade":
         return _upgrade_cmd(settings, args)
+    if args.cmd == "dost":
+        from . import dost_api
+        return dost_api.cli(settings, args.rest)
 
     try:
         if args.cmd == "status":

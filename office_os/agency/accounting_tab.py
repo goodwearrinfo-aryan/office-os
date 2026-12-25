@@ -150,6 +150,27 @@ def gstr2b_match(settings, two_b_path: str, register_path: str = "", ask: bool =
     return out
 
 
+def gstr3b_prep(settings, month: str, our_gstin: str = "", sales_path: str = "", two_b_path: str = "",
+                purchases_path: str = "") -> Dict[str, Any]:
+    """The month's GSTR-3B worksheet: sales from the books (or a sales register), credit from GSTR-2B
+    matched against the bills in the books (or a purchase register). Nothing is filed or paid."""
+    from pathlib import Path
+    from . import gstr1, gstr2b, gstr3b
+    g = (our_gstin or os.environ.get("OFFICE_GSTIN", "")).strip().upper()
+    if not g:
+        return {"error": "add your GSTIN (or set OFFICE_GSTIN in the Space's secrets)"}
+    if not re.match(r"^\d{4}-\d{2}$", month or ""):
+        return {"error": "month should look like 2026-11"}
+    read = lambda p: Path(p).read_text(encoding="utf-8", errors="replace")  # noqa: E731
+    sales = gstr1.read_register(read(sales_path), g[:2]) if sales_path else gstr1.from_ledger(settings, g[:2])
+    portal = match = None
+    if two_b_path:
+        portal = gstr2b.read_2b(read(two_b_path))
+        books = gstr2b.read_register(read(purchases_path)) if purchases_path else gstr2b.books_from_ledger(settings)
+        match = gstr2b.match(portal, books)
+    return gstr3b.worksheet(sales, month, portal, match)
+
+
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
 
 

@@ -197,6 +197,18 @@ def accounting_more():
         g_out = gr.JSON(label="Credit that's safe, at risk or blocked, bill by bill")
         gr.Button("Match").click(_safe(lambda f, r, q: acct.gstr2b_match(S, f, r or "", q) if f
                                        else {"error": "add the GSTR-2B file"}), [g2b, reg, g_ask], g_out)
+    with gr.Accordion("GSTR-3B: work out the month's tax to pay", open=False):
+        with gr.Row():
+            g3_month = gr.Textbox(label="Month (YYYY-MM)")
+            g3_gstin = gr.Textbox(label="Your GSTIN (blank: OFFICE_GSTIN)")
+        with gr.Row():
+            g3_2b = gr.File(label="GSTR-2B (JSON or CSV); blank: no purchase credit", type="filepath")
+            g3_sales = gr.File(label="Sales register CSV (blank: the books)", type="filepath")
+            g3_buys = gr.File(label="Purchase register CSV (blank: the books)", type="filepath")
+        g3_out = gr.JSON(label="GSTR-3B worksheet (check it, then file it yourself)")
+        gr.Button("Work it out").click(_safe(lambda m, g, b, s2, p2: acct.gstr3b_prep(S, m, g or "", s2 or "", b or "",
+                                                                                    p2 or "")),
+                                       [g3_month, g3_gstin, g3_2b, g3_sales, g3_buys], g3_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

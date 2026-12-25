@@ -206,5 +206,5 @@ brain types again anything it had typed before the stop.
 
 ## What comes next
 
-Built on this list, next: wiring Office's browser into tasks so a step that would pay, send or sign
-stops as a question.
+Next: the office brain's own agents raising Dost questions and drafts through
+the tools above, and Gmail and Calendar, read-only, in the brief and check-ins.

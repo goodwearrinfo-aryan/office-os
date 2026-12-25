@@ -32,6 +32,11 @@ def _get_or_none(settings: Settings, task_id: str) -> Optional[Dict[str, Any]]:
         return None      # the API answers 404
 
 
+def _browse():
+    from . import dost_browse      # imports the browser only when a browser tool runs
+    return dost_browse
+
+
 def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[Any]:
     """Build the Tool rows. tools.py passes its own Tool and schema helper in."""
     R, S, A = auth.READ, auth.SUBMIT, auth.APPROVE
@@ -233,6 +238,23 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
         Tool("dost_memory_forget", "Forget a line for good, on the owner's word. Its words are removed.",
              obj({"id": {"type": "integer", "minimum": 1}, "owner_said": _SAID}, ["id", "owner_said"]),
              lambda s, a, c: dm.forget(s, a["id"], a["owner_said"]), A, "Forget a line"),
+        Tool("dost_browse",
+             "Make a Dost task for a goal on a website and let the NIM brain drive Office's browser "
+             "(allowed sites only, no passwords). A press that sends or submits stops as a question; "
+             "paying, signing, accepting terms and deleting are never done.",
+             obj({"goal": {"type": "string", "maxLength": 400},
+                  "url": {"type": "string", "maxLength": 500},
+                  "level": {"type": "string", "enum": ["fast", "medium", "deep"], "default": "fast"}},
+                 ["goal", "url"]),
+             lambda s, a, c: _browse().start(s, a["goal"], a["url"], level=a.get("level", "fast")),
+             S, "Browse for a task", False),
+        Tool("dost_browse_answer",
+             "The owner's answer to a browser question (Go ahead or Not now), with his own words. Go ahead "
+             "lets that one press happen and the job goes on.",
+             obj({"task_id": _ID, "answer": {"type": "string", "maxLength": 40}, "owner_said": _SAID},
+                 ["task_id", "answer", "owner_said"]),
+             lambda s, a, c: _browse().answer(s, a["task_id"], a["answer"], a["owner_said"]),
+             A, "Answer a browser question", False),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -266,7 +288,7 @@ _TASK_POSTS = {"note": "dost_task_note", "steps": "dost_task_steps", "step": "do
                "ask": "dost_task_ask", "wait": "dost_task_wait", "block": "dost_task_block",
                "resume": "dost_task_resume", "propose-done": "dost_task_propose_done",
                "answer": "dost_task_answer", "close": "dost_task_close", "reopen": "dost_task_reopen",
-               "drafts": "dost_draft_add"}
+               "drafts": "dost_draft_add", "browse-answer": "dost_browse_answer"}
 _DRAFT_POSTS = {"edit": "dost_draft_edit", "withdraw": "dost_draft_withdraw",
                 "approve": "dost_draft_approve", "decline": "dost_draft_decline"}
 
@@ -330,6 +352,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_routine_set", {"id": int(rest[1]), "action": rest[2]})
         if rest == ["run-due"]:
             return run("dost_run_due", {})
+        if rest == ["browse"]:
+            return run("dost_browse", body)
         if rest == ["memory"]:
             return run("dost_remember" if body.get("owner_said") else "dost_memory_guess", body)
         if len(rest) == 3 and rest[0] == "memory" and rest[2] in ("confirm", "correct", "forget") \
@@ -408,6 +432,11 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("correct"); p.add_argument("id", type=int); p.add_argument("text")
     p.add_argument("--said", required=True)
     p = sub.add_parser("forget"); p.add_argument("id", type=int); p.add_argument("--said", required=True)
+    p = sub.add_parser("browse", help="a Dost task where Office's browser works toward a goal")
+    p.add_argument("goal"); p.add_argument("url"); p.add_argument("--level", default="fast",
+                                                                choices=["fast", "medium", "deep"])
+    p = sub.add_parser("browse-answer", help="Go ahead or Not now on a browser question")
+    p.add_argument("task_id"); p.add_argument("answer"); p.add_argument("--said", required=True)
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -563,6 +592,10 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
         elif c == "forget":
             dm.forget(s, args.id, args.said)
             out.write(f"Forgot #{args.id}.\n")
+        elif c == "browse":
+            out.write(_show(_browse().start(s, args.goal, args.url, level=args.level)))
+        elif c == "browse-answer":
+            out.write(_show(_browse().answer(s, args.task_id, args.answer, args.said)))
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

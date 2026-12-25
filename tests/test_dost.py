@@ -248,7 +248,7 @@ def test_tools_need_the_right_scope(office):
         if t.name in ("dost_task_answer", "dost_draft_approve", "dost_draft_decline",
                       "dost_task_close", "dost_task_reopen"):
             assert t.scope == auth.APPROVE and "owner_said" in t.schema["required"]
-        elif t.name in ("dost_board", "dost_task", "dost_drafts", "dost_outbox", "dost_brief"):
+        elif t.name in ("dost_board", "dost_task", "dost_drafts", "dost_outbox", "dost_brief", "dost_routines"):
             assert t.scope == auth.READ
         elif t.name.startswith("dost_"):
             assert t.scope == auth.SUBMIT

@@ -112,8 +112,47 @@ so the next check-in only speaks of what's new since. `dost checkin-plist
 HTTP: `GET /api/dost/brief`, `POST /api/dost/checkin`. MCP: `dost_brief`
 (read), `dost_checkin` (submit).
 
+## Reminders, scheduled tasks and watches
+
+* **Reminder**: one message to the owner at a time he names: `in 30m`, `2h`,
+  `1d`, `09:00` (the next one) or `2026-12-26 09:00`, in `OFFICE_DOST_TZ`. It can
+  be called off before it goes; it stays in the record.
+* **Scheduled task**: on a schedule it adds a Dost task with its own prompt,
+  optionally sent on to the brain (`--to-brain`). It can end on a date. A run
+  that was missed while the Mac slept runs once, not once per missed slot. A
+  failed run tells the owner, and the next run still happens.
+* **Watch**: looks at set times (`every 30m` by default) and tells the owner
+  **once** when its condition is met, then ends: a brain task whose text
+  matches reaching a status (`brain_task`, read-only), a Dost task reaching a
+  state (`dost_task`), or a mini worker answer arriving (`mini_result`). It
+  never reads the web or anyone's mail.
+
+Schedules: `every 30m|2h|1d` (15 minutes at least), `daily 09:00`,
+`weekdays 18:30`, `weekly mon 09:00`, `monthly 1 09:00` (days 1 to 28). At most
+50 active at once. Pause, resume or end; ended ones stay listed. They only add
+Dost tasks, drop files in the brain's inbox and queue messages to the owner;
+they never send, pay or delete.
+
+`dost tick` runs what's due first, then the brief and check-ins, so the one
+LaunchAgent from `dost checkin-plist` drives all of it.
+
+```
+python3 -m office_os dost remind "Renew the parking permit" "2026-12-28 10:00"
+python3 -m office_os dost routine-add "Weekly repo health" "weekly sun 18:00" "Check CI on every repo" --to-brain --category audit
+python3 -m office_os dost watch-add "Screener audit done" brain_task "screener audit" --until DONE
+python3 -m office_os dost routines
+python3 -m office_os dost routine pause 3
+python3 -m office_os dost due
+```
+
+HTTP: `GET /api/dost/routines?ended=1`; `POST /api/dost/reminders`,
+`/api/dost/reminders/<id>/end`, `/api/dost/routines`, `/api/dost/watches`,
+`/api/dost/routines/<id>/<pause|resume|end>`, `/api/dost/run-due`. MCP:
+`dost_routines`, `dost_remind`, `dost_reminder_end`, `dost_routine_add`,
+`dost_watch_add`, `dost_routine_set`, `dost_run_due`.
+
 ## What comes next
 
-Built on this list, in order: reminders, scheduled tasks and watches, fuller memory,
+Built on this list, in order: fuller memory,
 and wiring Office's browser into tasks so a step that would pay, send or sign
 stops as a question.

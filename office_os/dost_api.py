@@ -17,7 +17,7 @@ import sys
 from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import auth, dost, dost_brief
+from . import auth, dost, dost_brief, dost_routines as dr
 from .config import Settings
 
 _SAID = {"type": "string", "minLength": 2, "maxLength": dost.MAX_SAID,
@@ -149,6 +149,50 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              "Check what's new since the last check-in and queue one message about it, outside quiet "
              "hours. Nothing new means no message.",
              obj({}), lambda s, a, c: dost_brief.checkin(s), S, "Dost check-in", False),
+        Tool("dost_routines",
+             "Dost's scheduled tasks, watches and reminders still to go, each with its next run.",
+             obj({"include_ended": {"type": "boolean", "default": False}}),
+             lambda s, a, c: dr.routines(s, bool(a.get("include_ended"))), R, "Scheduled tasks"),
+        Tool("dost_remind",
+             "A reminder: one message to the owner at a time he named (in 2h, 09:00, 2026-12-26 09:00).",
+             obj({"text": {"type": "string", "maxLength": dost.MAX_LINE},
+                  "when": {"type": "string", "maxLength": 40}, "task_id": _ID}, ["text", "when"]),
+             lambda s, a, c: dr.remind(s, a["text"], a["when"], a.get("task_id")), S, "Add a reminder", False),
+        Tool("dost_reminder_end", "Call off a reminder that hasn't gone yet. It stays in the record.",
+             obj({"id": {"type": "integer", "minimum": 1}}, ["id"]),
+             lambda s, a, c: dr.end_reminder(s, a["id"]), S, "Call off a reminder", False),
+        Tool("dost_routine_add",
+             "A scheduled task: on a schedule (every 2h, daily 09:00, weekdays 18:30, weekly mon 09:00, "
+             "monthly 1 09:00) it adds a Dost task, optionally sent to the brain. It never sends anything.",
+             obj({"name": {"type": "string", "maxLength": 80}, "schedule": {"type": "string", "maxLength": 40},
+                  "prompt": {"type": "string", "maxLength": dost.MAX_LINE},
+                  "to_brain": {"type": "boolean", "default": False},
+                  "category": {"type": "string", "default": "general"},
+                  "ends_on": {"type": "string", "description": "YYYY-MM-DD"}},
+                 ["name", "schedule", "prompt"]),
+             lambda s, a, c: dr.add_routine(s, a["name"], a["schedule"], a["prompt"],
+                                            to_brain=bool(a.get("to_brain")), category=a.get("category", "general"),
+                                            ends_on=a.get("ends_on")), S, "Add a scheduled task", False),
+        Tool("dost_watch_add",
+             "A watch: looks at set times and tells the owner once when a brain task matching some text "
+             "reaches a status, a Dost task reaches a state, or a mini worker answer arrives; then it ends.",
+             obj({"name": {"type": "string", "maxLength": 80},
+                  "kind": {"type": "string", "enum": list(dr.WATCH_KINDS)},
+                  "target": {"type": "string", "maxLength": 200,
+                             "description": "text to match in brain tasks, a Dost task id, or a mini task id"},
+                  "until": {"type": "string", "description": "DONE/FAILED/... for brain_task, a state for dost_task"},
+                  "schedule": {"type": "string", "default": "every 30m"},
+                  "ends_on": {"type": "string", "description": "YYYY-MM-DD"}},
+                 ["name", "kind", "target"]),
+             lambda s, a, c: dr.add_watch(s, a["name"], a["kind"], a["target"], a.get("until"),
+                                          a.get("schedule", "every 30m"), a.get("ends_on")),
+             S, "Add a watch", False),
+        Tool("dost_routine_set", "Pause, resume or end a scheduled task or watch. Ended ones stay listed.",
+             obj({"id": {"type": "integer", "minimum": 1},
+                  "action": {"type": "string", "enum": ["pause", "resume", "end"]}}, ["id", "action"]),
+             lambda s, a, c: dr.set_routine_state(s, a["id"], a["action"]), S, "Pause or end", False),
+        Tool("dost_run_due", "Send due reminders, run due scheduled tasks and look at due watches now.",
+             obj({}), lambda s, a, c: dr.run_due(s), S, "Run what's due", False),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -202,6 +246,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_outbox", {k: v for k, v in query.items() if k == "limit"})
         if rest == ["brief"]:
             return run("dost_brief", {})
+        if rest == ["routines"]:
+            return run("dost_routines", {"include_ended": query.get("ended") in ("1", "true")})
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
     if method == "POST":
         if body is None or not isinstance(body, dict):
@@ -223,6 +269,19 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_sync_brain", {})
         if rest == ["checkin"]:
             return run("dost_checkin", {})
+        if rest == ["reminders"]:
+            return run("dost_remind", body)
+        if len(rest) == 3 and rest[0] == "reminders" and rest[2] == "end" and rest[1].isdigit():
+            return run("dost_reminder_end", {"id": int(rest[1])})
+        if rest == ["routines"]:
+            return run("dost_routine_add", body)
+        if rest == ["watches"]:
+            return run("dost_watch_add", body)
+        if len(rest) == 3 and rest[0] == "routines" and rest[2] in ("pause", "resume", "end") \
+                and rest[1].isdigit():
+            return run("dost_routine_set", {"id": int(rest[1]), "action": rest[2]})
+        if rest == ["run-due"]:
+            return run("dost_run_due", {})
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
     return HTTPStatus.METHOD_NOT_ALLOWED, {"error": "method not allowed"}
 
@@ -270,6 +329,21 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("checkin", help="queue one message about what's new, outside quiet hours")
     p = sub.add_parser("tick", help="what a timer runs: the morning brief once, then check-ins")
     p.add_argument("--brief-hour", type=int, default=9); p.add_argument("--phrase", action="store_true")
+    p = sub.add_parser("remind", help="one message to you at a time: in 2h, 09:00, 2026-12-26 09:00")
+    p.add_argument("text"); p.add_argument("when"); p.add_argument("--task")
+    p = sub.add_parser("reminder-end"); p.add_argument("id", type=int)
+    p = sub.add_parser("routine-add", help="a scheduled task that adds a Dost task each run")
+    p.add_argument("name"); p.add_argument("schedule"); p.add_argument("prompt")
+    p.add_argument("--to-brain", action="store_true"); p.add_argument("--category", default="general")
+    p.add_argument("--ends")
+    p = sub.add_parser("watch-add", help="tell you once when something in the office happens")
+    p.add_argument("name"); p.add_argument("kind", choices=dr.WATCH_KINDS); p.add_argument("target")
+    p.add_argument("--until"); p.add_argument("--every", default="every 30m")
+    p.add_argument("--ends")
+    p = sub.add_parser("routines"); p.add_argument("--ended", action="store_true")
+    p = sub.add_parser("routine"); p.add_argument("action", choices=["pause", "resume", "end"])
+    p.add_argument("id", type=int)
+    sub.add_parser("due", help="run due reminders, scheduled tasks and watches now")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -374,6 +448,33 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
                 out.write(r["brief"]["text"])
             elif r["checkin"] and r["checkin"].get("text"):
                 out.write(r["checkin"]["text"])
+        elif c == "remind":
+            r = dr.remind(s, args.text, args.when, args.task)
+            out.write(f"Reminder #{r['id']} set for {r['when']}.\n")
+        elif c == "reminder-end":
+            out.write(f"Reminder #{dr.end_reminder(s, args.id)['id']} called off.\n")
+        elif c == "routine-add":
+            r = dr.add_routine(s, args.name, args.schedule, args.prompt, to_brain=args.to_brain,
+                               category=args.category, ends_on=args.ends)
+            out.write(f"Scheduled task #{r['id']} {r['name']}: {r['schedule']}, next {r['next']}.\n")
+        elif c == "watch-add":
+            r = dr.add_watch(s, args.name, args.kind, args.target, args.until, args.every, args.ends)
+            out.write(f"Watch #{r['id']} {r['name']}: {r['schedule']}, next look {r['next']}.\n")
+        elif c == "routines":
+            r = dr.routines(s, args.ended)
+            for x in r["scheduled"] + r["watches"]:
+                out.write(f"#{x['id']:<4} {x['kind']:7s} {x['state']:7s} {x['schedule']:16s} {x['name']}"
+                          + (f"  next {x['next']}" if x.get("next") else "")
+                          + (f"  last: {x['last_result']}" if x.get("last_result") else "") + "\n")
+            for x in r["reminders"]:
+                out.write(f"#{x['id']:<4} remind  {x['when']}  {x['text']}\n")
+            if not (r["scheduled"] or r["watches"] or r["reminders"]):
+                out.write("No scheduled tasks, watches or reminders.\n")
+        elif c == "routine":
+            r = dr.set_routine_state(s, args.id, args.action)
+            out.write(f"#{r['id']} {r['name']} is {r['state']}.\n")
+        elif c == "due":
+            out.write(json.dumps(dr.run_due(s), indent=2) + "\n")
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

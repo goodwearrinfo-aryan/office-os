@@ -116,13 +116,15 @@ Kimi thinks for a long time, so hard calls are kept short enough to finish:
 they stream, ask for less thinking (`OFFICE_NIM_HARD_EFFORT`, default `low`;
 `off` drops it, and a model that refuses the setting is asked again without
 it), ask for a plan of at most 6 one-line steps with a 450-token cap, and
-stop at `OFFICE_NIM_HARD_TIMEOUT` seconds (default 240). A streamed call
+stop at `OFFICE_NIM_HARD_TIMEOUT` seconds (default 600, 10 minutes). A streamed call
 may stay silent for that whole time (`OFFICE_NIM_HARD_IDLE` sets a shorter
 silence limit), and a timeout says whether NIM went quiet, closed the line,
 or the whole limit ran out, and after how many seconds. If the limit passes
-after Kimi has started writing, the words so far are kept; if it passes while
-Kimi is still only thinking, Nemotron writes the plan instead and the log
-says so. A plan Nemotron wrote goes back to Kimi on the next round of
+after Kimi has started writing, the words so far are kept. If it passes while
+Kimi is still only thinking, Kimi is asked once more in its quick mode (no
+thinking first, a 350-token plan, 3 minutes); only if that fails too does
+Nemotron write the plan, and the log says which happened and how long each
+try took. A plan Nemotron wrote goes back to Kimi on the next round of
 planning, up to 3 times, and the "Re-run with Kimi" button sends every such
 plan back at once; Nemotron's version stays on the Jobs table until Kimi's
 arrives. Each call's seconds are in `nim-usage.jsonl`, so you can see how

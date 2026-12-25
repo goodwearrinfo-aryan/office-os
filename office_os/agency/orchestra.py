@@ -7,6 +7,11 @@ Jobs come from what Office already knows:
             whether they're a new service and what it means for Office
   triage    checks waiting on a person: Nemotron sums up what's waiting and
             what looks risky
+  review    a finished build plan: a second model lists what it misses (tests,
+            risks, Indian rules), so each plan gets a second opinion
+  draft     a payment reminder waiting on the owner: Nemotron rewrites it to fit
+            how late the invoice is, keeping the invoice number and amount exactly;
+            the owner still sends it
 
 The models only write: plans, summaries and advice, kept with the job and
 shown on the dashboard. They never send, book, merge or deploy anything.
@@ -16,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -24,7 +30,9 @@ from . import checks, comparison
 from .brain import TIMED_OUT, BrainError, BudgetExceeded, redact
 from .store import Store, agency_root
 
-KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast"}
+_LOG_LOCK = threading.Lock()  # several workers write the live log at once
+
+KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast", "draft": "fast", "review": "fast"}
 MAX_OUT = 4000
 QUICK_TOKENS = 350  # the quick try: least thinking, so a small cap is plenty
 QUICK_LIMIT = 120  # seconds for the quick try (NVIDIA's gateway cuts calls at about 5 minutes)
@@ -37,6 +45,12 @@ PROMPTS = {
                 "Plain words, no code. Answer straight away; don't think aloud."),
     "watch": ("An automation agency, {agency}, added these lines to its public page:\n{lines}\n"
               "In two sentences: is this a new service, and does Office's {piece} piece need an upgrade to match?"),
+    "review": ("A colleague wrote this build plan to {goal} in the {piece} piece of Office, an open-source "
+               "automation suite for small Indian businesses:\n{plan}\nIn at most 3 short lines, say what it "
+               "misses: a test, a risk, or an Indian rule (GST, DPDP, RBI) it should respect. Plain words."),
+    "draft": ("Rewrite this payment reminder to {party} so it suits an invoice {days} day(s) late: polite, "
+              "short (under 60 words), no threats, no new promises. Keep the invoice number {invoice} and the "
+              "amount {amount} exactly as written. Reply with the message only.\n\n{text}"),
     "triage": ("These actions wait for the owner's yes:\n{items}\nIn three short lines: what is waiting, "
                "which one looks riskiest and why, and which can wait."),
 }
@@ -50,12 +64,14 @@ def _log_path(settings) -> Path:
     return Path(agency_root(settings)) / "activity.jsonl"
 
 
-def log(settings, job: Dict[str, Any], status: str, note: str, model: str = "") -> None:
+def log(settings, job: Dict[str, Any], status: str, note: str, model: str = "", worker: str = "") -> None:
     p = _log_path(settings)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a") as fh:
-        fh.write(json.dumps({"ts": time.time(), "job": job.get("id"), "kind": job.get("kind"),
-                             "model": model, "status": status, "note": note[:300]}) + "\n")
+    worker = worker or job.get("worker", "")
+    line = json.dumps({"ts": time.time(), "job": job.get("id"), "kind": job.get("kind"), "model": model,
+                       "worker": worker, "status": status, "note": note[:300]}) + "\n"
+    with _LOG_LOCK, open(p, "a") as fh:
+        fh.write(line)
 
 
 def activity(settings, limit: int = 50) -> List[Dict[str, Any]]:
@@ -104,12 +120,48 @@ def plan(settings, watch_results: Optional[List[Dict[str, Any]]] = None) -> List
             made.append(add(settings, "watch", f"Read what's new on {w['agency']}'s page",
                             {"agency": w["agency"], "lines": "\n".join(w["new"][:15]), "piece": "whole suite"},
                             ref=f"watch:{w['agency']}:{hash(tuple(w['new']))}"))
+    for j in _jobs(settings).all():
+        if j.get("kind") == "upgrade" and j.get("status") == "done" and j.get("output") and not j.get("fell_back"):
+            made.append(add(settings, "review", f"Second opinion on #{j['id']}: {j['title']}",
+                            {"goal": j["inputs"].get("goal", ""), "piece": j["inputs"].get("piece", ""),
+                             "plan": j["output"][:1500], "of": j["id"]}, ref=f"review:{j['id']}"))
     waiting = checks.listing(settings, checks.PENDING)
+    for c in waiting:
+        if c.get("action") == "reminder.draft" and (c.get("args") or {}).get("text"):
+            a = c["args"]
+            made.append(add(settings, "draft", f"Word the reminder to {a.get('party', 'a customer')} "
+                            f"about invoice {a.get('invoice', '')}",
+                            {"party": a.get("party", ""), "invoice": a.get("invoice", ""), "text": a["text"],
+                             "amount": _amount_in(a["text"]), "days": _days_in(c.get("summary", "")),
+                             "check": c["id"]},
+                            ref=f"draft:{c['id']}"))
     if waiting:
         made.append(add(settings, "triage", f"Sum up the {len(waiting)} check(s) waiting on you",
                         {"items": "\n".join(f"#{c['id']} ({c['risk']}): {c['summary'][:160]}" for c in waiting[:20])},
                         ref=f"triage:{','.join(str(c['id']) for c in waiting[:20])}"))
     return [m for m in made if m]
+
+
+def _amount_in(text: str) -> str:
+    m = re.search(r"₹\s?[\d,]+(?:\.\d+)?", text or "")
+    return m.group(0) if m else ""
+
+
+def _days_in(summary: str) -> str:
+    m = re.search(r"(\d+) days? late", summary or "")
+    return m.group(1) if m else "a few"
+
+
+def draft_ok(job: Dict[str, Any], text: str) -> str:
+    """Why a reworded reminder can't be used, or "" if it can: the invoice number and the
+    amount must come through exactly, so the owner never sends a wrong figure."""
+    inv, amt = job["inputs"].get("invoice", ""), job["inputs"].get("amount", "")
+    flat = (text or "").replace(" ", "")
+    if inv and inv not in text:
+        return f"it left out invoice {inv}"
+    if amt and amt.replace(" ", "") not in flat:
+        return f"it changed or left out the amount {amt}"
+    return ""
 
 
 STEPS = 3  # a hard plan is written one step per call, so each call is small enough to finish
@@ -146,19 +198,44 @@ def plan_in_steps(settings, brain, job: Dict[str, Any], model: str) -> str:
     return "\n".join(steps)
 
 
-def run_next(settings, brain) -> Optional[Dict[str, Any]]:
+def lane(job: Dict[str, Any]) -> str:
+    """The tier a job runs on now: its own, unless the orchestrator moved it."""
+    return job.get("lane") or job["tier"]
+
+
+def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float = 0) -> Optional[Dict[str, Any]]:
+    """Take the oldest queued job on one of `lanes` (the first lane first) for `worker`, only
+    one queued at least `older_than` seconds ago. The pick and the change happen under one
+    lock, so no two workers get the same job."""
+    lanes = tuple(lanes)
+    cutoff = time.time() - older_than
+    return _jobs(settings).take(
+        lambda j: j["status"] == "queued" and lane(j) in lanes
+        and float(j.get("updated_at") or j.get("created_at") or 0) <= cutoff,
+        lambda j: dict(j, status="running", started_at=time.time(), worker=worker,
+                       tries=int(j.get("tries", 0)) + 1),
+        order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, j.get("id", 0)))
+
+
+def run_next(settings, brain, worker: str = "") -> Optional[Dict[str, Any]]:
     """Give the oldest queued job to its model. Returns the finished job, or None if nothing waits."""
-    store = _jobs(settings)
-    queued = [j for j in store.all() if j["status"] == "queued"]
-    if not queued:
+    job = claim(settings, worker)
+    if job is None:
         return None
-    job = queued[0]
-    model = getattr(brain, "models", {}).get(job["tier"], job["tier"])
-    store.update(job["id"], lambda j: dict(j, status="running", started_at=time.time(), model=model))
-    log(settings, job, "running", f"{model} is working on: {job['title']}", model)
+    return run_job(settings, brain, job, worker)
+
+
+def run_job(settings, brain, job: Dict[str, Any], worker: str = "") -> Dict[str, Any]:
+    """Run one job that a worker has already claimed, and keep what the model wrote."""
+    store = _jobs(settings)
+    used_tier = lane(job)
+    model = getattr(brain, "models", {}).get(used_tier, used_tier)
+    store.update(job["id"], lambda j: dict(j, status="running", model=model, worker=worker or j.get("worker", "")))
+    job = dict(job, worker=worker or job.get("worker", ""))
+    who = f"{worker} ({model})" if worker else model
+    log(settings, job, "running", f"{who} is working on: {job['title']}", model)
     prompt = PROMPTS[job["kind"]].format(**{k: v for k, v in job["inputs"].items()})
     key = getattr(brain, "key", "")
-    used_tier = job["tier"]
     started = time.time()
 
     def took() -> str:
@@ -209,6 +286,16 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
             return done
     model = getattr(brain, "models", {}).get(used_tier, model)  # the model that answered
     text = redact(out.strip(), key)[:MAX_OUT]
+    if job["kind"] == "draft":
+        why = draft_ok(job, text)
+        if why and int(job.get("tries", 1)) < MAX_DRAFT_TRIES:
+            # never keep a reminder with a wrong figure: hand it to the next free worker
+            again = store.update(job["id"], lambda j: dict(j, status="queued", error=f"{model}: {why}"))
+            log(settings, job, "queued", f"{model} {why}; handing it to another worker", model)
+            return again
+        if why:
+            text = job["inputs"]["text"]  # keep Office's own wording, which is known to be right
+            log(settings, job, "running", f"{model} {why} again; keeping the original wording", model)
     fell_back = used_tier != job["tier"]
     done = store.update(job["id"], lambda j: dict(
         j, status="done", output=text, model=model, finished_at=time.time(), fell_back=fell_back,
@@ -218,6 +305,7 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     return done
 
 
+MAX_DRAFT_TRIES = 2  # a reworded reminder that drops the invoice or amount gets one more worker
 MAX_HARD_TRIES = 3  # a plan Nemotron had to write goes back to the hard model at most this many times
 
 
@@ -263,7 +351,8 @@ def now_line(settings) -> str:
     done = [j for j in js if j["status"] == "done"]
     if running:
         j = running[-1]
-        return f"{j['model'] or j['tier']} is working on: {j['title']}. {len(queued)} more waiting, {len(done)} done."
+        who = ", ".join(f"{r.get('worker') or r['model'] or r['tier']} on #{r['id']}" for r in running[-6:])
+        return (f"{len(running)} worker(s) busy: {who}. {len(queued)} more waiting, {len(done)} done.")
     if queued:
         return f"{len(queued)} job(s) waiting for a model, {len(done)} done."
     return f"The models are idle. {len(done)} job(s) done so far."

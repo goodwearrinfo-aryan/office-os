@@ -29,6 +29,27 @@ from typing import Any, Callable, Dict, List, Optional
 from .store import agency_root
 
 ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
+# Office never spends money on models: the brain only talks to NVIDIA's free NIM API, or to a
+# NIM container on this machine. Any other address (a paid OpenAI-style service, say) is refused
+# and the free endpoint is used instead.
+FREE_HOSTS = ("integrate.api.nvidia.com",)
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def free_endpoint(url: str):
+    """Return (endpoint to use, refused host or ""). Only NVIDIA's NIM API, over https, or a
+    NIM on this machine is allowed."""
+    from urllib.parse import urlparse
+    try:
+        u = urlparse((url or "").strip())
+    except ValueError:
+        return ENDPOINT, (url or "")[:80]
+    host = (u.hostname or "").lower()
+    if u.scheme == "https" and (host in FREE_HOSTS or host.endswith(".api.nvidia.com")):
+        return url.strip(), ""
+    if u.scheme in ("http", "https") and host in LOCAL_HOSTS:
+        return url.strip(), ""
+    return ENDPOINT, host or (url or "")[:80]
 # Checked Dec 24 2026 against NVIDIA's catalog pages; the old Nemotron Super 49B
 # id now answers 410 (retired). If a model answers 404 or 410, the next one in
 # its tier's list is tried, so a retirement doesn't stop the office.
@@ -63,6 +84,52 @@ GONE = (404, 410)
 # the next model in the tier is tried, each with its own time limit.
 BUSY = (408, 429, 500, 502, 503, 504)
 DEFAULT_DAILY_CALLS = 200
+# NVIDIA's free API allows about 40 requests a minute per key. Every worker in this process
+# shares one gate kept a little under that, so running many workers at once never trips it.
+DEFAULT_RPM = 36
+COOL_429 = 20  # seconds every worker waits after NVIDIA says "too many requests"
+
+
+class RateGate:
+    """At most `rpm` calls in any 60 seconds, shared by every worker thread in this process."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep):
+        import threading
+        self.clock, self.sleep = clock, sleep
+        self.lock = threading.Lock()
+        self.sent: List[float] = []
+        self.quiet_until = 0.0
+        self.waited = 0.0  # seconds spent waiting in all, for the dashboard
+
+    def wait(self, rpm: int) -> float:
+        """Block until one more call fits. Returns the seconds waited."""
+        waited = 0.0
+        while True:
+            with self.lock:
+                now = self.clock()
+                self.sent = [t for t in self.sent if now - t < 60]
+                pause = max(self.quiet_until - now, 0.0)
+                if not pause and len(self.sent) < max(1, rpm):
+                    self.sent.append(now)
+                    self.waited += waited
+                    return waited
+                if not pause:
+                    pause = 60 - (now - self.sent[0]) + 0.05
+            pause = min(max(pause, 0.05), 60.0)
+            self.sleep(pause)
+            waited += pause
+
+    def cool(self, secs: float = COOL_429) -> None:
+        with self.lock:
+            self.quiet_until = max(self.quiet_until, self.clock() + secs)
+
+    def in_last_minute(self) -> int:
+        with self.lock:
+            now = self.clock()
+            return sum(1 for t in self.sent if now - t < 60)
+
+
+GATE = RateGate()
 TIMEOUT = 60
 
 Transport = Callable[[str, Dict[str, str], Dict[str, Any]], Dict[str, Any]]
@@ -188,7 +255,12 @@ class Brain:
             self.cap = int(env.get("OFFICE_NIM_DAILY_CALLS", DEFAULT_DAILY_CALLS))
         except ValueError:
             self.cap = DEFAULT_DAILY_CALLS
-        self.endpoint = env.get("OFFICE_NIM_ENDPOINT", ENDPOINT)
+        try:
+            self.rpm = max(1, int(env.get("OFFICE_NIM_RPM", DEFAULT_RPM)))
+        except ValueError:
+            self.rpm = DEFAULT_RPM
+        self.gate = GATE
+        self.endpoint, self.endpoint_refused = free_endpoint(env.get("OFFICE_NIM_ENDPOINT", ENDPOINT))
         # Nemotron 3.5 models think before answering; quick calls don't need it, and with
         # thinking on, a short max_tokens can be spent before any answer is written.
         self.fast_thinking = env.get("OFFICE_NIM_FAST_THINKING", "off").strip().lower() in ("on", "1", "true")
@@ -379,10 +451,35 @@ class Brain:
     def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str,
               limit: Optional[float] = None) -> Dict[str, Any]:
         if self._default_transport:
+            self.gate.wait(self.rpm)
             total = min(limit, self.timeouts[tier]) if limit else self.timeouts[tier]
             per_read = min(self.idle[tier], total) if body.get("stream") else total
-            return _http(self.endpoint, headers, body, timeout=per_read, total=total)
+            try:
+                return _http(self.endpoint, headers, body, timeout=per_read, total=total)
+            except BrainError as exc:
+                if exc.code == 429:
+                    self.gate.cool()  # every worker in this process slows down, not just this one
+                raise
         return self.transport(self.endpoint, headers, body)
+
+    def worker_models(self, tier: str, most: int = 12) -> List[str]:
+        """Every chat model NIM serves to this key that suits a tier, best first: the crew gives
+        each one its own worker. Before the first model check, the tier's usual chain."""
+        prefs = HARD_PREFERENCES if tier == "hard" else FAST_PREFERENCES
+        served = [m for m in self.served() if not any(k in m.lower() for k in SKIP_KINDS)]
+        out: List[str] = []
+        first = self.models[tier]
+        if not served or first in served:
+            out.append(first)
+        for pat in prefs:
+            for m in sorted(served):
+                if pat in m.lower() and m not in out:
+                    out.append(m)
+        if tier == "fast":  # the rest of what NIM serves still gets work: easy jobs suit any model
+            out += [m for m in sorted(served) if m not in out]
+        if not served:
+            out += [m for m in self.chain(tier) if m not in out]
+        return out[:max(1, most)]
 
     def chat_json(self, messages: List[Dict[str, str]], tier: str = "fast", purpose: str = "",
                   max_tokens: int = 600) -> Dict[str, Any]:

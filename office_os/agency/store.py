@@ -92,6 +92,23 @@ class Store:
             self._write(data)
             return new
 
+    def take(self, pick: Callable[[Dict[str, Any]], bool],
+             change: Callable[[Dict[str, Any]], Dict[str, Any]],
+             order: Optional[Callable[[Dict[str, Any]], Any]] = None) -> Optional[Dict[str, Any]]:
+        """Find the first item `pick` accepts and apply `change`, both under one lock, so two
+        workers can never take the same item. Items go oldest first unless `order` says otherwise."""
+        with self._locked():
+            data = self._read()
+            items = sorted(data["items"].values(), key=order or (lambda i: i.get("id", 0)))
+            for item in items:
+                if pick(item):
+                    new = change(dict(item))
+                    new["updated_at"] = time.time()
+                    data["items"][str(item["id"])] = new
+                    self._write(data)
+                    return new
+            return None
+
     def find(self, **match: Any) -> List[Dict[str, Any]]:
         return [i for i in self.all() if all(i.get(k) == v for k, v in match.items())]
 

@@ -134,7 +134,7 @@ def accounting_more():
         side = gr.Radio(["invoice", "bill"], value="invoice", label="Who owes")
         age = gr.JSON(label="Aging")
         gr.Button("Show aging").click(_safe(lambda k: acct.aging(S, k)), side, age)
-        bank2 = gr.File(label="Bank statement (CSV) to match against open invoices and bills", type="filepath")
+        bank2 = gr.File(label="Bank statement (CSV or Excel) to match against open invoices and bills", type="filepath")
         m = gr.JSON(label="Matched receipts and payments (each waits on Approvals)")
         gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
         rem = gr.JSON(label="Reminders")
@@ -313,7 +313,7 @@ with gr.Blocks(title="Office") as demo:
                 try_txt, try_out)
     with gr.Tab("Accounting"):
         with gr.Row():
-            bank = gr.File(label="Bank statement (CSV)", type="filepath")
+            bank = gr.File(label="Bank statement (CSV or Excel, as the bank exports it)", type="filepath")
             books = gr.File(label="Books export (CSV)", type="filepath")
         ask = gr.Checkbox(label="Put suggested journal entries on the Approvals tab", value=False)
         recon_out = gr.JSON(label="Reconciliation")

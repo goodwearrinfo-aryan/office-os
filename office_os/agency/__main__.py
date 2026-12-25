@@ -116,7 +116,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.cmd == "release-decide":
             _print(releases.decide(s, args.id, args.verb == "approve", args.said, who, args.override))
         elif args.cmd == "reconcile":
-            bank = accounting.read_lines(Path(args.bank).read_text(), "bank")
+            from . import bankfile
+            bank = bankfile.lines_from(args.bank)
             books = accounting.read_lines(Path(args.books).read_text(), "books")
             out = accounting.reconcile(bank, books, args.window)
             if args.ask:

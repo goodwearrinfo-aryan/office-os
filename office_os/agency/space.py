@@ -99,9 +99,11 @@ def whatsapp_summary(settings) -> Dict[str, Any]:
 
 def reconcile_files(settings, bank_path: str, books_path: str, ask: bool = False) -> Dict[str, Any]:
     from . import accounting
-    bank = accounting.read_lines(Path(bank_path).read_text(), "bank")
+    from . import bankfile
+    statement = bankfile.read_statement(bank_path)  # bank exports as they come: header rows, Dr/Cr, Excel
     books = accounting.read_lines(Path(books_path).read_text(), "books")
-    out = accounting.reconcile(bank, books)
+    out = accounting.reconcile(statement["lines"], books)
+    out["statement"] = bankfile.summary(statement)
     if ask:
         out["checks"] = [c["id"] for c in accounting.ask_to_post(settings, out)]
     return out

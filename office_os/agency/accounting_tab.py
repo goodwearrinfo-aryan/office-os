@@ -32,8 +32,12 @@ def aging(settings, kind: str = "invoice", as_of: str = "") -> Dict[str, Any]:
 
 def match_bank(settings, bank_path: str) -> Dict[str, Any]:
     from pathlib import Path
-    from .accounting import read_lines
-    return apar.match_receipts(settings, read_lines(Path(bank_path).read_text(), "bank"))
+    from . import bankfile
+    statement = bankfile.read_statement(bank_path)
+    out = apar.match_receipts(settings, statement["lines"])
+    if isinstance(out, dict):
+        out["statement"] = bankfile.summary(statement)
+    return out
 
 
 def draft_reminders(settings, as_of: str = "", sender: str = "Good Wearr") -> Dict[str, Any]:

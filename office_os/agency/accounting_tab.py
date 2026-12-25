@@ -1,0 +1,113 @@
+"""What the dashboard's Accounting tab calls: thin wrappers that take file paths
+and form values and return JSON-ready results. Every write goes through a check
+on the Approvals tab; nothing here posts, pushes or sends on its own."""
+from __future__ import annotations
+
+import os
+from datetime import date
+from typing import Any, Dict, Optional
+
+from . import apar, close, expenses, invoices, reports
+from . import ledger as L
+from .accounting import AccountingError, parse_date
+
+
+def _day(text: Any) -> date:
+    return parse_date(text) if text else date.today()
+
+
+def capture_file(settings, path: str, kind: str = "bill") -> Dict[str, Any]:
+    brain = None
+    if os.environ.get("NVIDIA_API_KEY"):
+        from .brain import Brain
+        brain = Brain(settings)
+    return invoices.capture_and_ask(settings, path, kind=kind, brain=brain)
+
+
+def aging(settings, kind: str = "invoice", as_of: str = "") -> Dict[str, Any]:
+    return apar.aging(settings, kind, _day(as_of))
+
+
+def match_bank(settings, bank_path: str) -> Dict[str, Any]:
+    from pathlib import Path
+    from .accounting import read_lines
+    return apar.match_receipts(settings, read_lines(Path(bank_path).read_text(), "bank"))
+
+
+def draft_reminders(settings, as_of: str = "", sender: str = "Good Wearr") -> Dict[str, Any]:
+    made = apar.reminders(settings, _day(as_of), sender=sender)
+    return {"drafted": len(made), "checks": [c["id"] for c in made],
+            "note": "Each reminder waits on the Approvals tab. Nothing is sent from here."}
+
+
+def report(settings, name: str, start: str = "", end: str = "", month: str = "") -> Dict[str, Any]:
+    end_d = _day(end)
+    start_d = _day(start) if start else date(end_d.year if end_d.month >= 4 else end_d.year - 1, 4, 1)
+    if name == "trial balance":
+        return reports.trial_balance(settings, end_d)
+    if name == "profit and loss":
+        return reports.profit_and_loss(settings, start_d, end_d)
+    if name == "balance sheet":
+        return reports.balance_sheet(settings, end_d)
+    if name == "cash flow":
+        return reports.cash_flow(settings, start_d, end_d)
+    if name == "GST summary":
+        return reports.gst_summary(settings, month or end_d.strftime("%Y-%m"))
+    raise AccountingError(f"no report called {name!r}")
+
+
+REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
+
+
+def month_close(settings, month: str, ask_entries: bool = False) -> Dict[str, Any]:
+    res = close.checklist(settings, month)
+    out = {k: v for k, v in res.items() if k != "suggested"}
+    if ask_entries:
+        out["checks"] = [c["id"] for c in close.ask_suggested(settings, res)]
+    return out
+
+
+def submit_expense(settings, employee: str, day: str, amount: str, category: str, description: str,
+                   receipt: Optional[str] = None) -> Dict[str, Any]:
+    category = category or expenses.categorize(description) or ""
+    return expenses.submit(settings, {"employee": employee, "date": day, "amount": amount, "category": category,
+                                      "description": description, "receipt": receipt or ""})
+
+
+def connectors_status(env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Which apps have their settings filled in. Names of missing variables only, never values."""
+    from .connectors import CONNECTORS, make
+    from .connectors.base import ConnectorError
+    env = dict(os.environ if env is None else env)
+    out = {}
+    for name in CONNECTORS:
+        try:
+            make(name, env)
+            out[name] = "ready"
+        except ConnectorError as exc:
+            out[name] = str(exc)
+        except ValueError as exc:
+            out[name] = str(exc)
+    return out
+
+
+def ledger_summary(settings) -> Dict[str, Any]:
+    led = L.Ledger(settings)
+    return {"vouchers": len(led.vouchers.all()), "invoices": len(led.documents("invoice")),
+            "bills": len(led.documents("bill")), "expense_claims": len(led.documents("expense")),
+            "locked_months": led.locked()}
+
+
+def carry_out(settings) -> Dict[str, Any]:
+    """Do every approved accounting step once (booking, locking, pushing to an app)."""
+    from .accounting_runner import carry_out as run
+    return run(settings)
+
+
+def push_to_app(settings, connector: str, voucher_id: Any) -> Dict[str, Any]:
+    """Ask to send one booked voucher into an app. It goes only after a yes on Approvals."""
+    from .connectors import ask_push
+    row = L.Ledger(settings).vouchers.get(int(voucher_id))
+    if not row:
+        raise AccountingError(f"no booked voucher #{voucher_id}")
+    return ask_push(settings, connector, L.Voucher.from_dict(row))

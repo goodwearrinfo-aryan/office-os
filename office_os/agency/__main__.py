@@ -78,6 +78,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("reconcile"); p.add_argument("bank"); p.add_argument("books")
     p.add_argument("--window", type=int, default=3); p.add_argument("--ask", action="store_true")
     p = sub.add_parser("gst"); p.add_argument("invoices")
+    sub.add_parser("accounting-run")
     p = sub.add_parser("whatsapp-webhook"); p.add_argument("--port", type=int, default=4790)
     p.add_argument("--host", default="127.0.0.1")
     p = sub.add_parser("approvers"); p.add_argument("--port", type=int, default=4791)
@@ -124,6 +125,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.cmd == "gst":
             with open(args.invoices, newline="") as fh:
                 _print(accounting.check_invoices(csv.DictReader(fh)))
+        elif args.cmd == "accounting-run":
+            from .accounting_runner import carry_out
+            _print(carry_out(s))
         elif args.cmd == "whatsapp-webhook":
             from .brain import Brain
             from .whatsapp import AgentConfig, CloudAPISender, WhatsAppAgent, serve_webhook

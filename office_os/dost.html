@@ -18,6 +18,12 @@
   .buttons button { border-radius: 12px; border: 1px solid var(--line); padding: 3px 10px; background: none; }
   form#say { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px; display: flex; gap: 8px;
              max-width: 720px; margin: 0 auto; background: Canvas; border-top: 1px solid var(--line); }
+  #drafts-box { margin-top: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  .card .title { font-weight: 600; }
+  .card textarea { width: 100%; box-sizing: border-box; min-height: 120px; font: inherit; margin-top: 6px;
+                   padding: 6px; border-radius: 8px; border: 1px solid var(--line); }
+  .card button.primary { font-weight: 600; }
   #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -28,6 +34,11 @@
   <span class="muted">Talking to Dost needs a token with the approve scope, because your messages are your own words.</span>
   <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:240px"> <button>Use token</button>
 </form>
+<section id="drafts-box" hidden>
+  <h2 style="font-size:16px;margin:0">Waiting for your yes</h2>
+  <div class="muted">Approving records your yes on exactly these words. Nothing is sent from this page.</div>
+  <div id="drafts"></div>
+</section>
 <div id="log"></div>
 <form id="say"><input id="text" placeholder="Message Dost" autocomplete="off" maxlength="2000"><button>Send</button></form>
 
@@ -73,6 +84,48 @@ async function inbox() {
   });
   await call("POST", "/api/dost/outbox/ack", { ids: msgs.map((m) => m.id) });
 }
+// Drafts that wait for your yes: read them in full, change them, approve or decline.
+function div(cls, text) { const d = document.createElement("div"); if (cls) d.className = cls; if (text !== undefined) d.textContent = text; return d; }
+function draftCard(d) {
+  const card = div("card"); card.dataset.id = d.id;
+  card.appendChild(div("title", (d.task_title || d.task_id) + " · draft #" + d.id + " (" + d.kind + ")"));
+  card.appendChild(div("muted", "To: " + d.to_addr + (d.cc ? "   Cc: " + d.cc : "")));
+  if (d.subject) card.appendChild(div("muted", "Subject: " + d.subject));
+  const body = document.createElement("textarea"); body.value = d.body; body.maxLength = 20000; card.appendChild(body);
+  const note = div("muted"); const row = div("buttons");
+  const mk = (label, cls) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (cls) b.className = cls; row.appendChild(b); return b; };
+  const approve = mk("Approve", "primary"), save = mk("Save changes"), decline = mk("Decline");
+  save.disabled = true;
+  body.addEventListener("input", () => {
+    const changed = body.value !== d.body; card.dataset.dirty = changed ? "1" : "";
+    save.disabled = !changed; approve.disabled = changed;
+    note.textContent = changed ? "Save your changes first, then approve the new words." : "";
+  });
+  const act = async (fn) => {
+    [approve, save, decline].forEach((b) => (b.disabled = true));
+    try { note.textContent = await fn(); card.dataset.dirty = ""; setTimeout(drafts, 1500); }
+    catch (e) { note.textContent = "Not done: " + e.message; [approve, decline].forEach((b) => (b.disabled = false)); }
+  };
+  approve.addEventListener("click", () => act(async () => {
+    await call("POST", "/api/dost/drafts/" + d.id + "/approve", { owner_said: "Approved on the Dost page", revision: d.revision });
+    return "Approved. It goes out only through the office's own sender.";
+  }));
+  save.addEventListener("click", () => act(async () => {
+    await call("POST", "/api/dost/drafts/" + d.id + "/edit", { body: body.value });
+    return "Saved. Look it over once more, then approve.";
+  }));
+  decline.addEventListener("click", () => act(async () => {
+    await call("POST", "/api/dost/drafts/" + d.id + "/decline", { owner_said: "Declined on the Dost page" });
+    return "Declined. The text is kept on the task.";
+  }));
+  card.appendChild(row); card.appendChild(note);
+  return card;
+}
+async function drafts() {
+  if (document.querySelector('#drafts .card[data-dirty="1"]')) return;   // never throw away words being edited
+  const list = await call("GET", "/api/dost/drafts?status=waiting");
+  $("drafts").replaceChildren(...list.map(draftCard)); $("drafts-box").hidden = !list.length;
+}
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -80,7 +133,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await drafts(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

@@ -13,7 +13,8 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
     html = api._dost_html().decode()
     assert "<title>Dost</title>" in html
     assert "innerHTML" not in html and "eval(" not in html
-    for path in ("/api/dost/chat", "/api/dost/outbox", "/api/dost/outbox/ack", "/api/dost/say"):
+    for path in ("/api/dost/chat", "/api/dost/outbox", "/api/dost/outbox/ack", "/api/dost/say",
+                 "/api/dost/drafts?status=waiting", "/approve", "/edit", "/decline"):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -57,6 +58,40 @@ def test_beyond_loopback_even_reading_needs_a_token(office, live):  # noqa: F811
     base = live(dataclasses.replace(office, host="0.0.0.0"))
     assert call(base + "/dost")[0] == 200            # the page itself, so the token form can show
     assert call(base + "/api/dost/chat")[0] == 401
+
+
+def test_drafts_on_the_page_wait_for_his_yes_on_the_words_he_saw(office, live):  # noqa: F811
+    base = live(office)
+    owner = {"Authorization": "Bearer " + auth.add_token(office, "aryan", "read,submit,approve")}
+    bot = {"Authorization": "Bearer " + auth.add_token(office, "dost-bot", "read,submit")}
+    t = dost.create(office, "Reply to the landlord")
+    d = dost.add_draft(office, t["id"], "email", "landlord@example.com", "Hi, the boiler is fixed.", "Boiler")
+    status, body, _ = call(base + "/api/dost/drafts?status=waiting")
+    shown = json.loads(body)
+    assert status == 200 and [x["id"] for x in shown] == [d["id"]]
+    assert shown[0]["task_title"] == "Reply to the landlord" and shown[0]["revision"] == 1
+    # only his own token can say yes
+    assert call(base + f"/api/dost/drafts/{d['id']}/approve", "POST",
+                {"owner_said": "Approved on the Dost page", "revision": 1}, headers=bot)[0] == 403
+    # he changes the words: the yes must be on the new revision
+    status, body, _ = call(base + f"/api/dost/drafts/{d['id']}/edit", "POST",
+                           {"body": "Hi, the boiler is fixed. Thanks!"}, headers=owner)
+    assert status == 200 and json.loads(body)["revision"] == 2
+    status, body, _ = call(base + f"/api/dost/drafts/{d['id']}/approve", "POST",
+                           {"owner_said": "Approved on the Dost page", "revision": 1}, headers=owner)
+    assert status != 200 and "changed since you saw it" in json.loads(body)["error"]
+    status, body, _ = call(base + f"/api/dost/drafts/{d['id']}/approve", "POST",
+                           {"owner_said": "Approved on the Dost page", "revision": 2}, headers=owner)
+    out = json.loads(body)
+    assert status == 200 and out["status"] == "approved" and out["body"].endswith("Thanks!")
+    assert json.loads(call(base + "/api/dost/drafts?status=waiting")[1]) == []
+    # a second draft he turns down keeps its text
+    d2 = dost.add_draft(office, t["id"], "email", "landlord@example.com", "One more thing.")
+    status, body, _ = call(base + f"/api/dost/drafts/{d2['id']}/decline", "POST",
+                           {"owner_said": "Declined on the Dost page"}, headers=owner)
+    assert json.loads(body)["status"] == "declined" and json.loads(body)["body"] == "One more thing."
+    said = [u["text"] for u in dost.get(office, t["id"])["updates"]]
+    assert f"Draft #{d['id']} approved (you said: Approved on the Dost page)" in said
 
 
 @pytest.fixture(autouse=True)

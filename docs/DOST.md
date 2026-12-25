@@ -204,6 +204,15 @@ private addresses, never types passwords or codes, a step cap and a log.
 A resumed job opens the page it stopped on again in a fresh browser, so the
 brain types again anything it had typed before the stop.
 
+## On the dashboard
+
+The Office OS dashboard (`office_os serve`) shows Dost's side too: what's ready
+for the owner (each question with its answers), drafts waiting for his yes
+with who they go to and their text, the tasks under way, waiting or stopped,
+scheduled tasks, watches and reminders, and today's brief. It only shows them:
+answering and approving go through Dost, with his words. Beyond loopback these
+reads need a token, like every other read.
+
 ## What comes next
 
 Next: the office brain's own agents raising Dost questions and drafts through

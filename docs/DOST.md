@@ -57,6 +57,10 @@ with who it goes to and its whole text. It waits on the task until he decides.
 * Changing a draft, even after a yes, puts it back to waiting.
 * `decline` and `withdraw` keep the text. Nothing is deleted.
 * A task can't be closed or proposed done while a draft on it still waits.
+* When the office's own sender has sent an approved draft, it records that with
+  `dost_draft_sent` (the draft id and the revision he approved). Only an
+  approved draft at that revision can be marked `sent`; the task's timeline
+  then says it went out, and the weekly review counts it.
 
 ## The owner's word
 

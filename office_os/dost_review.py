@@ -99,8 +99,10 @@ def build(g: Dict[str, Any]) -> str:
             parts.append(f"{t['title']} ({why}, {_ago(g['now'] - t['updated_at'])})")
         lines.append("Longest stopped or waiting: " + "; ".join(parts) + ".")
     if g["decided"]:
-        yes = sum(1 for d in g["decided"] if d["status"] == "approved")
-        lines.append(f"Drafts: you approved {yes} and declined {len(g['decided']) - yes}.")
+        yes = sum(1 for d in g["decided"] if d["status"] in ("approved", "sent"))
+        went = sum(1 for d in g["decided"] if d["status"] == "sent")
+        lines.append(f"Drafts: you approved {yes} and declined {len(g['decided']) - yes}"
+                     + (f"; {went} went out." if went else "."))
     if g["runs"]:
         sched = [r for r in g["runs"] if r["kind"] == "routine"]
         met = [r for r in g["runs"] if r["kind"] == "watch" and r["state"] == "ended"]

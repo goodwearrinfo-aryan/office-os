@@ -1,3 +1,4 @@
+import pytest
 import io
 import json
 import time
@@ -62,3 +63,10 @@ def test_surfaces(office):
     out = io.StringIO()
     code = dost_api.cli(office, ["doctor", "--json"], out)
     assert code in (0, 1) and json.loads(out.getvalue())["checks"]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    # tools.call allows 30 acting calls a minute per caller name; these tests share names.
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

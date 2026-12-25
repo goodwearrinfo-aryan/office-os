@@ -1,3 +1,4 @@
+import pytest
 import io
 
 from office_os import api, auth, dost, dost_api, dost_chat, dost_memory, dost_review, dost_routines, think
@@ -96,3 +97,10 @@ def test_surfaces(office):
     out = io.StringIO()
     assert dost_api.cli(office, ["say", "what", "needs", "me"], out) == 0
     assert out.getvalue().startswith("Nothing needs you")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    # tools.call allows 30 acting calls a minute per caller name; these tests share names.
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

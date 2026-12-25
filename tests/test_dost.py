@@ -333,3 +333,30 @@ def test_main_passes_dost_options_through(office, monkeypatch, capsys):
     assert dost.board(office)["working"][0]["priority"] == "high"
     with pytest.raises(SystemExit):
         main_mod.main(["status", "--bogus"])
+
+
+def test_only_an_approved_draft_at_its_revision_can_be_marked_sent(office):
+    t = dost.create(office, "Reply")
+    d = dost.add_draft(office, t["id"], "email", "sam@example.com", "See you at 3.")
+    with pytest.raises(dost.DostError):
+        dost.mark_sent(office, d["id"], 1, "sender")                  # not approved yet
+    dost.decide_draft(office, d["id"], True, SAID)
+    with pytest.raises(dost.DostError):
+        dost.mark_sent(office, d["id"], 2, "sender")                  # not the revision he approved
+    s = dost.mark_sent(office, d["id"], 1, "mail-sender", "message 18c2")
+    assert s["status"] == "sent"
+    assert dost.get(office, t["id"])["updates"][-1]["text"] == \
+        "Draft #1 went out to sam@example.com (message 18c2)"
+    assert dost.mark_sent(office, d["id"], 1, "mail-sender")["status"] == "sent"   # reporting twice is fine
+    with pytest.raises(dost.DostError):
+        dost.edit_draft(office, d["id"], body="changed")
+    bot = _principal(auth.READ, auth.SUBMIT)
+    e = dost.add_draft(office, t["id"], "message", "Sam", "hi")
+    assert api.route(office, "POST", f"/api/dost/drafts/{e['id']}/sent", {}, {"revision": 1}, bot)[0] == 400
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    # tools.call allows 30 acting calls a minute per caller name; these tests share names.
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

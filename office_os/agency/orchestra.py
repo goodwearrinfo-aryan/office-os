@@ -83,7 +83,7 @@ def add(settings, kind: str, title: str, inputs: Dict[str, Any], ref: str) -> Op
 
 def plan(settings, watch_results: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Queue the jobs Office should give the models now. Returns the new ones."""
-    made = []
+    made = list(requeue_fallbacks(settings))
     for piece in comparison.THEIRS:
         s = comparison.score(piece, comparison.evidence_tests(piece))
         if s["gaps"]:
@@ -146,11 +146,46 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
             return done
     model = getattr(brain, "models", {}).get(used_tier, model)  # the model that answered
     text = redact(out.strip(), key)[:MAX_OUT]
-    done = store.update(job["id"], lambda j: dict(j, status="done", output=text, model=model,
-                                                  finished_at=time.time()))
+    fell_back = used_tier != job["tier"]
+    done = store.update(job["id"], lambda j: dict(
+        j, status="done", output=text, model=model, finished_at=time.time(), fell_back=fell_back,
+        hard_tries=int(j.get("hard_tries", 0)) + (1 if job["tier"] == "hard" else 0)))
     first = text.splitlines()[0] if text else "(no words)"
     log(settings, job, "done", f"{model} finished: {first}", model)
     return done
+
+
+MAX_HARD_TRIES = 3  # a plan Nemotron had to write goes back to Kimi at most this many times
+
+
+def wrote_by_fallback(job: Dict[str, Any], fast_models=()) -> bool:
+    """True if a hard job was finished by the fast tier instead. Jobs from before the
+    fell_back mark are recognised by the model that answered."""
+    if job.get("tier") != "hard" or job.get("status") != "done":
+        return False
+    if "fell_back" in job:
+        return bool(job["fell_back"])
+    from .brain import DEFAULT_FAST, DEFAULT_FAST_FALLBACKS
+    return job.get("model", "") in set((DEFAULT_FAST,) + DEFAULT_FAST_FALLBACKS + tuple(fast_models))
+
+
+def requeue_fallbacks(settings, fast_models=(), force: bool = False) -> List[Dict[str, Any]]:
+    """Give plans that Nemotron wrote in Kimi's place back to Kimi.
+
+    Nemotron's plan is kept (as `fallback_output`) and shown until Kimi's arrives. Without
+    `force`, a plan goes back at most MAX_HARD_TRIES times, so a Kimi that never finishes
+    doesn't use up the day's calls; the "Re-run with Kimi" button passes force."""
+    store, again = _jobs(settings), []
+    for job in store.all():
+        if not wrote_by_fallback(job, fast_models):
+            continue
+        if not force and int(job.get("hard_tries", 1)) >= MAX_HARD_TRIES:
+            continue
+        j = store.update(job["id"], lambda j: dict(
+            j, status="queued", fallback_output=j.get("output", ""), fell_back=False, error=""))
+        log(settings, j, "queued", f"Back to {j['tier']} tier: {j['title']}")
+        again.append(j)
+    return again
 
 
 def jobs(settings, limit: int = 30) -> List[Dict[str, Any]]:

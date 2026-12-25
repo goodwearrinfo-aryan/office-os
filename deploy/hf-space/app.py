@@ -113,6 +113,7 @@ with gr.Blocks(title="Office") as demo:
         with gr.Row():
             plan_btn = gr.Button("Find work for the models")
             run_btn = gr.Button("Run one job now", variant="primary")
+            kimi_btn = gr.Button("Re-run with Kimi")
         m_msg = gr.Markdown()
         act = gr.Dataframe(headers=["When", "Model", "Job", "Status", "What it's doing"],
                            value=space.activity_rows(S), interactive=False, label="Live log")
@@ -122,6 +123,8 @@ with gr.Blocks(title="Office") as demo:
         plan_btn.click(lambda: (space.models_now(S), space.activity_rows(S), space.job_rows(S),
                                 space.plan_jobs(S, check_pages=True)), None, m_outs)
         run_btn.click(run_one, None, m_outs)
+        kimi_btn.click(lambda: (space.models_now(S), space.activity_rows(S), space.job_rows(S),
+                                space.rerun_with_kimi(S)), None, m_outs)
         gr.Timer(60).tick(models_tick, None, m_outs)
     with gr.Tab("Approvals"):
         approvals_tab()

@@ -212,14 +212,32 @@ def activity_rows(settings) -> List[List[Any]]:
 
 def job_rows(settings) -> List[List[Any]]:
     from . import orchestra
-    return [[j["id"], j["kind"], j["title"], j["status"], j.get("model", ""),
-             (j.get("output") or j.get("error") or "")[:600]] for j in orchestra.jobs(settings)]
+    rows = []
+    for j in orchestra.jobs(settings):
+        said = j.get("output") or j.get("error") or ""
+        if j["status"] in ("queued", "running") and j.get("fallback_output"):
+            said = "Waiting for Kimi. Nemotron's version for now: " + j["fallback_output"]
+        elif orchestra.wrote_by_fallback(j):
+            said = "Nemotron wrote this because Kimi didn't finish: " + said
+        rows.append([j["id"], j["kind"], j["title"], j["status"], j.get("model", ""), said[:600]])
+    return rows
 
 
 def plan_jobs(settings, check_pages: bool = False) -> str:
     from . import orchestra, watch
     made = orchestra.plan(settings, watch.check(settings) if check_pages else None)
     return f"Queued {len(made)} new job(s)." if made else "Nothing new to queue."
+
+
+def rerun_with_kimi(settings, env: Optional[Dict[str, str]] = None) -> str:
+    """Send every plan that Nemotron wrote in Kimi's place back to Kimi, now."""
+    from . import orchestra
+    fast = Brain(settings, env=env).models.get("fast", "")
+    again = orchestra.requeue_fallbacks(settings, fast_models=(fast,), force=True)
+    if not again:
+        return "No plans are waiting for Kimi: every hard plan so far was written by Kimi itself."
+    return (f"Sent {len(again)} plan(s) back to Kimi. Nemotron's versions stay until Kimi's arrive; "
+            "the live log shows how long each call takes.")
 
 
 def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, transport=None) -> str:

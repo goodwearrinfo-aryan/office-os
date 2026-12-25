@@ -57,3 +57,38 @@ def test_budget_stop_does_not_fall_back(office):
     orchestra.add(office, "upgrade", "Plan x", {"piece": "a", "goal": "b"}, ref="u2")
     brain = Brainy([BudgetExceeded("cap used")])
     assert orchestra.run_next(office, brain)["status"] == "failed" and len(brain.calls) == 1
+
+
+def test_plans_nemotron_wrote_go_back_to_kimi(office):
+    from office_os.agency import space
+    orchestra.add(office, "upgrade", "Plan voice calls", {"piece": "whatsapp", "goal": "add calls"}, ref="u3")
+    brain = Brainy([BrainError("the model took longer than allowed", 408), "1. Nemotron's plan"])
+    job = orchestra.run_next(office, brain)
+    assert job["fell_back"] is True and orchestra.wrote_by_fallback(job)
+    assert "Kimi didn't finish" in space.job_rows(office)[0][5]
+    # the next round of planning sends it back to Kimi, keeping Nemotron's words meanwhile
+    again = orchestra.plan(office)
+    assert [j["ref"] for j in again if j["ref"] == "u3"] == ["u3"]
+    row = space.job_rows(office)
+    assert any("Waiting for Kimi" in r[5] and "Nemotron's plan" in r[5] for r in row)
+    job = orchestra.run_next(office, Brainy(["1. Kimi's plan"]))
+    assert job["status"] == "done" and job["model"] == Brainy.models["hard"] and job["output"] == "1. Kimi's plan"
+    assert job["fell_back"] is False and not orchestra.requeue_fallbacks(office)
+
+
+def test_kimi_retries_are_capped_unless_asked(office):
+    from office_os.agency import space
+    orchestra.add(office, "upgrade", "Plan x", {"piece": "a", "goal": "b"}, ref="u4")
+    for _ in range(orchestra.MAX_HARD_TRIES):
+        orchestra.requeue_fallbacks(office)
+        orchestra.run_next(office, Brainy([BrainError("slow", 408), "1. fast plan"]))
+    assert orchestra.requeue_fallbacks(office) == []  # Kimi had its tries
+    msg = space.rerun_with_kimi(office, env={"NVIDIA_API_KEY": ""})
+    assert msg.startswith("Sent 1 plan")
+    assert space.rerun_with_kimi(office, env={}) .startswith("No plans")
+
+
+def test_old_jobs_without_the_mark_are_recognised(office):
+    j = orchestra.add(office, "upgrade", "Plan y", {"piece": "a", "goal": "b"}, ref="u5")
+    orchestra._jobs(office).update(j["id"], lambda x: dict(x, status="done", model=Brainy.models["fast"]))
+    assert len(orchestra.requeue_fallbacks(office)) == 1

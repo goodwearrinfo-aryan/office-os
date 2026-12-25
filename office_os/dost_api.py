@@ -17,7 +17,7 @@ import sys
 from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import auth, dost
+from . import auth, dost, dost_brief
 from .config import Settings
 
 _SAID = {"type": "string", "minLength": 2, "maxLength": dost.MAX_SAID,
@@ -141,6 +141,14 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              "Read the brain (read-only) for news on tasks Dost sent there: done ones become ready to look "
              "over, failed ones stop.",
              obj({}), lambda s, a, c: dost.sync_brain(s), S, "Follow the brain", False),
+        Tool("dost_brief",
+             "Today's brief, written by code: how many things need the owner and the nearest deadline, "
+             "each ask on its own line, then what's stopped, waiting and done, and the office's news.",
+             obj({}), lambda s, a, c: dost_brief.brief(s), R, "Dost's brief"),
+        Tool("dost_checkin",
+             "Check what's new since the last check-in and queue one message about it, outside quiet "
+             "hours. Nothing new means no message.",
+             obj({}), lambda s, a, c: dost_brief.checkin(s), S, "Dost check-in", False),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -192,6 +200,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_drafts", {k: v for k, v in query.items() if k in ("status", "limit")})
         if rest == ["outbox"]:
             return run("dost_outbox", {k: v for k, v in query.items() if k == "limit"})
+        if rest == ["brief"]:
+            return run("dost_brief", {})
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
     if method == "POST":
         if body is None or not isinstance(body, dict):
@@ -211,6 +221,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_outbox_ack", body)
         if rest == ["sync-brain"]:
             return run("dost_sync_brain", {})
+        if rest == ["checkin"]:
+            return run("dost_checkin", {})
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
     return HTTPStatus.METHOD_NOT_ALLOWED, {"error": "method not allowed"}
 
@@ -252,6 +264,15 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("outbox"); p.add_argument("--ack", action="store_true",
                                                  help="mark what's shown as delivered")
     sub.add_parser("sync-brain")
+    p = sub.add_parser("brief", help="today's brief")
+    p.add_argument("--phrase", action="store_true", help="let Nemotron reword it (facts are checked)")
+    p.add_argument("--queue", action="store_true", help="put it in the outbox (once a day)")
+    sub.add_parser("checkin", help="queue one message about what's new, outside quiet hours")
+    p = sub.add_parser("tick", help="what a timer runs: the morning brief once, then check-ins")
+    p.add_argument("--brief-hour", type=int, default=9); p.add_argument("--phrase", action="store_true")
+    p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
+    p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
+    p.add_argument("--brief-hour", type=int, default=9)
     return ap
 
 
@@ -338,6 +359,23 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
                 dost.ack(s, [m["id"] for m in msgs])
         elif c == "sync-brain":
             out.write(json.dumps(dost.sync_brain(s), indent=2) + "\n")
+        elif c == "brief":
+            b = dost_brief.brief(s, phrase_it=args.phrase, queue=args.queue)
+            out.write(b["text"])
+        elif c == "checkin":
+            r = dost_brief.checkin(s)
+            if r["quiet"]:
+                out.write("Quiet hours: news waits for the next check-in.\n")
+            else:
+                out.write(r.get("text") or "Nothing new since the last check-in.\n")
+        elif c == "tick":
+            r = dost_brief.tick(s, brief_hour=args.brief_hour, phrase_it=args.phrase)
+            if r["brief"]:
+                out.write(r["brief"]["text"])
+            elif r["checkin"] and r["checkin"].get("text"):
+                out.write(r["checkin"]["text"])
+        elif c == "checkin-plist":
+            out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:
         print(f"office-os dost: {exc}", file=sys.stderr)
         return 2

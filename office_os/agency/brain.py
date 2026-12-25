@@ -64,7 +64,7 @@ class BudgetExceeded(BrainError):
 
 TIMED_OUT = 408
 # Settings some models refuse with a 400; the call is then made again without them.
-OPTIONAL_KEYS = ("chat_template_kwargs", "reasoning_effort")
+OPTIONAL_KEYS = ("chat_template_kwargs", "reasoning_effort", "stream_options")
 
 
 def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) -> Dict[str, Any]:
@@ -108,11 +108,26 @@ def read_stream(lines, deadline: float, clock: Callable[[], float] = time.time) 
 
 def _http(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout: float = TIMEOUT,
           total: Optional[float] = None) -> Dict[str, Any]:
+    """POST one chat call. `timeout` is how long the socket may wait for the next bytes;
+    `total` is how long a streamed call may take in all. A timeout says which one ran out
+    and after how long, so a cut-off can be told apart from a slow model."""
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    started = time.time()
+
+    def too_slow() -> BrainError:
+        took = time.time() - started
+        if total and took >= total - 1:
+            return BrainError(f"the model took longer than allowed ({total:.0f} s limit)", TIMED_OUT)
+        return BrainError(f"NIM sent nothing for {timeout:.0f} s, {took:.0f} s into the call", TIMED_OUT)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if body.get("stream"):
-                return read_stream(resp, time.time() + (total or timeout))
+                data = read_stream(resp, started + (total or timeout))
+                ch = data["choices"][0]
+                if not ch["finish_reason"] and not (ch["message"]["content"] or ch["message"]["reasoning_content"]):
+                    raise BrainError(f"NIM closed the stream without an answer, "
+                                     f"{time.time() - started:.0f} s into the call", 502)
+                return data
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         raise BrainError(f"NIM answered {exc.code}", exc.code)
@@ -122,11 +137,12 @@ def _http(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout: floa
         # e.g. a header that can't hold the key; never echo the header itself
         raise BrainError("NVIDIA_API_KEY has a character that can't be sent; check it for spaces or line breaks")
     except TimeoutError:
-        raise BrainError("the model took longer than allowed", TIMED_OUT)
+        raise too_slow()
     except (urllib.error.URLError, OSError) as exc:
         if "timed out" in str(exc).lower():
-            raise BrainError("the model took longer than allowed", TIMED_OUT)
-        raise BrainError(f"couldn't reach NIM: {type(exc).__name__}")
+            raise too_slow()
+        took = time.time() - started
+        raise BrainError(f"couldn't reach NIM: {type(exc).__name__}, {took:.0f} s into the call")
 
 
 class Brain:
@@ -161,6 +177,11 @@ class Brain:
         # finish a plan inside the limit; a model that doesn't take the setting gets asked plainly.
         effort = env.get("OFFICE_NIM_HARD_EFFORT", "low").strip().lower()
         self.hard_effort = "" if effort in ("", "off", "none", "default") else effort
+        # How long a streamed call may wait for the next bytes. A thinking model can go quiet
+        # for minutes, so by default it may stay quiet for the whole call's limit.
+        self.idle = {t: min(secs(f"OFFICE_NIM_{t.upper()}_IDLE", self.timeouts[t]), self.timeouts[t])
+                     for t in self.timeouts}
+        self.last_secs = 0.0
         self.stream_hard = env.get("OFFICE_NIM_STREAM", "on").strip().lower() not in ("off", "0", "false")
         self.clock = clock
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
@@ -215,6 +236,7 @@ class Brain:
                 body["chat_template_kwargs"] = {"enable_thinking": False}
             if tier == "hard" and self.stream_hard:
                 body["stream"] = True
+                body["stream_options"] = {"include_usage": True}
             if tier == "hard" and self.hard_effort:
                 body["reasoning_effort"] = self.hard_effort
             started = self.clock()
@@ -229,7 +251,8 @@ class Brain:
                         body.pop(k)
                     data = self._send(headers, body, tier)
             except BrainError as exc:
-                self._record(tier, model, {}, False, purpose, self.clock() - started)
+                self.last_secs = self.clock() - started
+                self._record(tier, model, {}, False, purpose, self.last_secs)
                 if exc.code in GONE:
                     continue  # retired or renamed: try the next model in this tier
                 raise BrainError(redact(str(exc), self.key), exc.code)
@@ -241,12 +264,13 @@ class Brain:
         else:
             raise BrainError(f"no {tier} model answered; NVIDIA may have retired them. "
                              f"Set OFFICE_NIM_{tier.upper()}_MODEL to a current one", 410)
-        self._record(tier, model, data.get("usage") or {}, True, purpose, self.clock() - started)
+        self.last_secs = self.clock() - started
+        self._record(tier, model, data.get("usage") or {}, True, purpose, self.last_secs)
         return answer_text(data)
 
     def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str) -> Dict[str, Any]:
         if self._default_transport:
-            per_read = min(self.timeouts[tier], 90.0) if body.get("stream") else self.timeouts[tier]
+            per_read = self.idle[tier] if body.get("stream") else self.timeouts[tier]
             return _http(self.endpoint, headers, body, timeout=per_read, total=self.timeouts[tier])
         return self.transport(self.endpoint, headers, body)
 

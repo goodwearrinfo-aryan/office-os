@@ -132,6 +132,24 @@ def accounting_more():
         gr.Button("Match").click(_safe(lambda f: acct.match_bank(S, f) if f else {"error": "add a file"}), bank2, m)
         rem = gr.JSON(label="Reminders")
         gr.Button("Draft reminders for late customers").click(_safe(lambda: acct.draft_reminders(S)), None, rem)
+    with gr.Accordion("E-invoice: prepare the IRP file for a sales invoice", open=False):
+        with gr.Row():
+            ei_no = gr.Textbox(label="Invoice number in the books")
+            ei_pin = gr.Textbox(label="Buyer PIN code")
+        with gr.Row():
+            ei_addr = gr.Textbox(label="Buyer address line")
+            ei_place = gr.Textbox(label="Buyer city or town")
+        ei_big = gr.Checkbox(label="Turnover is ₹10 crore or more (30-day limit applies)", value=False)
+        ei_out = gr.JSON(label="What the portal would refuse, if anything")
+        ei_file = gr.File(label="E-invoice JSON (upload it on the e-invoice portal yourself)")
+
+        def _ei(n, p, a, c, big):
+            try:
+                out = acct.einvoice_prep(S, n, a, c, p, big)
+            except Exception as exc:  # shown to the owner, never a stack trace
+                return {"error": str(exc)}, None
+            return out, out.get("file")
+        gr.Button("Prepare").click(_ei, [ei_no, ei_pin, ei_addr, ei_place, ei_big], [ei_out, ei_file])
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

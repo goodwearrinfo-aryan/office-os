@@ -203,12 +203,15 @@ def lane(job: Dict[str, Any]) -> str:
     return job.get("lane") or job["tier"]
 
 
-def claim(settings, worker: str = "", lanes=("fast", "hard")) -> Optional[Dict[str, Any]]:
-    """Take the oldest queued job on one of `lanes` (the first lane first) for `worker`.
-    The pick and the change happen under one lock, so no two workers get the same job."""
+def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float = 0) -> Optional[Dict[str, Any]]:
+    """Take the oldest queued job on one of `lanes` (the first lane first) for `worker`, only
+    one queued at least `older_than` seconds ago. The pick and the change happen under one
+    lock, so no two workers get the same job."""
     lanes = tuple(lanes)
+    cutoff = time.time() - older_than
     return _jobs(settings).take(
-        lambda j: j["status"] == "queued" and lane(j) in lanes,
+        lambda j: j["status"] == "queued" and lane(j) in lanes
+        and float(j.get("updated_at") or j.get("created_at") or 0) <= cutoff,
         lambda j: dict(j, status="running", started_at=time.time(), worker=worker,
                        tries=int(j.get("tries", 0)) + 1),
         order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, j.get("id", 0)))

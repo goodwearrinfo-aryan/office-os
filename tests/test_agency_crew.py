@@ -210,3 +210,13 @@ def test_the_background_loop_plans_runs_and_saves(office, monkeypatch):
     out = loop.once()
     assert out["ran"] == 2 and saved and orchestra.jobs(office)
     assert "not running" in crew.status(office, loop)
+
+
+def test_fast_workers_get_fresh_easy_jobs_first_and_the_status_names_the_crew(office):
+    Worker.calls = []
+    _queue(office, n_fast=4, n_hard=0)
+    out = crew.run(office, env={}, seconds=20, brain_for=lambda e: Worker(e), fast=2, hard=2)
+    jobs = orchestra.jobs(office, limit=50)
+    assert out["ran"] == 4 and all("GLM" not in j["worker"] for j in jobs)  # hard workers left them alone
+    line = crew.status(office)
+    assert "4 workers:" in line and "GLM Flash #1" in line and "Nemotron" in line

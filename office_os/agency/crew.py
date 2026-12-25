@@ -32,8 +32,10 @@ DEFAULT_FAST_WORKERS = 6
 DEFAULT_HARD_WORKERS = 6
 PLAN_EVERY = 900  # look for new work every 15 minutes
 REFILL_EVERY = 120  # and every 2 minutes while the queue is empty, so workers don't sit idle
+HELP_AFTER = 20  # seconds an easy job waits before a hard worker helps with it, so fast workers go first
 LONG_INPUT = 2500  # characters: an "easy" job this long goes to a hard worker
 
+_ROSTER: List[str] = []  # the workers of the last round, for the dashboard
 _LIVE: Dict[str, float] = {}  # worker name -> when it last did something, in this process
 _LIVE_LOCK = threading.Lock()
 
@@ -151,11 +153,17 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
         wenv = dict(env)
         wenv[f"OFFICE_NIM_{w['tier'].upper()}_MODEL"] = w["model"]
         brain = (brain_for or (lambda e: Brain(settings, env=e)))(wenv)
-        lanes = ("hard", "fast") if w["tier"] == "hard" else ("fast",)
+        has_fast = any(x["tier"] == "fast" for x in crew)
         try:
             while not stop.is_set() and time.time() < deadline:
                 _beat(w["name"])
-                job = orchestra.claim(settings, w["name"], lanes)
+                if w["tier"] == "fast":
+                    job = orchestra.claim(settings, w["name"], ("fast",))
+                else:
+                    job = orchestra.claim(settings, w["name"], ("hard",))
+                    if job is None:  # nothing hard: help with an easy job the fast workers haven't reached
+                        job = orchestra.claim(settings, w["name"], ("fast",),
+                                              older_than=HELP_AFTER if has_fast else 0)
                 if job is None:
                     return
                 if orchestra.lane(job) != w["tier"]:
@@ -175,6 +183,7 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
         finally:
             _done(w["name"])
 
+    _ROSTER[:] = [w["name"] for w in crew]
     if crew:
         with ThreadPoolExecutor(max_workers=len(crew), thread_name_prefix="office-crew") as pool:
             list(pool.map(work, crew))
@@ -253,5 +262,6 @@ def status(settings, loop: Optional[Loop] = None) -> str:
     lanes = {t: sum(1 for j in q if orchestra.lane(j) == t) for t in ("fast", "hard")}
     on = "running in the background" if loop and loop.running() else "not running"
     who = ", ".join(f"{j.get('worker') or j.get('model')} on #{j['id']}" for j in run_[:8]) or "nobody"
-    return (f"Crew {on}. Busy now: {who}. Waiting: {lanes['hard']} hard, {lanes['fast']} easy. "
+    team = f"{len(_ROSTER)} workers: {', '.join(_ROSTER)}. " if _ROSTER else ""
+    return (f"Crew {on}. {team}Busy now: {who}. Waiting: {lanes['hard']} hard, {lanes['fast']} easy. "
             f"Done: {sum(1 for j in js if j['status'] == 'done')}.")

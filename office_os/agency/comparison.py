@@ -1,0 +1,159 @@
+"""How each piece compares with what the agencies sell, feature by feature.
+
+`THEIRS` lists what each agency says it offers on its own public pages (read
+Dec 24 2026; sources below). `OURS` lists what Office's piece does, and for
+each feature the test that proves it. A piece is **ahead** only when:
+
+  * every feature the agencies list is covered by ours (no gaps), and
+  * ours has at least one feature theirs don't list, and
+  * every test named as evidence ran and passed.
+
+Price isn't scored: theirs are quoted per project, ours costs nothing but the
+model calls. The owner's rule is to deploy a piece only once it is ahead.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, List
+
+SOURCES = {
+    "Satva Solutions": "https://satvasolutions.com/n8n-workflow-automation-services",
+    "InfyOm Technologies": "https://infyom.com/services/n8n-workflow-automation-services",
+    "RisonAI Tech": "https://clutch.co/profile/rison-ai-tech",
+    "AI Garage": "owner's pilot plan notes, Dec 17 2026 (site not re-read)",
+    "n8n human-in-the-loop": "https://docs.n8n.io/advanced-ai/human-in-the-loop-tools",
+}
+
+# feature key -> (plain words, who offers it)
+THEIRS: Dict[str, Dict[str, tuple]] = {
+    "dashboard": {
+        "approve_tool_calls": ("a person approves or declines an AI action before it runs", "n8n human-in-the-loop"),
+        "approve_in_chat_apps": ("approvals in Slack, Telegram and other chat apps", "n8n human-in-the-loop"),
+        "approve_by_email": ("approvals by email", "n8n human-in-the-loop"),
+    },
+    "whatsapp": {
+        "business_api_bot": ("WhatsApp Business API chatbot", "RisonAI Tech"),
+        "ask_before_action": ("asks a person before each action", "AI Garage"),
+        "knowledge_answers": ("answers from the business's own information (RAG)", "RisonAI Tech"),
+        "human_handoff": ("hands the chat to a person", "InfyOm Technologies"),
+        "crm_sync": ("syncs chats and leads to a CRM", "RisonAI Tech"),
+        "voice_agents": ("voice agents that take live phone calls for bookings", "InfyOm Technologies"),
+        "templates_outside_window": ("sends approved templates outside the 24-hour window", "RisonAI Tech"),
+    },
+    "accounting": {
+        "bank_reconciliation": ("bank reconciliation", "Satva Solutions"),
+        "accounting_integrations": ("QuickBooks, Xero, Zoho Books and other accounting apps", "Satva Solutions"),
+        "erp_integrations": ("SAP, NetSuite, Sage, Odoo, Dynamics 365", "Satva Solutions"),
+        "invoice_processing": ("invoice capture and processing", "Satva Solutions"),
+        "ap_ar": ("payables and receivables automation", "Satva Solutions"),
+        "financial_close": ("month-end close", "Satva Solutions"),
+        "expense_management": ("expense management", "Satva Solutions"),
+        "reporting": ("financial reports", "Satva Solutions"),
+    },
+    "pipelines": {
+        "agent_workflows": ("LLM agent workflows", "RisonAI Tech"),
+        "approval_checkpoints": ("approval checkpoints inside workflows", "RisonAI Tech"),
+        "multi_agent": ("multi-agent systems", "RisonAI Tech"),
+        "app_integrations": ("300+ app integrations through n8n", "InfyOm Technologies"),
+        "visual_editor": ("a visual workflow editor (n8n)", "InfyOm Technologies"),
+        "self_hosting_upkeep": ("self-hosted setup, monitoring, backups and upkeep", "InfyOm Technologies"),
+    },
+}
+
+# feature key -> (plain words, test that proves it). Keys shared with THEIRS cover theirs.
+OURS: Dict[str, Dict[str, tuple]] = {
+    "dashboard": {
+        "approve_tool_calls": ("every check approved or declined on one page, with the person's own words",
+                               "test_dashboard_decides_check_with_words"),
+        "deploy_gate": ("a release can't go live until it's verified, ahead and approved",
+                        "test_release_gate_order"),
+        "single_use_yes": ("an approved check runs once, and an old yes expires",
+                           "test_check_runs_once_and_expires"),
+        "approve_in_chat_apps": ("approve from Telegram, Slack or WhatsApp, only from allow-listed people",
+                                 "test_telegram_and_slack_approvals"),
+        "approve_by_email": ("approve by replying to the email; spoofed mail is refused",
+                             "test_email_approval_needs_proof"),
+        "same_words_everywhere": ("one answer format everywhere: yes 12 and your words",
+                                  "test_decision_words_everywhere"),
+    },
+    "whatsapp": {
+        "business_api_bot": ("WhatsApp Cloud API webhook and sender", "test_cloud_sender_body"),
+        "ask_before_action": ("every reply waits for a person's yes", "test_reply_waits_for_yes"),
+        "knowledge_answers": ("answers only from the business's own notes", "test_prompt_uses_notes"),
+        "human_handoff": ("media and unclear chats go to a person", "test_media_goes_to_person"),
+        "approve_from_whatsapp": ("the owner approves by replying YES 12 on WhatsApp", "test_owner_yes_on_whatsapp"),
+        "safe_auto_intents": ("the owner can let named low-risk intents go out alone", "test_auto_intent_policy"),
+        "opt_out": ("STOP opts a number out for good", "test_stop_opts_out"),
+        "window_rule": ("refuses free text outside the 24-hour window", "test_window_refused"),
+        "signed_webhooks": ("drops unsigned webhooks and Meta's retries", "test_signature_and_dedupe"),
+        "crm_sync": ("logs contacts and replies to HubSpot, any webhook (n8n, Zapier) or a file, with a yes",
+                     "test_crm_sync_after_send"),
+        "voice_notes": ("understands customers' WhatsApp voice notes", "test_voice_note_understood_and_booking_waits"),
+        "bookings_with_yes": ("takes bookings from chat or voice notes; each waits for a yes, and the "
+                              "confirmation only goes once it's booked", "test_voice_note_understood_and_booking_waits"),
+        "templates_outside_window": ("offers an approved template once the 24-hour window has closed",
+                                     "test_template_after_window"),
+    },
+    "accounting": {
+        "bank_reconciliation": ("four-pass matching: reference, amount, split payouts, leftovers",
+                                "test_reconcile_four_passes"),
+        "gst_checks": ("GSTIN check digit, CGST/SGST vs IGST, rates, totals, duplicates",
+                       "test_gst_invoice_checks"),
+        "journal_with_yes": ("suggested journal entries wait for a yes, then export as CSV",
+                             "test_journal_needs_yes"),
+        "invoice_processing": ("reads an invoice's text with the brain, checks its GST, asks before booking",
+                               "test_invoice_capture"),
+        "ap_ar": ("receivables and payables aging, with payment reminders drafted for a yes",
+                  "test_aging_and_reminders"),
+        "financial_close": ("month-end checklist, then a period lock that refuses back-dated entries",
+                            "test_month_end_close"),
+        "expense_management": ("expense claims with per-category limits; over-limit claims flagged",
+                               "test_expense_claims"),
+        "reporting": ("trial balance, profit and loss, and GST input/output totals",
+                      "test_reports_and_gst_summary"),
+        "accounting_integrations": ("posts to Zoho Books, imports into Tally, and a journal CSV that "
+                                    "QuickBooks and Xero import", "test_exports_tally_zoho_csv"),
+    },
+    "pipelines": {
+        "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),
+        "approval_checkpoints": ("runs pause at an approval and resume after", "test_pipeline_pauses_and_resumes"),
+        "writes_need_yes": ("a tool that writes can't run without an approval before it",
+                            "test_write_tool_needs_approval"),
+        "call_budget": ("each run has a brain-call budget", "test_pipeline_budget"),
+        "multi_agent": ("teams of agents with their own roles, then a lead weighs them", "test_team_of_agents"),
+        "app_integrations": ("reach thousands of apps through n8n, Zapier or Make webhooks, allow-listed",
+                             "test_webhook_tool_allow_list"),
+        "visual_editor": ("a visual editor: drag steps, draw arrows, export the pipeline",
+                          "test_visual_editor_round_trip"),
+        "self_hosting_upkeep": ("self-hosting with setup checks, upgrades with rollback and backups built in",
+                                "test_upkeep_built_in"),
+    },
+}
+
+
+def score(piece: str, passed: Iterable[str]) -> Dict[str, Any]:
+    if piece not in THEIRS:
+        raise ValueError(f"no comparison for {piece!r}")
+    passed = set(passed)
+    theirs, ours = THEIRS[piece], OURS[piece]
+    gaps = [{"feature": k, "what": v[0], "who": v[1]} for k, v in theirs.items() if k not in ours]
+    extras = [{"feature": k, "what": v[0]} for k, v in ours.items() if k not in theirs]
+    unproven = [{"feature": k, "test": v[1]} for k, v in ours.items() if v[1] not in passed]
+    ahead = not gaps and bool(extras) and not unproven
+    if ahead:
+        verdict = f"ahead: covers all {len(theirs)} of theirs and adds {len(extras)}"
+    else:
+        bits = []
+        if gaps:
+            bits.append(f"{len(gaps)} of their features missing")
+        if unproven:
+            bits.append(f"{len(unproven)} of ours not proven by a passing test")
+        if not extras:
+            bits.append("nothing extra over theirs")
+        verdict = "not ahead yet: " + ", ".join(bits)
+    return {"piece": piece, "ahead": ahead, "verdict": verdict,
+            "covered": [k for k in theirs if k in ours], "gaps": gaps, "extras": extras,
+            "unproven": unproven, "sources": SOURCES}
+
+
+def evidence_tests(piece: str) -> List[str]:
+    return [v[1] for v in OURS[piece].values()]

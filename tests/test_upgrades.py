@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import hashlib
 import io
 import json
@@ -27,7 +28,11 @@ def make_release(folder: Path, version: str, extra: dict | None = None) -> Path:
     out = folder / f"office-{version}.tar.gz"
     files = {f"office-{version}/VERSION": version, f"office-{version}/brain/run.py": "print(1)\n"}
     files.update(extra or {})
-    with tarfile.open(out, "w:gz") as tar:
+    # gzip stamps the time it was written; pin it, so the same release built twice (as
+    # test_a_canary_rollback_holds_the_release_everywhere does) keeps the sha256 the feed lists
+    # even when a second ticks over in between
+    with open(out, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as gz, \
+            tarfile.open(fileobj=gz, mode="w") as tar:
         for name, text in files.items():
             data = text.encode()
             info = tarfile.TarInfo(name)

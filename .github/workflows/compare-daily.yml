@@ -1,0 +1,33 @@
+name: compare-daily
+
+# Free on a public repo. Every day: run every piece's tests, score each piece
+# against the agencies, re-read the agencies' public pages for new services,
+# and show it all as this run's summary. It only reads; it posts nothing.
+
+on:
+  schedule:
+    - cron: "30 1 * * *"   # 7:00 AM in India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.office-os/agency/watch
+          key: agency-watch-${{ github.run_id }}
+          restore-keys: agency-watch-
+      - run: python3 -m pip install --quiet pytest
+      - name: Compare
+        run: |
+          mkdir -p ~/office/brain
+          OFFICE_OS_STATE=~/.office-os python3 -m office_os.agency compare-all > summary.md || status=$?
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat summary.md
+          exit ${status:-0}

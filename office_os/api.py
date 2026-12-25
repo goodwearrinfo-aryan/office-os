@@ -203,6 +203,9 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
             return HTTPStatus.OK, audit.verify(settings)
         if parts == ["api", "upgrades"]:
             return HTTPStatus.OK, upgrades.status(settings)
+        if parts[:2] == ["api", "agency"]:
+            from .agency import web as agency_web
+            return agency_web.route(settings, "GET", parts, query, None, principal)
         if parts == ["api", "tools"]:
             return HTTPStatus.OK, [
                 {"name": t.name, "description": t.description, "writes": t.writes,
@@ -222,6 +225,9 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
             return (HTTPStatus.CREATED if status == HTTPStatus.OK else status), value
         if parts[:2] == ["api", "upgrades"]:
             return _upgrade_route(settings, parts[2:], body, principal)
+        if parts[:2] == ["api", "agency"]:
+            from .agency import web as agency_web
+            return agency_web.route(settings, "POST", parts, query, body, principal)
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
 
     return HTTPStatus.METHOD_NOT_ALLOWED, {"error": "method not allowed"}
@@ -386,6 +392,14 @@ def make_handler(settings: Settings, sessions: Optional[Sessions] = None):
                                   headers={"Allow": "POST, DELETE"})
             if path in ("/", "/index.html"):
                 return self._send(HTTPStatus.OK, _dashboard_html(), "text/html; charset=utf-8")
+            if path in ("/agency", "/agency/"):
+                from .agency import web as agency_web
+                return self._send(HTTPStatus.OK, agency_web.page(), "text/html; charset=utf-8")
+            if path in ("/agency/editor/", "/agency/editor/index.html", "/agency/editor/editor.js"):
+                from .agency import web as agency_web
+                name = "editor.js" if path.endswith(".js") else "index.html"
+                return self._send(HTTPStatus.OK, agency_web.editor_file(name),
+                                  "text/javascript" if name.endswith(".js") else "text/html; charset=utf-8")
             principal = None
             if reads_need_sign_in(self.s):
                 # Beyond this Mac, or with SSO on, reading needs a signed-in principal.

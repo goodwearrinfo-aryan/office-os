@@ -1,0 +1,286 @@
+"""The approval dashboard as plain functions, so any front end can show it.
+
+The Hugging Face Space (deploy/hf-space/app.py) puts a Gradio page over
+these; tests call them directly. Same rules as the web dashboard: deciding
+needs the person's own words, and every decision goes in the audit log.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from .. import audit, config
+from . import checks, comparison, releases
+from .brain import Brain
+
+CHECK_COLUMNS = ["#", "What", "From", "Risk", "Status", "Their words"]
+RELEASE_COLUMNS = ["#", "Piece", "Commit", "Status", "Tests", "Compared with the agencies"]
+
+
+def settings_for_space(env: Optional[Dict[str, str]] = None):
+    """State on the Space's persistent disk (/data) if it has one, else next to the app."""
+    env = dict(os.environ if env is None else env)
+    if "OFFICE_OS_STATE" not in env:
+        env["OFFICE_OS_STATE"] = "/data/office-os" if Path("/data").is_dir() else str(Path.cwd() / "state")
+    return config.load(env)
+
+
+def check_rows(settings, show_all: bool = False) -> List[List[Any]]:
+    items = checks.listing(settings)
+    if not show_all:
+        items = [c for c in items if c["status"] == checks.PENDING]
+    return [[c["id"], c["summary"], c["source"], c["risk"], c["status"], c.get("owner_said") or ""]
+            for c in reversed(items)]
+
+
+def release_rows(settings) -> List[List[Any]]:
+    rows = []
+    for r in reversed(releases.listing(settings)):
+        t = r.get("tests") or {}
+        comp = r.get("comparison") or {}
+        rows.append([r["id"], r["piece"], str(r["commit"])[:8], r["status"],
+                     f"{t.get('passed', 0)} passed, {t.get('failed', 0)} failed" if t else "not run",
+                     comp.get("verdict", "no comparison yet")])
+    return rows
+
+
+def gaps_text(piece: str) -> str:
+    comp = comparison.score(piece, comparison.evidence_tests(piece))
+    lines = [f"{piece}: {comp['verdict']}"]
+    lines += [f"  missing: {g['what']} ({g['who']})" for g in comp["gaps"]]
+    lines += [f"  ours adds: {e['what']}" for e in comp["extras"]]
+    return "\n".join(lines)
+
+
+def _audit(settings, who: str, tool: str, args: Dict[str, Any], ok: bool, err: str = "") -> None:
+    audit.record(settings, who, "hf-space", tool, args, ok, err or None)
+
+
+def decide_check(settings, n: Any, approve: bool, said: str, who: str) -> str:
+    tool = "agency_checks_" + ("approve" if approve else "decline")
+    try:
+        c = checks.decide(settings, int(n), approve, said, who)
+    except (checks.CheckError, ValueError, TypeError) as exc:
+        _audit(settings, who, tool, {"id": n}, False, str(exc))
+        return f"Not done: {exc}"
+    _audit(settings, who, tool, {"id": n, "owner_said": c["owner_said"]}, True)
+    return f"Check #{c['id']} is {c['status']}."
+
+
+def decide_release(settings, n: Any, approve: bool, said: str, who: str, override: bool = False) -> str:
+    tool = "agency_releases_" + ("approve" if approve else "decline")
+    try:
+        r = releases.decide(settings, int(n), approve, said, who, override=override)
+    except (releases.ReleaseError, ValueError, TypeError) as exc:
+        _audit(settings, who, tool, {"id": n}, False, str(exc))
+        return f"Not done: {exc}"
+    _audit(settings, who, tool, {"id": n, "override": override}, True)
+    return f"Release #{r['id']} is {r['status']}."
+
+
+def brain_text(settings) -> str:
+    u = Brain(settings).usage_today()
+    return f"{u['calls']} of {u['cap']} NIM calls today, {u['tokens']} tokens"
+
+
+# --- the other tabs: WhatsApp, accounting, pipelines, browser ---
+def whatsapp_summary(settings) -> Dict[str, Any]:
+    from .store import Store, agency_root
+    people = Store(agency_root(settings), "wa_people").all()
+    wa = [c for c in checks.listing(settings) if c["source"] == "whatsapp"]
+    return {"customers": len(people), "opted_out": sum(1 for p in people if p.get("opted_out")),
+            "waiting": sum(1 for c in wa if c["status"] == checks.PENDING),
+            "sent": sum(1 for c in wa if c["status"] == checks.DONE),
+            "failed": sum(1 for c in wa if c["status"] == checks.FAILED)}
+
+
+def reconcile_files(settings, bank_path: str, books_path: str, ask: bool = False) -> Dict[str, Any]:
+    from . import accounting
+    bank = accounting.read_lines(Path(bank_path).read_text(), "bank")
+    books = accounting.read_lines(Path(books_path).read_text(), "books")
+    out = accounting.reconcile(bank, books)
+    if ask:
+        out["checks"] = [c["id"] for c in accounting.ask_to_post(settings, out)]
+    return out
+
+
+def gst_file(path: str) -> Dict[str, Any]:
+    import csv
+    from . import accounting
+    with open(path, newline="") as fh:
+        return accounting.check_invoices(csv.DictReader(fh))
+
+
+def run_rows(settings) -> List[List[Any]]:
+    from .store import Store, agency_root
+    runs = Store(agency_root(settings), "runs").all()
+    return [[r["id"], r["pipeline"], r["status"], r.get("llm_calls", 0),
+             r.get("error") or (f"waiting on check #{r['waiting_on']}" if r.get("waiting_on") else "")]
+            for r in reversed(runs)]
+
+
+def browser_rows(settings, limit: int = 50) -> List[List[Any]]:
+    """The browser tool's action log, if it writes one (one JSON object per line)."""
+    import json
+    path = Path(os.environ.get("OFFICE_BROWSER_LOG", "") or Path(settings.state) / "browser" / "actions.jsonl")
+    try:
+        lines = path.read_text().splitlines()[-limit:]
+    except OSError:
+        return []
+    rows = []
+    for line in reversed(lines):
+        try:
+            a = json.loads(line)
+        except ValueError:
+            continue
+        rows.append([a.get("ts", ""), a.get("action", ""), a.get("target", ""), a.get("status", "")])
+    return rows
+
+
+def editor_dir() -> str:
+    return str(Path(__file__).resolve().parent / "editor")
+
+
+def check_pipeline(text: str) -> str:
+    import json as _json
+    from .pipelines import PipelineError, Tool, validate
+    try:
+        spec = _json.loads(text or "")
+    except ValueError as exc:
+        return f"That isn't JSON: {exc}"
+    if not isinstance(spec, dict):
+        return "Not ready: a pipeline is a JSON object with a name and steps"
+    steps = [s for s in spec.get("steps", []) if isinstance(s, dict)]
+    names = {s.get("tool") for s in steps if s.get("type") == "tool"}
+    try:
+        validate(spec, {n: Tool(lambda a, c: None) for n in names if n})
+    except PipelineError as exc:
+        return f"Not ready: {exc}"
+    free = sorted({s["tool"] for s in steps if s.get("type") == "tool" and not s.get("requires")})
+    note = (f" These tools run without asking, so they must only read or log: {', '.join(free)}."
+            if free else " Every tool waits for a yes.")
+    return f"Ready: {len(steps)} steps.{note}"
+
+
+def test_brain(settings, env: Optional[Dict[str, str]] = None, transport=None) -> str:
+    """One short Nemotron call, counted against today's cap. Never shows the key."""
+    from .brain import redact
+    b = Brain(settings, env=env, transport=transport)
+    if not b.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet."
+    try:
+        out = b.chat([{"role": "user", "content": "Reply with the single word: ok"}], tier="fast",
+                     purpose="dashboard test", max_tokens=64, temperature=0)
+    except Exception as exc:  # whatever went wrong, the page never shows the key
+        return redact(f"The brain didn't answer: {exc}", b.key)
+    u = b.usage_today()
+    return (f"The brain works. {b.models['fast']} answered \"{out.strip()[:40]}\". "
+            f"{u['calls']} of {u['cap']} calls used today.")
+
+
+def aging_file(settings, path: str, ask: bool = False) -> Dict[str, Any]:
+    import csv
+    from datetime import date
+    from . import books
+    with open(path, newline="") as fh:
+        report = books.aging(csv.DictReader(fh), date.today())
+    if ask:
+        report["checks"] = [c["id"] for c in books.ask_reminders(settings, report)]
+    return report
+
+
+def reports_file(path: str) -> Dict[str, Any]:
+    import csv
+    from . import books
+    with open(path, newline="") as fh:
+        return books.reports(csv.DictReader(fh))
+
+
+# --- the models at work ---
+def models_now(settings) -> str:
+    from . import orchestra
+    return orchestra.now_line(settings)
+
+
+def activity_rows(settings) -> List[List[Any]]:
+    import time as _t
+    from . import orchestra
+    return [[_t.strftime("%H:%M:%S", _t.gmtime(a["ts"])) + " UTC", a.get("model") or "-", a.get("kind", ""),
+             a.get("status", ""), a.get("note", "")] for a in orchestra.activity(settings)]
+
+
+def job_rows(settings) -> List[List[Any]]:
+    from . import orchestra
+    rows = []
+    for j in orchestra.jobs(settings):
+        said = j.get("output") or j.get("error") or ""
+        if j["status"] in ("queued", "running") and j.get("fallback_output"):
+            said = f"Waiting for {hard_name()}. Nemotron's version for now: " + j["fallback_output"]
+        elif orchestra.wrote_by_fallback(j):
+            said = "Nemotron wrote this because the hard model didn't finish: " + said
+        rows.append([j["id"], j["kind"], j["title"], j["status"], j.get("model", ""), said[:600]])
+    return rows
+
+
+def plan_jobs(settings, check_pages: bool = False) -> str:
+    from . import orchestra, watch
+    made = orchestra.plan(settings, watch.check(settings) if check_pages else None)
+    return f"Queued {len(made)} new job(s)." if made else "Nothing new to queue."
+
+
+def hard_name(env: Optional[Dict[str, str]] = None) -> str:
+    """Everyday name of the hard model in use, for the dashboard's buttons and lines."""
+    import os
+    from .brain import DEFAULT_HARD, short_name
+    e = os.environ if env is None else env
+    return short_name(e.get("OFFICE_NIM_HARD_MODEL", "").strip() or DEFAULT_HARD)
+
+
+def rerun_hard(settings, env: Optional[Dict[str, str]] = None) -> str:
+    """Send every plan that Nemotron wrote in the hard model's place back to it, now."""
+    from . import orchestra
+    fast = Brain(settings, env=env).models.get("fast", "")
+    again = orchestra.requeue_fallbacks(settings, fast_models=(fast,), force=True)
+    if not again:
+        return "No plans are waiting: Nemotron hasn't had to write any hard plans."
+    name = hard_name(env)
+    return (f"Sent {len(again)} plan(s) back to {name}. Nemotron's versions stay until {name}'s arrive; "
+            "the live log shows how long each call takes.")
+
+
+def nim_models(settings, env: Optional[Dict[str, str]] = None, lister=None) -> str:
+    """Ask NIM now which models this key may call, and say which ones Office will use."""
+    from .brain import short_name
+    brain = Brain(settings, env=env)
+    if not brain.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet."
+    served = brain.refresh_models(lister=lister, force=True)
+    if not served:
+        return "NIM didn't send its model list just now, so Office keeps its built-in list."
+    hard, fast = brain.chain("hard"), brain.chain("fast")
+    return (f"NIM serves {len(served)} models to this key. Hard plans: " +
+            ", then ".join(f"{short_name(m)} ({m})" for m in hard) + ". Quick jobs: " +
+            ", then ".join(f"{short_name(m)} ({m})" for m in fast) + ".")
+
+
+rerun_with_kimi = rerun_hard  # the name the dashboard used before GLM Flash took over
+
+
+def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, transport=None) -> str:
+    """Hand up to n queued jobs to the models. Stops at the daily cap or when nothing waits."""
+    from . import orchestra
+    brain = Brain(settings, env=env, transport=transport)
+    if not brain.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet, so the models can't start."
+    if transport is None:
+        brain.refresh_models()  # which backups this key may call; at most every 12 hours
+    done = 0
+    for _ in range(max(1, n)):
+        job = orchestra.run_next(settings, brain)
+        if job is None:
+            break
+        done += 1
+        if job["status"] == "failed" and "cap" in job.get("error", ""):
+            break
+    return f"Ran {done} job(s). " + orchestra.now_line(settings)

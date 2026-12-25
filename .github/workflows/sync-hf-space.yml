@@ -1,0 +1,63 @@
+name: sync-hf-space
+
+# Free on a public repo. When the default branch changes deploy/hf-space or the
+# office_os package, copy deploy/hf-space to the private Hugging Face Space, with
+# requirements.txt pinned to the exact commit, so the Space runs what was merged.
+#
+# Set once in this repo's Settings > Secrets and variables > Actions:
+#   secret   HF_TOKEN   a Hugging Face token that can write to the Space
+#   variable SPACE_ID   the Space, e.g. aryan11142/office-os-dashboard
+# Nothing runs until both are set.
+
+on:
+  push:
+    paths:
+      - "deploy/hf-space/**"
+      - "office_os/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-hf-space
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      SPACE_ID: ${{ vars.SPACE_ID }}
+    steps:
+      - name: Skip until HF_TOKEN and SPACE_ID are set
+        id: ready
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$SPACE_ID" ]; then
+            echo "HF_TOKEN or SPACE_ID isn't set; nothing to do."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == 'yes'
+      - name: Pin the app to this commit
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          mkdir -p /tmp/space && cp deploy/hf-space/* /tmp/space/
+          printf 'office-os @ git+https://github.com/%s@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" > /tmp/space/requirements.txt
+          cat /tmp/space/requirements.txt
+      - name: Upload to the Space
+        if: steps.ready.outputs.go == 'yes'
+        run: |
+          python3 -m pip install --quiet "huggingface_hub>=0.24"
+          python3 - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          HfApi(token=os.environ["HF_TOKEN"]).upload_folder(
+              repo_id=os.environ["SPACE_ID"], repo_type="space", folder_path="/tmp/space",
+              commit_message=f"office-os {os.environ['GITHUB_SHA'][:8]}")
+          print("Space updated")
+          PY

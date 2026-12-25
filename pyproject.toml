@@ -14,6 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+browser = ["playwright>=1.40"]
 
 [project.scripts]
 office-os = "office_os.__main__:main"
@@ -21,10 +22,11 @@ office-os = "office_os.__main__:main"
 [tool.setuptools]
 # services/ holds the owner's own fleet and paper-trading helpers. They are not
 # part of the product and are left out of the package and the container image.
-packages = ["office_os"]
+packages = ["office_os", "office_os.agency"]
 
 [tool.setuptools.package-data]
 office_os = ["dashboard.html"]
+"office_os.agency" = ["console.html", "editor/index.html", "editor/editor.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

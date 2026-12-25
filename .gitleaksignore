@@ -1,0 +1,4 @@
+# gitleaks fingerprints for verified false positives. Each entry is commit:file:rule:line.
+# Made-up test keys in the brain's redaction tests (commit 6fc4eff); the tests now build them at run time.
+6fc4eff41d5d482317d7939ddfa33d99eced6293:tests/test_agency_brain.py:generic-api-key:55
+6fc4eff41d5d482317d7939ddfa33d99eced6293:tests/test_agency_brain.py:generic-api-key:74

@@ -131,6 +131,10 @@ OURS: Dict[str, Dict[str, tuple]] = {
                        "test_gstr1_draft_and_checks"),
         "itc_match_2b": ("GSTR-2B match before GSTR-3B: credit safe, at risk or blocked, bill by bill, "
                          "with supplier follow-ups drafted for a yes", "test_gstr2b_itc_match"),
+        "bank_statement_import": ("reads bank statements as Indian banks export them (header rows above the "
+                                  "table, any column names, Dr/Cr flags, CSV, TSV or Excel), checks the running "
+                                  "balance for missing lines and reads UPI and NEFT payers",
+                                  "test_a_missing_line_shows_up_as_a_balance_break"),
         "tds_check": ("TDS on each bill under the Income-tax Act 2025 (contractors, commission, rent, "
                       "professional and technical fees, goods): limits with catch-up, no-PAN rate, short "
                       "deductions, monthly deposits and the quarter's return lines",

@@ -18,7 +18,7 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
                  "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
                  "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\"",
                  "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end",
-                 "/api/dost/brief", "/api/dost/search?q="):
+                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff"):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -241,6 +241,27 @@ def test_today_and_search_on_the_page(office, live):  # noqa: F811
     assert status == 200 and {"task", "draft", "memory"} <= {h["where"] for h in hits}
     assert all(h["text"] for h in hits)
     assert call(base + "/api/dost/search?q=x")[0] == 400
+
+
+def test_handoff_levels_on_the_page(office, live):  # noqa: F811
+    from office_os import dost_trust
+    base = live(office)
+    owner = {"Authorization": "Bearer " + auth.add_token(office, "aryan", "read,submit,approve")}
+    bot = {"Authorization": "Bearer " + auth.add_token(office, "dost-bot", "read,submit")}
+    assert json.loads(call(base + "/api/dost/handoff")[1]) == []
+    said = {"kind": "Calendar", "level": "do", "owner_said": "Just do it (on the Dost page)"}
+    assert call(base + "/api/dost/handoff", "POST", said, headers=bot)[0] == 403      # only his word sets it
+    status, body, _ = call(base + "/api/dost/handoff", "POST", said, headers=owner)
+    out = json.loads(body)
+    assert status == 200 and out["level"] == "do" and out["set_by_you"]
+    assert any("yes" in w for w in out["still_waits_for_you"])                       # messages still wait at "do"
+    call(base + "/api/dost/handoff", "POST",
+         {"kind": "invoices", "level": "keep", "owner_said": "Keep it (on the Dost page)"}, headers=owner)
+    rows = json.loads(call(base + "/api/dost/handoff")[1])
+    assert {(r["kind"], r["level"]) for r in rows} == {("calendar", "do"), ("invoices", "keep")}
+    # a kind he keeps only ever suggests
+    t = dost_trust.start(office, "invoices", "Chase the Acme invoice")
+    assert t["state"] == "suggested"
 
 
 @pytest.fixture(autouse=True)

@@ -17,7 +17,7 @@ import sys
 from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import auth, dost, dost_brief, dost_routines as dr
+from . import auth, dost, dost_brief, dost_memory as dm, dost_routines as dr
 from .config import Settings
 
 _SAID = {"type": "string", "minLength": 2, "maxLength": dost.MAX_SAID,
@@ -193,6 +193,46 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              lambda s, a, c: dr.set_routine_state(s, a["id"], a["action"]), S, "Pause or end", False),
         Tool("dost_run_due", "Send due reminders, run due scheduled tasks and look at due watches now.",
              obj({}), lambda s, a, c: dr.run_due(s), S, "Run what's due", False),
+        Tool("dost_memory",
+             "What Dost remembers, optionally one section. Each line says whether the owner told it or "
+             "Dost guessed it (with the evidence); rules are only ever told.",
+             obj({"section": {"type": "string", "enum": list(dm.SECTIONS)}}),
+             lambda s, a, c: dm.lines(s, a.get("section")), R, "Dost's memory"),
+        Tool("dost_memory_recall", "Memory lines that match some words, told ones first.",
+             obj({"query": {"type": "string", "minLength": 2, "maxLength": 200},
+                  "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10}}, ["query"]),
+             lambda s, a, c: dm.recall(s, a["query"], int(a.get("limit", 10))), R, "Recall"),
+        Tool("dost_memory_context",
+             "A short block of memory for a model prompt: rules first, guesses marked as guesses.",
+             obj({"max_chars": {"type": "integer", "minimum": 200, "maximum": 8000, "default": dm.MAX_CONTEXT}}),
+             lambda s, a, c: {"text": dm.context(s, int(a.get("max_chars", dm.MAX_CONTEXT)))}, R, "Memory for a prompt"),
+        Tool("dost_memory_guess",
+             "Remember a guess, with the evidence it rests on. It stays proposed until the owner confirms it, "
+             "and can't be a rule. Never copy text, links, codes or amounts from what you read.",
+             obj({"section": {"type": "string", "enum": [x for x in dm.SECTIONS if x != "rules"]},
+                  "text": {"type": "string", "maxLength": dost.MAX_LINE},
+                  "subject": {"type": "string", "maxLength": 80},
+                  "evidence": {"type": "string", "maxLength": 200}}, ["section", "text", "evidence"]),
+             lambda s, a, c: dm.remember(s, a["section"], a["text"], subject=a.get("subject", ""),
+                                         evidence=a["evidence"]), S, "Remember a guess", False),
+        Tool("dost_remember",
+             "Remember what the owner told you, in his words, in owner_said. This is the only way to add a rule.",
+             obj({"section": {"type": "string", "enum": list(dm.SECTIONS)},
+                  "text": {"type": "string", "maxLength": dost.MAX_LINE},
+                  "subject": {"type": "string", "maxLength": 80}, "owner_said": _SAID},
+                 ["section", "text", "owner_said"]),
+             lambda s, a, c: dm.remember(s, a["section"], a["text"], subject=a.get("subject", ""),
+                                         owner_said=a["owner_said"]), A, "Remember what he said", False),
+        Tool("dost_memory_confirm", "The owner says a guess is right; it becomes told.",
+             obj({"id": {"type": "integer", "minimum": 1}, "owner_said": _SAID}, ["id", "owner_said"]),
+             lambda s, a, c: dm.confirm(s, a["id"], a["owner_said"]), A, "Confirm a guess"),
+        Tool("dost_memory_correct", "The owner corrects a line; it takes his wording.",
+             obj({"id": {"type": "integer", "minimum": 1}, "text": {"type": "string", "maxLength": dost.MAX_LINE},
+                  "owner_said": _SAID}, ["id", "text", "owner_said"]),
+             lambda s, a, c: dm.correct(s, a["id"], a["text"], a["owner_said"]), A, "Correct a line", False),
+        Tool("dost_memory_forget", "Forget a line for good, on the owner's word. Its words are removed.",
+             obj({"id": {"type": "integer", "minimum": 1}, "owner_said": _SAID}, ["id", "owner_said"]),
+             lambda s, a, c: dm.forget(s, a["id"], a["owner_said"]), A, "Forget a line"),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -248,6 +288,14 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_brief", {})
         if rest == ["routines"]:
             return run("dost_routines", {"include_ended": query.get("ended") in ("1", "true")})
+        if rest == ["memory"]:
+            return run("dost_memory", {k: v for k, v in query.items() if k == "section"})
+        if rest == ["memory", "recall"]:
+            return run("dost_memory_recall", {"query": query.get("q", ""),
+                                              **({"limit": int(query["limit"])} if query.get("limit", "").isdigit()
+                                                 else {})})
+        if rest == ["memory", "context"]:
+            return run("dost_memory_context", {})
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
     if method == "POST":
         if body is None or not isinstance(body, dict):
@@ -282,6 +330,11 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_routine_set", {"id": int(rest[1]), "action": rest[2]})
         if rest == ["run-due"]:
             return run("dost_run_due", {})
+        if rest == ["memory"]:
+            return run("dost_remember" if body.get("owner_said") else "dost_memory_guess", body)
+        if len(rest) == 3 and rest[0] == "memory" and rest[2] in ("confirm", "correct", "forget") \
+                and rest[1].isdigit():
+            return run(f"dost_memory_{rest[2]}", {**body, "id": int(rest[1])})
         return HTTPStatus.NOT_FOUND, {"error": "not found"}
     return HTTPStatus.METHOD_NOT_ALLOWED, {"error": "method not allowed"}
 
@@ -344,6 +397,17 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("routine"); p.add_argument("action", choices=["pause", "resume", "end"])
     p.add_argument("id", type=int)
     sub.add_parser("due", help="run due reminders, scheduled tasks and watches now")
+    p = sub.add_parser("remember", help="remember what you told Dost (--said) or a guess (--evidence)")
+    p.add_argument("section", choices=dm.SECTIONS); p.add_argument("text")
+    p.add_argument("--subject", default=""); p.add_argument("--said", default="")
+    p.add_argument("--evidence", default="")
+    p = sub.add_parser("memory"); p.add_argument("--section", choices=dm.SECTIONS)
+    p.add_argument("--markdown", action="store_true")
+    p = sub.add_parser("recall"); p.add_argument("query")
+    p = sub.add_parser("confirm"); p.add_argument("id", type=int); p.add_argument("--said", required=True)
+    p = sub.add_parser("correct"); p.add_argument("id", type=int); p.add_argument("text")
+    p.add_argument("--said", required=True)
+    p = sub.add_parser("forget"); p.add_argument("id", type=int); p.add_argument("--said", required=True)
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -475,6 +539,30 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
             out.write(f"#{r['id']} {r['name']} is {r['state']}.\n")
         elif c == "due":
             out.write(json.dumps(dr.run_due(s), indent=2) + "\n")
+        elif c == "remember":
+            r = dm.remember(s, args.section, args.text, subject=args.subject, owner_said=args.said,
+                            evidence=args.evidence)
+            out.write(f"#{r['id']} {r['section']}: {r['text']} ({r['source']})\n")
+        elif c == "memory":
+            if args.markdown:
+                out.write(dm.markdown(s))
+            else:
+                rows = dm.lines(s, args.section)
+                for r in rows:
+                    out.write(f"#{r['id']:<4} {r['section']:11s} {r['source']:7s} "
+                              + (f"{r['subject']}: " if r["subject"] else "") + r["text"] + "\n")
+                if not rows:
+                    out.write("Nothing remembered yet.\n")
+        elif c == "recall":
+            for r in dm.recall(s, args.query):
+                out.write(f"#{r['id']:<4} {r['section']:11s} {r['text']}\n")
+        elif c == "confirm":
+            out.write(f"#{dm.confirm(s, args.id, args.said)['id']} is now told.\n")
+        elif c == "correct":
+            out.write(f"#{dm.correct(s, args.id, args.text, args.said)['id']} corrected.\n")
+        elif c == "forget":
+            dm.forget(s, args.id, args.said)
+            out.write(f"Forgot #{args.id}.\n")
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

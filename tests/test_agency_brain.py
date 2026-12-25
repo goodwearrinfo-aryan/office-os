@@ -309,3 +309,32 @@ def test_gateway_cut_offs_try_the_next_model(office):
     with pytest.raises(BrainError) as err:
         b.chat([{"role": "user", "content": "x"}], tier="hard")
     assert err.value.code == 401
+
+
+def test_backups_come_from_what_nim_serves(office):
+    b = Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"))
+    assert b.chain("hard")[0] == "z-ai/glm-5.3-flash"  # nothing known yet: the built-in list
+    served = ["z-ai/glm-5.3-flash", "nvidia/nemotron-3-super-120b-a12b", "deepseek-ai/deepseek-v4-flash",
+              "nvidia/nv-embedqa-e5-v5", "qwen/qwen3-next-80b-a3b-instruct", "nvidia/nemotron-3.5-lightning-30b-a3b"]
+    assert b.refresh_models(lister=lambda: served) == sorted(served)
+    chain = b.chain("hard")
+    assert chain[0] == "z-ai/glm-5.3-flash"
+    assert "zai-org/glm-5.3-flash" not in chain and "nvidia/nemotron-3-ultra-550b-a55b" not in chain
+    assert chain[1:] == ["nvidia/nemotron-3-super-120b-a12b", "deepseek-ai/deepseek-v4-flash",
+                         "qwen/qwen3-next-80b-a3b-instruct"]
+    assert not any("embed" in m for m in chain)
+    # cached for 12 hours; a failed check keeps the last list
+    assert b.refresh_models(lister=lambda: []) == sorted(served)
+    def boom():
+        raise OSError("offline")
+    assert b.refresh_models(lister=boom, force=True) == sorted(served)
+    tried = []
+
+    def transport(url, headers, body):
+        tried.append(body["model"])
+        if body["model"].startswith("z-ai"):
+            raise BrainError("NIM answered 504", 504)
+        return {"choices": [{"message": {"content": "ok"}}]}
+    Brain(office, env=env(OFFICE_NIM_DAILY_CALLS="9"), transport=transport).chat(
+        [{"role": "user", "content": "x"}], tier="hard")
+    assert tried == ["z-ai/glm-5.3-flash", "nvidia/nemotron-3-super-120b-a12b"]

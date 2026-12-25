@@ -15,6 +15,7 @@ Every call counts against the brain's daily cap, so a busy day stops cleanly.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -111,6 +112,40 @@ def plan(settings, watch_results: Optional[List[Dict[str, Any]]] = None) -> List
     return [m for m in made if m]
 
 
+STEPS = 3  # a hard plan is written one step per call, so each call is small enough to finish
+STEP_TOKENS = 300
+STEP_LIMIT = 120  # seconds per step
+STEP_PROMPT = ("You are Office's lead engineer. Office is an open-source automation suite (Python, standard "
+               "library, NVIDIA NIM models). The goal: {goal} in the {piece} piece.\n{so_far}"
+               "Write step {n} of {total} only: one line under 25 words that names the file or test to add. "
+               "Plain words, no code, no other text.")
+
+
+def plan_in_steps(settings, brain, job: Dict[str, Any], model: str) -> str:
+    """Write a build plan one step per call. If a later step doesn't come back in time, the
+    steps already written are kept; only a failed first step counts as a failure."""
+    steps: List[str] = []
+    for n in range(1, STEPS + 1):
+        so_far = ("Steps so far:\n" + "\n".join(steps) + "\n") if steps else ""
+        prompt = STEP_PROMPT.format(so_far=so_far, n=n, total=STEPS, **job["inputs"])
+        t0 = time.time()
+        try:
+            line = brain.chat([{"role": "user", "content": prompt}], tier="hard",
+                              purpose=f"orchestra:upgrade:step{n}", max_tokens=STEP_TOKENS, limit=STEP_LIMIT)
+        except BrainError as exc:
+            if not steps or isinstance(exc, BudgetExceeded):
+                raise
+            log(settings, job, "running", f"step {n} didn't come back ({redact(str(exc), getattr(brain, 'key', ''))}"
+                f" after {time.time() - t0:.0f} s); keeping {len(steps)} step(s)", model)
+            break
+        text = " ".join(line.strip().splitlines()[:1]).strip() or "(no words)"
+        text = re.sub(r"^\s*(step\s*)?\d+[.):]\s*", "", text, flags=re.I)
+        steps.append(f"{n}. {text}")
+        log(settings, job, "running", f"{getattr(brain, 'models', {}).get('hard', model)} wrote step {n} "
+            f"in {time.time() - t0:.0f} s", model)
+    return "\n".join(steps)
+
+
 def run_next(settings, brain) -> Optional[Dict[str, Any]]:
     """Give the oldest queued job to its model. Returns the finished job, or None if nothing waits."""
     store = _jobs(settings)
@@ -130,8 +165,12 @@ def run_next(settings, brain) -> Optional[Dict[str, Any]]:
         return f"{time.time() - started:.0f} s"
     failure: Optional[BrainError] = None
     try:
-        out = brain.chat([{"role": "user", "content": prompt}], tier=used_tier,
-                         purpose=f"orchestra:{job['kind']}", max_tokens=HARD_TOKENS if used_tier == "hard" else 250)
+        if job["kind"] == "upgrade" and used_tier == "hard":
+            out = plan_in_steps(settings, brain, job, model)
+        else:
+            out = brain.chat([{"role": "user", "content": prompt}], tier=used_tier,
+                             purpose=f"orchestra:{job['kind']}",
+                             max_tokens=HARD_TOKENS if used_tier == "hard" else 250)
     except BrainError as exc:
         out, failure = None, exc
     if failure is not None and used_tier == "hard" and failure.code == TIMED_OUT \

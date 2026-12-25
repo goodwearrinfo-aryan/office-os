@@ -17,6 +17,9 @@ top of both:
 * **Dost's task list**: tasks with states, steps and questions, drafts that
   wait for the owner's yes (approving never sends), and one message to the
   owner per event. See [docs/DOST.md](docs/DOST.md).
+* a **browser** the brain drives (Playwright, optional), with allowed sites,
+  no passwords and a stop before anything that pays, sends or signs. See
+  [docs/BROWSER.md](docs/BROWSER.md).
 * a **front door** that hands new work to the brain and the mini worker
   through their file inboxes, the same way they already take work
 

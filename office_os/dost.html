@@ -78,6 +78,21 @@
     <div id="sched"></div>
   </details>
 </section>
+<section id="handoff-box">
+  <details>
+    <summary style="font-weight:600;cursor:pointer">How much Dost takes on</summary>
+    <div class="muted">For each kind of task: you keep it, Dost drafts it for you, or Dost just does it. At every
+      level a message in your name still waits for your yes, and paying, signing, accepting terms and deleting stay yours.</div>
+    <div id="handoff"></div>
+    <form id="handoff-form" class="buttons">
+      <input id="handoff-kind" placeholder="A kind of task, like calendar or invoices" maxlength="40" style="flex:1;min-width:160px">
+      <button type="button" data-level="keep">Keep it</button>
+      <button type="button" data-level="draft">Draft it for me</button>
+      <button type="button" data-level="do">Just do it</button>
+    </form>
+    <div class="muted" id="handoff-note"></div>
+  </details>
+</section>
 <section id="memory-box" hidden>
   <details id="memory-details">
     <summary style="font-weight:600;cursor:pointer">What Dost knows about you</summary>
@@ -342,6 +357,34 @@ $("search-form").addEventListener("submit", async (ev) => {
     }));
   } catch (e) { box.replaceChildren(div("muted", "Search didn't work: " + e.message)); }
 });
+// Trust in stages: per kind of task, keep / draft / do. Each press is his own word for that kind.
+const LEVEL_WORDS = { keep: "Keep it", draft: "Draft it for me", do: "Just do it" };
+async function setLevel(kind, level, note) {
+  const r = await call("POST", "/api/dost/handoff",
+    { kind, level, owner_said: LEVEL_WORDS[level] + " (on the Dost page)" });
+  note.textContent = r.kind + ": " + r.means + ".";
+  handoff();
+}
+async function handoff() {
+  const rows = await call("GET", "/api/dost/handoff");
+  $("handoff").replaceChildren(...rows.map((h) => {
+    const row = div("line"); row.appendChild(div("title", h.kind));
+    const btns = div("buttons"), note = div("muted");
+    Object.keys(LEVEL_WORDS).forEach((lv) => {
+      const b = document.createElement("button"); b.type = "button";
+      b.textContent = (lv === h.level ? "✓ " : "") + LEVEL_WORDS[lv]; b.disabled = lv === h.level;
+      b.addEventListener("click", () => setLevel(h.kind, lv, note).catch((e) => (note.textContent = "Not changed: " + e.message)));
+      btns.appendChild(b);
+    });
+    row.appendChild(btns); row.appendChild(note); return row;
+  }));
+}
+$("handoff-form").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+  const kind = $("handoff-kind").value.trim();
+  if (kind.length < 2) { $("handoff-note").textContent = "Name the kind of task first."; return; }
+  setLevel(kind, b.dataset.level, $("handoff-note")).then(() => ($("handoff-kind").value = ""))
+    .catch((e) => ($("handoff-note").textContent = "Not changed: " + e.message));
+}));
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -349,7 +392,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

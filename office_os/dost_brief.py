@@ -335,7 +335,8 @@ def plist(python: str, every_minutes: int = 180, brief_hour: int = 9) -> str:
 
 def tick(settings: Settings, now: Optional[float] = None, brief_hour: int = 9,
          env: Optional[Mapping[str, str]] = None, phrase_it: bool = False, think_fn=None) -> Dict[str, Any]:
-    """What a timer runs: the brief once a day from ``brief_hour``, then check-ins.
+    """What a timer runs: due reminders, scheduled tasks and watches first, then the
+    brief once a day from ``brief_hour``, then check-ins.
 
     Brief items count as seen, so the first check-in after the brief only
     speaks of what is new since.
@@ -343,7 +344,9 @@ def tick(settings: Settings, now: Optional[float] = None, brief_hour: int = 9,
     now = time.time() if now is None else float(now)
     tz = owner_tz(env)
     local = _local(now, tz)
-    out: Dict[str, Any] = {"brief": None, "checkin": None}
+    from . import dost_routines
+    out: Dict[str, Any] = {"brief": None, "checkin": None,
+                           "due": dost_routines.run_due(settings, now, env)}
     quiet = is_quiet(local.hour, quiet_hours(env))
     if local.hour >= int(brief_hour) and not quiet:
         b = brief(settings, now, phrase_it=phrase_it, queue=True, env=env, think_fn=think_fn)

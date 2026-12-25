@@ -183,7 +183,28 @@ HTTP: `GET /api/dost/memory?section=`, `/api/dost/memory/recall?q=`,
 `/api/dost/memory/context`; `POST /api/dost/memory` (a guess, or with
 `owner_said` a told line), `/api/dost/memory/<id>/<confirm|correct|forget>`.
 
+## Browser jobs
+
+`dost browse "goal" https://...` makes a Dost task and lets the NIM brain drive
+Office's browser ([BROWSER.md](BROWSER.md)) through its own session, so all of
+its stops still hold: allowed sites only (`OFFICE_BROWSER_ALLOWED_HOSTS`), no
+private addresses, never types passwords or codes, a step cap and a log.
+
+* Done: the answer goes on the task, ready for the owner to look over.
+* Gave up or stopped: the task stops with the reason.
+* A press that sends, posts, submits, books or confirms: the task asks
+  `Should I press "Send message" on help.example.com?` with **Go ahead** and
+  **Not now**. `dost browse-answer ID "Go ahead" --said "..."` (or the
+  `dost_browse_answer` tool, `approve` scope) lets that **one** press happen
+  and the job goes on from that page; the next such press asks again.
+* Paying, buying, ordering, moving money, signing, accepting terms,
+  subscribing and deleting are **never** pressed, even with a yes: the task
+  stops and says the step is the owner's to do himself.
+
+A resumed job opens the page it stopped on again in a fresh browser, so the
+brain types again anything it had typed before the stop.
+
 ## What comes next
 
-Built on this list, next: wiring Office's browser into tasks so a step that would pay, send or sign
-stops as a question.
+Next: the office brain's own agents raising Dost questions and drafts through
+the tools above, and Gmail and Calendar, read-only, in the brief and check-ins.

@@ -148,6 +148,14 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              obj({"id": {"type": "integer", "minimum": 1}, "reason": {"type": "string", "maxLength": 120}},
                  ["id"]),
              lambda s, a, c: dost.withdraw_draft(s, a["id"], a.get("reason", "")), S, "Withdraw a draft", False),
+        Tool("dost_draft_sent",
+             "For the office's own sender: record that an approved draft went out, at the revision the "
+             "owner approved. Office OS sends nothing itself; a draft that isn't approved can't be marked.",
+             obj({"id": {"type": "integer", "minimum": 1}, "revision": {"type": "integer", "minimum": 1},
+                  "where": {"type": "string", "maxLength": 120, "description": "e.g. the mail's id"}},
+                 ["id", "revision"]),
+             lambda s, a, c: dost.mark_sent(s, a["id"], a["revision"], c.name, a.get("where", "")),
+             S, "Record a draft went out", False),
         Tool("dost_outbox_ack", "Mark Dost's messages as delivered to the owner.",
              obj({"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 500}},
                  ["ids"]),
@@ -344,7 +352,7 @@ _TASK_POSTS = {"note": "dost_task_note", "steps": "dost_task_steps", "step": "do
                "resume": "dost_task_resume", "propose-done": "dost_task_propose_done",
                "answer": "dost_task_answer", "close": "dost_task_close", "reopen": "dost_task_reopen",
                "drafts": "dost_draft_add", "browse-answer": "dost_browse_answer"}
-_DRAFT_POSTS = {"edit": "dost_draft_edit", "withdraw": "dost_draft_withdraw",
+_DRAFT_POSTS = {"edit": "dost_draft_edit", "withdraw": "dost_draft_withdraw", "sent": "dost_draft_sent",
                 "approve": "dost_draft_approve", "decline": "dost_draft_decline"}
 
 

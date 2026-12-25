@@ -55,7 +55,7 @@ NEEDS = ("input", "review")
 WHOSE = ("dost", "owner")
 MARKS = ("open", "doing", "done")
 DRAFT_KINDS = ("email", "message", "post", "other")
-DRAFT_STATES = ("waiting", "approved", "declined", "withdrawn")
+DRAFT_STATES = ("waiting", "approved", "declined", "withdrawn", "sent")
 PRIORITIES = ("high", "medium", "low")
 
 MAX_TITLE = 140
@@ -628,6 +628,31 @@ def withdraw_draft(settings: Settings, draft_id: Any, reason: str = "",
                              (task["id"],)).fetchone()[0]
         if not still and task["state"] == "ready" and task["needs"] == "review" and not task["proposed_done"]:
             _set(conn, task["id"], ts, state="working", needs=None, question=None)
+        return _draft_dict(_draft(conn, d["id"]))
+
+
+def mark_sent(settings: Settings, draft_id: Any, revision: int, by: str, where: str = "",
+              now: Optional[float] = None) -> Dict[str, Any]:
+    """The office's own sender reports that an approved draft went out. Office OS sends nothing.
+
+    Only an approved draft can be marked sent, and only at the revision the
+    owner approved, so a record never says something went that he didn't see.
+    """
+    ts = _now(now)
+    with _db(settings) as conn:
+        d = _draft(conn, draft_id)
+        if d["status"] == "sent":
+            return _draft_dict(d)
+        if d["status"] != "approved":
+            raise DostError(f"draft #{d['id']} is {d['status']}; only an approved draft can go out")
+        if int(revision) != d["revision"]:
+            raise DostError(f"draft #{d['id']} is at revision {d['revision']}, not {revision}")
+        who = _line(by, 80, "by") or "the office's sender"
+        conn.execute("UPDATE drafts SET status='sent', updated_at=? WHERE id=?", (ts, d["id"]))
+        task = _get(conn, d["task_id"])
+        _note(conn, task["id"], who, f"Draft #{d['id']} went out to {d['to_addr']}"
+              + (f" ({_line(where, 120)})" if where else ""), ts)
+        _set(conn, task["id"], ts)
         return _draft_dict(_draft(conn, d["id"]))
 
 

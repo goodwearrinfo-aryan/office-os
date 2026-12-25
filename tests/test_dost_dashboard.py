@@ -1,6 +1,8 @@
 import dataclasses
 import json
 
+import pytest
+
 from office_os import api, auth, dost, dost_routines
 from tests.test_api import call, live  # noqa: F401
 
@@ -31,3 +33,10 @@ def test_dost_reads_need_a_token_beyond_loopback(office, live):  # noqa: F811
     status, _, _ = call(base + "/api/dost/drafts/1/approve", "POST", {"owner_said": "yes send"},
                         headers={"Authorization": "Bearer " + reader})
     assert status == 403
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    # tools.call allows 30 acting calls a minute per caller name; these tests share names.
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

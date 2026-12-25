@@ -58,3 +58,10 @@ def test_surfaces(office):
     out = io.StringIO()
     assert dost_api.cli(office, ["handoff", "research", "do", "--said", "go"], out) == 0
     assert out.getvalue() == "research: do (I just do the work).\n"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    # tools.call allows 30 acting calls a minute per caller name; these tests share names.
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

@@ -7,6 +7,8 @@ OS: a bot token (read and submit) for Dost's own moves, and an owner token
 import json
 import time
 
+import pytest
+
 from office_os import auth, dost_routines, mcp_server
 
 ENV_DAY = time.time()
@@ -98,3 +100,10 @@ def test_a_day_with_dost(office, monkeypatch):
     # The audit log names who did what.
     who = {(r["who"], r["tool"]) for r in call(bot, "office_audit", limit=200)}
     assert ("aryan", "dost_draft_approve") in who and ("dost-bot", "dost_draft_add") in who
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit(monkeypatch):
+    # tools.call allows 30 acting calls a minute per caller name; these tests share names.
+    from office_os import auth as _auth, tools as _tools
+    monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())

@@ -191,6 +191,21 @@ def tds_check(settings, register_path: str = "", payer: str = "business", quarte
     return out
 
 
+def tds_credit_match(settings, as26_path: str, fy: str, ask: bool = False, sender: str = "Good Wearr") -> Dict[str, Any]:
+    """TDS customers kept back, against a Form 26AS or AIS export, for one financial year (2026-27).
+    With `ask`, a note to each customer whose TDS is missing goes on the Approvals tab as a draft."""
+    from pathlib import Path
+    from . import tds_credit
+    if not re.match(r"^\d{4}-\d{2}$", fy or ""):
+        return {"error": "the financial year should look like 2026-27"}
+    credits = tds_credit.read_26as(Path(as26_path).read_text(encoding="utf-8", errors="replace"))
+    r = tds_credit.match(credits, tds_credit.invoices_from_ledger(settings, fy), fy)
+    out = tds_credit.readable(r)
+    if ask:
+        out["drafted"] = [c["id"] for c in tds_credit.ask_customers(settings, r, sender=sender)]
+    return out
+
+
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
 
 

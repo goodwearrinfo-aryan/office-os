@@ -225,6 +225,15 @@ def accounting_more():
         tds_out = gr.JSON(label="TDS worksheet (check it with your CA; Office doesn't deposit or file)")
         gr.Button("Check TDS").click(_safe(lambda f, p, q: acct.tds_check(S, f or "", p, q or "")),
                                      [tds_reg, tds_payer, tds_q], tds_out)
+    with gr.Accordion("TDS customers deducted: match Form 26AS", open=False):
+        with gr.Row():
+            as26 = gr.File(label="Form 26AS or AIS TDS export (CSV)", type="filepath")
+            as26_fy = gr.Textbox(label="Financial year (e.g. 2026-27)")
+            as26_ask = gr.Checkbox(label="Draft a note to each customer whose TDS is missing (waits on Approvals)",
+                                   value=False)
+        as26_out = gr.JSON(label="TDS credit by customer")
+        gr.Button("Match 26AS").click(_safe(lambda f, y, a: acct.tds_credit_match(S, f, y or "", a) if f
+                                            else {"error": "add the 26AS file"}), [as26, as26_fy, as26_ask], as26_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

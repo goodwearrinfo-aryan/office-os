@@ -15,7 +15,8 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
     assert "innerHTML" not in html and "eval(" not in html
     for path in ("/api/dost/chat", "/api/dost/outbox", "/api/dost/outbox/ack", "/api/dost/say",
                  "/api/dost/drafts?status=waiting", "/approve", "/edit", "/decline",
-                 "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\""):
+                 "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
+                 "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\""):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -130,6 +131,33 @@ def test_tasks_on_the_page_answer_start_mark_done_and_reopen(office, live):  # n
     assert status == 200 and json.loads(body)["state"] != "done"
     said = [u["text"] for u in dost.get(office, report["id"])["updates"]]
     assert "Done (you said: Marked done on the Dost page)" in said
+
+
+def test_memory_on_the_page_confirm_correct_and_forget(office, live):  # noqa: F811
+    from office_os import dost_memory as dm
+    base = live(office)
+    owner = {"Authorization": "Bearer " + auth.add_token(office, "aryan", "read,submit,approve")}
+    bot = {"Authorization": "Bearer " + auth.add_token(office, "dost-bot", "read,submit")}
+    rule = dm.remember(office, "rules", "Never book me before 10", owner_said="never book me before 10")
+    seat = dm.remember(office, "preferences", "Likes aisle seats", evidence="picked the aisle twice")
+    city = dm.remember(office, "notes", "Lives in Pune", evidence="a delivery address")
+    shown = json.loads(call(base + "/api/dost/memory")[1])
+    assert {m["id"]: m["source"] for m in shown} == {rule["id"]: "told", seat["id"]: "guessed", city["id"]: "guessed"}
+    # only his own token can confirm, correct or forget
+    assert call(base + f"/api/dost/memory/{seat['id']}/confirm", "POST",
+                {"owner_said": "That's right (on the Dost page)"}, headers=bot)[0] == 403
+    status, body, _ = call(base + f"/api/dost/memory/{seat['id']}/confirm", "POST",
+                           {"owner_said": "That's right (on the Dost page)"}, headers=owner)
+    assert status == 200 and json.loads(body)["source"] == "told"
+    status, body, _ = call(base + f"/api/dost/memory/{city['id']}/correct", "POST",
+                           {"text": "Lives in Meerut", "owner_said": "Lives in Meerut"}, headers=owner)
+    assert status == 200 and json.loads(body)["text"] == "Lives in Meerut"
+    status, body, _ = call(base + f"/api/dost/memory/{rule['id']}/forget", "POST",
+                           {"owner_said": "Forget it (on the Dost page)"}, headers=owner)
+    assert status == 200
+    shown = json.loads(call(base + "/api/dost/memory")[1])
+    assert sorted(m["text"] for m in shown) == ["Likes aisle seats", "Lives in Meerut"]
+    assert all(m["source"] == "told" for m in shown)
 
 
 @pytest.fixture(autouse=True)

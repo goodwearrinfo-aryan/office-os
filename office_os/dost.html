@@ -28,6 +28,8 @@
   #tasks-box summary { font-weight: 600; cursor: pointer; }
   .task { border-top: 1px solid var(--line); padding: 6px 0; }
   .task:first-of-type { border-top: none; }
+  #memory-box .line { border-top: 1px solid var(--line); padding: 6px 0; }
+  #memory-box input.fix { width: 100%; box-sizing: border-box; font: inherit; padding: 4px; margin-top: 4px; }
   #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -46,6 +48,13 @@
   <h2 style="font-size:16px;margin:0">Waiting for your yes</h2>
   <div class="muted">Approving records your yes on exactly these words. Nothing is sent from this page.</div>
   <div id="drafts"></div>
+</section>
+<section id="memory-box" hidden>
+  <details id="memory-details">
+    <summary style="font-weight:600;cursor:pointer">What Dost knows about you</summary>
+    <div class="muted">Each line says whether you told Dost or it guessed, and why. Rules only ever come from you.</div>
+    <div id="memory"></div>
+  </details>
 </section>
 <div id="log"></div>
 <form id="say"><input id="text" placeholder="Message Dost" autocomplete="off" maxlength="2000"><button>Send</button></form>
@@ -177,6 +186,46 @@ async function tasks() {
   });
   box.replaceChildren(...parts); $("tasks-box").hidden = !parts.length;
 }
+// Memory: what Dost knows, told or guessed. You confirm a guess, correct a line in your words, or forget it.
+const SECTION_NAMES = { rules: "Rules you gave", goals: "Goals", people: "People", projects: "Projects",
+  preferences: "How you like things", open_loops: "Open loops", notes: "Notes" };
+let memoryBusy = false;
+function memoryLine(m) {
+  const row = div("line"); row.appendChild(div("", m.text));
+  row.appendChild(div("muted", m.source === "told" ? "You told me" : "My guess" + (m.evidence ? ": " + m.evidence : "")));
+  const note = div("muted"), btns = div("buttons");
+  const post = async (path, body, after) => {
+    btns.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    try { await call("POST", "/api/dost/memory/" + m.id + "/" + path, body); note.textContent = after; memoryBusy = false; setTimeout(memory, 1200); }
+    catch (e) { note.textContent = "Not done: " + e.message; btns.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+  };
+  const mk = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", () => fn(b)); btns.appendChild(b); return b; };
+  if (m.source !== "told") mk("That's right", () => post("confirm", { owner_said: "That's right (on the Dost page)" }, "Thanks, now it's something you told me."));
+  mk("Correct", () => {
+    if (row.querySelector("input.fix")) return;
+    memoryBusy = true;
+    const fix = document.createElement("input"); fix.className = "fix"; fix.value = m.text; fix.maxLength = 1000;
+    const save = document.createElement("button"); save.type = "button"; save.textContent = "Save in my words";
+    save.addEventListener("click", () => { const t = fix.value.trim(); if (t.length < 2) return; post("correct", { text: t, owner_said: t }, "Got it: " + t); });
+    row.insertBefore(fix, btns); btns.appendChild(save); fix.focus();
+  });
+  mk("Forget", (b) => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to forget for good"; return; }
+    post("forget", { owner_said: "Forget it (on the Dost page)" }, "Forgotten. Its words are gone.");
+  });
+  row.appendChild(btns); row.appendChild(note); return row;
+}
+async function memory() {
+  if (memoryBusy) return;                      // never throw away a correction being typed
+  const list = await call("GET", "/api/dost/memory");
+  const parts = [];
+  Object.keys(SECTION_NAMES).forEach((sec) => {
+    const mine = list.filter((m) => m.section === sec); if (!mine.length) return;
+    const h = div("title", SECTION_NAMES[sec]); h.style.marginTop = "8px"; parts.push(h);
+    mine.forEach((m) => parts.push(memoryLine(m)));
+  });
+  $("memory").replaceChildren(...parts); $("memory-box").hidden = !list.length;
+}
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -184,7 +233,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await tasks(); await drafts(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await tasks(); await drafts(); await memory(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

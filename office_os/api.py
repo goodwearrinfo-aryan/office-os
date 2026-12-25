@@ -12,10 +12,14 @@ Read endpoints (GET, JSON):
   /api/agents, /api/throughput?hours=, /api/locks, /api/mini/stats?hours=
   /api/search?q=&limit=, /api/digest?hours=
   /api/tools               the tool list (same as MCP)
+  /api/dost/board, /api/dost/tasks/<id>, /api/dost/drafts?status=, /api/dost/outbox
 Write endpoints (POST, JSON body, need `Authorization: Bearer <token>` with the
 `submit` scope; see auth.py):
   /api/brain/tasks         {"title", "body"?, "category"?}
   /api/mini/tasks          {"prompt", "type"?, "priority"?, "repeat"?, "chain"?}
+  /api/dost/tasks, /api/dost/tasks/<id>/<action>, /api/dost/drafts/<id>/<action>,
+  /api/dost/outbox/ack, /api/dost/sync-brain   (see docs/DOST.md; owner decisions
+                           need the `approve` scope and owner_said)
 MCP over streamable HTTP (needs a bearer token; its scopes pick the tools):
   POST /mcp                JSON-RPC message or batch; replies as JSON
   DELETE /mcp              ends the session named in Mcp-Session-Id
@@ -156,6 +160,10 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
         if value is None:
             return HTTPStatus.NOT_FOUND, {"error": "not found"}
         return HTTPStatus.OK, value
+
+    if parts[:2] == ["api", "dost"]:
+        from . import dost_api
+        return dost_api.route(run, method, parts[2:], query, body, principal)
 
     if method == "GET":
         if parts == ["api", "health"]:

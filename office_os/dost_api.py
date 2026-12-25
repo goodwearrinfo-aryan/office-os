@@ -32,6 +32,11 @@ def _get_or_none(settings: Settings, task_id: str) -> Optional[Dict[str, Any]]:
         return None      # the API answers 404
 
 
+def _doctor():
+    from . import dost_doctor
+    return dost_doctor
+
+
 def _chat():
     from . import dost_chat
     return dost_chat
@@ -301,6 +306,10 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
                   "owner_said": _SAID}, ["kind", "level", "owner_said"]),
              lambda s, a, c: dost_trust.set_level(s, a["kind"], a["level"], a["owner_said"]),
              A, "Set a hand-off level"),
+        Tool("dost_doctor",
+             "Dost's setup checks: its database, the NIM key, time zone and quiet hours, the timer, "
+             "undelivered messages, the browser and failing schedules, each with what to do next.",
+             obj({}), lambda s, a, c: _doctor().run(s), R, "Dost setup checks"),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -358,6 +367,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_chat_history", {"limit": int(query["limit"])} if query.get("limit", "").isdigit() else {})
         if rest == ["handoff"]:
             return run("dost_handoff", {"kind": query["kind"]} if query.get("kind") else {})
+        if rest == ["doctor"]:
+            return run("dost_doctor", {})
         if rest == ["review"]:
             return run("dost_review", {"days": int(query["days"])} if query.get("days", "").isdigit() else {})
         if rest == ["search"]:
@@ -507,6 +518,8 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("handoff", help="keep, draft or do, for a kind of task (no level: show)")
     p.add_argument("kind", nargs="?"); p.add_argument("level", nargs="?", choices=dost_trust.LEVELS)
     p.add_argument("--said", default="")
+    p = sub.add_parser("doctor", help="is everything Dost needs in place, and what to do next")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -700,6 +713,10 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
                     out.write(f"{r['kind']:24s} {r['level']}\n")
                 if not rows:
                     out.write("Every kind of task is at draft: I do the work and drafts wait for your yes.\n")
+        elif c == "doctor":
+            r = _doctor().run(s)
+            out.write(json.dumps(r, indent=2) + "\n" if args.json else _doctor().render(r))
+            return 0 if r["ok"] else 1
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

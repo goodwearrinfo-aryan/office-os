@@ -14,12 +14,12 @@ def test_models_get_jobs_and_the_log_says_what_they_do(office):
     assert "upgrade" in kinds and "watch" in kinds and "triage" in kinds
     assert orchestra.plan(office) == []  # nothing is planned twice
     assert "waiting for a model" in orchestra.now_line(office)
-    answers = ["1. Add calls.py\n2. Test it"] * len(made)
+    answers = ["1. Add calls.py\n2. Test it"] * (len(made) * 3)
     brain = Brainy(answers)
     while orchestra.run_next(office, brain):
         pass
     tiers = {c["purpose"]: c["tier"] for c in brain.calls}
-    assert tiers["orchestra:upgrade"] == "hard" and tiers["orchestra:watch"] == "fast"
+    assert tiers["orchestra:upgrade:step1"] == "hard" and tiers["orchestra:watch"] == "fast"
     log = orchestra.activity(office)
     assert log[0]["status"] == "done"
     assert any(a["model"] == "moonshotai/kimi-k3.1-pro" for a in log)
@@ -113,3 +113,25 @@ def test_kimi_out_of_time_gets_a_quick_try_before_nemotron(office):
     orchestra.add(office, "upgrade", "Plan r", {"piece": "a", "goal": "b"}, ref="u8")
     brain = Brainy([BrainError("NIM answered 500", 500), "1. fast"])
     assert orchestra.run_next(office, brain)["model"] == Brainy.models["fast"] and len(brain.calls) == 2
+
+
+def test_hard_plans_are_written_one_step_per_call(office):
+    orchestra.add(office, "upgrade", "Plan s", {"piece": "a", "goal": "b"}, ref="u9")
+    brain = Brainy(["1. Add gstr3b.py", "Step 2: test the totals", BrainError("NIM answered 504", 504)])
+    job = orchestra.run_next(office, brain)
+    assert job["status"] == "done" and job["output"] == "1. Add gstr3b.py\n2. test the totals"
+    assert [c["purpose"] for c in brain.calls] == ["orchestra:upgrade:step1", "orchestra:upgrade:step2",
+                                                   "orchestra:upgrade:step3"]
+    assert "Steps so far:\n1. Add gstr3b.py" in brain.calls[1]["messages"][0]["content"]
+    notes = [a["note"] for a in orchestra.activity(office)]
+    assert any("wrote step 2 in" in n for n in notes) and any("keeping 2 step(s)" in n for n in notes)
+
+
+def test_dashboard_says_which_models_nim_serves(office):
+    from office_os.agency import space
+    env = {"NVIDIA_API_KEY": "nvapi" + "-" + "Zz9988776655"}
+    msg = space.nim_models(office, env=env, lister=lambda: ["z-ai/glm-5.3-flash", "deepseek-ai/deepseek-v4-flash",
+                                                             "nvidia/nemotron-3.5-lightning-30b-a3b"])
+    assert msg.startswith("NIM serves 3 models") and "GLM Flash (z-ai/glm-5.3-flash), then" in msg
+    assert "deepseek-ai/deepseek-v4-flash" in msg
+    assert space.nim_models(office, env={}).startswith("No NVIDIA_API_KEY")

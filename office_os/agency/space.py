@@ -249,6 +249,21 @@ def rerun_hard(settings, env: Optional[Dict[str, str]] = None) -> str:
             "the live log shows how long each call takes.")
 
 
+def nim_models(settings, env: Optional[Dict[str, str]] = None, lister=None) -> str:
+    """Ask NIM now which models this key may call, and say which ones Office will use."""
+    from .brain import short_name
+    brain = Brain(settings, env=env)
+    if not brain.key:
+        return "No NVIDIA_API_KEY in this Space's secrets yet."
+    served = brain.refresh_models(lister=lister, force=True)
+    if not served:
+        return "NIM didn't send its model list just now, so Office keeps its built-in list."
+    hard, fast = brain.chain("hard"), brain.chain("fast")
+    return (f"NIM serves {len(served)} models to this key. Hard plans: " +
+            ", then ".join(f"{short_name(m)} ({m})" for m in hard) + ". Quick jobs: " +
+            ", then ".join(f"{short_name(m)} ({m})" for m in fast) + ".")
+
+
 rerun_with_kimi = rerun_hard  # the name the dashboard used before GLM Flash took over
 
 
@@ -258,6 +273,8 @@ def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, trans
     brain = Brain(settings, env=env, transport=transport)
     if not brain.key:
         return "No NVIDIA_API_KEY in this Space's secrets yet, so the models can't start."
+    if transport is None:
+        brain.refresh_models()  # which backups this key may call; at most every 12 hours
     done = 0
     for _ in range(max(1, n)):
         job = orchestra.run_next(settings, brain)

@@ -6,7 +6,9 @@ first:
 1. **Code** handles what it can, with no tokens: an answer to the one
    question waiting ("Thu", "2", "go ahead"), "remind me to ... in 2h / at
    09:00 / on 2026-12-28 10:00", "add a task ...", "remember that ...",
-   "forget #12", "what needs me", "brief", "weekly review", "search ...",
+   "forget #12", "just do research from now on", "I'll keep calendar",
+   "handoff email replies: draft", "what needs me",
+   "brief", "weekly review", "search ...",
    "what's scheduled", "help".
 2. Anything else goes to **Nemotron** (think.py's ``fast`` level, climbing to
    ``medium`` only if the answer comes back empty) with a short context: the
@@ -80,6 +82,10 @@ _REMIND = re.compile(r"^remind me (?:to |about )?(?P<what>.+?) (?P<when>in \d+\s
 _ADD = re.compile(r"^(?:add (?:a )?task|new task|todo|to do)[:,]?\s+(?P<what>.+)$", re.I)
 _REMEMBER = re.compile(r"^remember (?:that )?(?P<what>.+)$", re.I)
 _FORGET = re.compile(r"^forget #?(?P<id>\d+)$", re.I)
+# Strict on purpose, so "keep it short" never changes a hand-off.
+_HANDOFF = re.compile(r"^(?:hand ?off|trust) (?P<kind>[a-z0-9 &/-]{2,40}?)\s*(?::|to|at|=)\s*(?P<level>keep|draft|do)$"
+                      r"|^(?P<level2>just do|draft) (?P<kind2>[a-z0-9 &/-]{2,40}?)(?: for me)? from now on$"
+                      r"|^i'?ll keep (?P<kind3>[a-z0-9 &/-]{2,40}?)(?: myself)?(?: from now on)?$", re.I)
 _SEARCH = re.compile(r"^(?:search|find)(?: for)? (?P<q>.+)$", re.I)
 
 
@@ -162,6 +168,15 @@ def _code(settings: Settings, text: str, now: float) -> Optional[str]:
     if m:
         t = dost.create(settings, m.group("what")[: dost.MAX_TITLE], who="owner", now=now)
         return f"Added {t['title']} to your tasks."
+    m = _HANDOFF.match(text.strip())
+    if m:
+        from . import dost_trust
+        word = (m.group("level") or m.group("level2") or "keep").lower()
+        kind = m.group("kind") or m.group("kind2") or m.group("kind3")
+        lvl = "keep" if word.startswith("keep") else "draft" if word.startswith("draft") else "do"
+        d = dost_trust.set_level(settings, kind, lvl, text, now=now)
+        extra = " Messages in your name still wait for your yes." if lvl == "do" else ""
+        return f"Got it: {d['kind']} is now {d['level']} ({d['means']}).{extra}"
     m = _FORGET.match(text.strip())
     if m:
         from . import dost_memory

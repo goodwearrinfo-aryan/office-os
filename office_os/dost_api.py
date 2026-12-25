@@ -17,7 +17,7 @@ import sys
 from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import auth, dost, dost_brief, dost_memory as dm, dost_review, dost_routines as dr
+from . import auth, dost, dost_brief, dost_memory as dm, dost_review, dost_routines as dr, dost_trust
 from .config import Settings
 
 _SAID = {"type": "string", "minLength": 2, "maxLength": dost.MAX_SAID,
@@ -279,6 +279,28 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
         Tool("dost_chat_history", "The last chat messages between the owner and Dost, oldest first.",
              obj({"limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}}),
              lambda s, a, c: _chat().history(s, int(a.get("limit", 50))), R, "Chat history"),
+        Tool("dost_handoff",
+             "How much Dost takes on for each kind of task the owner named (keep, draft or do), and what "
+             "still waits for him at every level. With kind, that one kind (draft when he hasn't said).",
+             obj({"kind": {"type": "string", "maxLength": 40}}),
+             lambda s, a, c: dost_trust.describe(s, a["kind"]) if a.get("kind") else dost_trust.levels(s),
+             R, "Hand-off levels"),
+        Tool("dost_task_start",
+             "Add a Dost task of a kind: it waits as suggested when the owner keeps that kind, otherwise it starts.",
+             obj({"kind": {"type": "string", "maxLength": 40}, "title": {"type": "string", "maxLength": dost.MAX_TITLE},
+                  "description": {"type": "string", "maxLength": dost.MAX_LINE},
+                  "steps": {"type": "array", "items": {"type": "string"}, "maxItems": dost.MAX_STEPS}},
+                 ["kind", "title"]),
+             lambda s, a, c: dost_trust.start(s, a["kind"], a["title"], a.get("description", ""),
+                                              steps=a.get("steps") or (), who=c.name),
+             S, "Start a task of a kind", False),
+        Tool("dost_handoff_set",
+             "Record how much Dost takes on for a kind of task, in the owner's own words: keep, draft or do. "
+             "Messages in his name still wait for his yes at every level.",
+             obj({"kind": {"type": "string", "maxLength": 40}, "level": {"type": "string", "enum": list(dost_trust.LEVELS)},
+                  "owner_said": _SAID}, ["kind", "level", "owner_said"]),
+             lambda s, a, c: dost_trust.set_level(s, a["kind"], a["level"], a["owner_said"]),
+             A, "Set a hand-off level"),
         Tool("dost_task_answer",
              "The owner's answer to a task's question. Only on his own word: put it in owner_said.",
              obj({"task_id": _ID, "answer": {"type": "string", "maxLength": dost.MAX_LINE},
@@ -334,6 +356,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_brief", {})
         if rest == ["chat"]:
             return run("dost_chat_history", {"limit": int(query["limit"])} if query.get("limit", "").isdigit() else {})
+        if rest == ["handoff"]:
+            return run("dost_handoff", {"kind": query["kind"]} if query.get("kind") else {})
         if rest == ["review"]:
             return run("dost_review", {"days": int(query["days"])} if query.get("days", "").isdigit() else {})
         if rest == ["search"]:
@@ -386,6 +410,10 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_browse", body)
         if rest == ["say"]:
             return run("dost_say", body)
+        if rest == ["handoff"]:
+            return run("dost_handoff_set", body)
+        if rest == ["tasks", "start"]:
+            return run("dost_task_start", body)
         if rest == ["memory"]:
             return run("dost_remember" if body.get("owner_said") else "dost_memory_guess", body)
         if len(rest) == 3 and rest[0] == "memory" and rest[2] in ("confirm", "correct", "forget") \
@@ -476,6 +504,9 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("say", help="talk to Dost: one message, one reply")
     p.add_argument("text", nargs="+")
     p = sub.add_parser("chat", help="talk to Dost until you type bye")
+    p = sub.add_parser("handoff", help="keep, draft or do, for a kind of task (no level: show)")
+    p.add_argument("kind", nargs="?"); p.add_argument("level", nargs="?", choices=dost_trust.LEVELS)
+    p.add_argument("--said", default="")
     p = sub.add_parser("checkin-plist", help="LaunchAgent that runs `dost tick` on a timer")
     p.add_argument("--every", type=int, default=180, help="minutes between check-ins")
     p.add_argument("--brief-hour", type=int, default=9)
@@ -654,6 +685,21 @@ def cli(settings: Settings, argv: Sequence[str], out=None) -> int:
                 if line:
                     out.write("Dost: " + _chat().say(s, line)["reply"] + "\n")
                     out.flush()
+        elif c == "handoff":
+            if args.level:
+                if not args.kind:
+                    raise dost.DostError("name the kind of task")
+                d = dost_trust.set_level(s, args.kind, args.level, args.said)
+                out.write(f"{d['kind']}: {d['level']} ({d['means']}).\n")
+            elif args.kind:
+                d = dost_trust.describe(s, args.kind)
+                out.write(f"{d['kind']}: {d['level']} ({d['means']}).\n")
+            else:
+                rows = dost_trust.levels(s)
+                for r in rows:
+                    out.write(f"{r['kind']:24s} {r['level']}\n")
+                if not rows:
+                    out.write("Every kind of task is at draft: I do the work and drafts wait for your yes.\n")
         elif c == "checkin-plist":
             out.write(dost_brief.plist(sys.executable, args.every, args.brief_hour))
     except dost.DostError as exc:

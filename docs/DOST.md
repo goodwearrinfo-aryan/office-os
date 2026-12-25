@@ -307,7 +307,10 @@ delivered. When one question waits, its answers show as buttons; a press
 sends that answer as your message. Talking needs a token with the `approve`
 scope (`office_os token add aryan --scopes read,submit,approve`), because
 your messages are recorded as your own words; beyond loopback, reading needs
-a token too. Drafts that wait for your yes show in full at the top, with
+a token too. Your tasks show in groups, Ready for you first: press an answer to a
+question, Mark done on finished work, Start on a suggested task, or Reopen a
+done one. Each press counts as your own word on that task. Drafts that wait
+for your yes show in full at the top, with
 Approve, Save changes and Decline. Change the words and you save them first,
 then approve the new version, so a yes always covers exactly what you read.
 Approving only records your yes: nothing is sent from the page. The page is text only: nothing Dost or the office writes is ever

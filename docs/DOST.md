@@ -309,7 +309,10 @@ scope (`office_os token add aryan --scopes read,submit,approve`), because
 your messages are recorded as your own words; beyond loopback, reading needs
 a token too. Your tasks show in groups, Ready for you first: press an answer to a
 question, Mark done on finished work, Start on a suggested task, or Reopen a
-done one. Each press counts as your own word on that task. Drafts that wait
+done one. Each press counts as your own word on that task. Under "What Dost knows about
+you" every memory line says whether you told it or Dost guessed it, and why:
+confirm a guess, correct a line in your own words, or forget it for good (a
+second press makes sure). Drafts that wait
 for your yes show in full at the top, with
 Approve, Save changes and Decline. Change the words and you save them first,
 then approve the new version, so a yes always covers exactly what you read.

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dost</title>
+<style>
+  :root { color-scheme: light dark; --muted: #888; --line: #8884; --me: #2f6fd122; --dost: #8881; --ask: #d0912a33; }
+  body { font: 15px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 720px; padding: 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  #log { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 90px; }
+  .msg { padding: 8px 12px; border-radius: 14px; max-width: 85%; white-space: pre-wrap; }
+  .me { align-self: flex-end; background: var(--me); }
+  .dost { align-self: flex-start; background: var(--dost); }
+  .note { align-self: flex-start; background: var(--ask); }
+  .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .buttons button { border-radius: 12px; border: 1px solid var(--line); padding: 3px 10px; background: none; }
+  form#say { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px; display: flex; gap: 8px;
+             max-width: 720px; margin: 0 auto; background: Canvas; border-top: 1px solid var(--line); }
+  #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<h1>Dost</h1>
+<div class="muted" id="stamp">loading…</div>
+<form id="token-form" hidden style="margin-top:10px">
+  <span class="muted">Talking to Dost needs a token with the approve scope, because your messages are your own words.</span>
+  <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:240px"> <button>Use token</button>
+</form>
+<div id="log"></div>
+<form id="say"><input id="text" placeholder="Message Dost" autocomplete="off" maxlength="2000"><button>Send</button></form>
+
+<script>
+"use strict";
+// Text only: nothing from Dost or the office is ever put on the page as markup.
+const $ = (id) => document.getElementById(id);
+const BASE = (location.pathname.match(/^\/t\/[a-z0-9-]+/) || [""])[0];
+function headers() { const t = sessionStorage.getItem("oos-token" + BASE); return t ? { Authorization: "Bearer " + t } : {}; }
+async function call(method, path, body) {
+  const opts = { method, cache: "no-store", headers: Object.assign({ "Content-Type": "application/json" }, headers()) };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const r = await fetch(BASE + path, opts);
+  if (r.status === 401 || r.status === 403) { $("token-form").hidden = false; throw new Error("needs a token"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || (path + " " + r.status));
+  return data;
+}
+function bubble(cls, text, buttons) {
+  const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text;
+  if (buttons && buttons.length) {
+    const row = document.createElement("div"); row.className = "buttons";
+    buttons.forEach((b) => { const x = document.createElement("button"); x.type = "button"; x.textContent = b;
+      x.addEventListener("click", () => send(b)); row.appendChild(x); });
+    d.appendChild(row);
+  }
+  $("log").appendChild(d); window.scrollTo(0, document.body.scrollHeight);
+}
+let shown = 0;
+async function history() {
+  const h = await call("GET", "/api/dost/chat?limit=40");
+  $("log").replaceChildren(); h.forEach((m) => bubble(m.role === "owner" ? "me" : "dost", m.text)); shown = h.length;
+}
+// Messages Dost queued for you (questions, drafts, reminders, the brief) show here, then count as delivered.
+async function inbox() {
+  const msgs = await call("GET", "/api/dost/outbox");
+  if (!msgs.length) return;
+  let ready = [];
+  try { ready = (await call("GET", "/api/dost/board?done_limit=0")).ready || []; } catch (e) {}
+  msgs.forEach((m) => {
+    const t = ready.find((x) => x.id === m.task_id && x.options && x.options.length);
+    bubble("note", m.text, ready.length === 1 && t ? t.options : []);
+  });
+  await call("POST", "/api/dost/outbox/ack", { ids: msgs.map((m) => m.id) });
+}
+async function send(text) {
+  text = String(text || "").trim(); if (!text) return;
+  bubble("me", text); $("text").value = "";
+  try { const r = await call("POST", "/api/dost/say", { text }); bubble("dost", r.reply); }
+  catch (e) { bubble("dost", "Not sent: " + e.message); }
+}
+async function refresh() {
+  try { if (!shown) await history(); await inbox(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  catch (e) { $("stamp").textContent = e.message; }
+}
+$("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });
+$("token-form").addEventListener("submit", (ev) => {
+  ev.preventDefault(); const t = $("token").value.trim(); if (!t) return;
+  sessionStorage.setItem("oos-token" + BASE, t); $("token").value = ""; $("token-form").hidden = true; shown = 0; refresh();
+});
+refresh(); setInterval(refresh, 30000);
+</script>
+</body>
+</html>

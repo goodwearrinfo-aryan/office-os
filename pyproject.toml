@@ -25,7 +25,7 @@ office-os = "office_os.__main__:main"
 packages = ["office_os"]
 
 [tool.setuptools.package-data]
-office_os = ["dashboard.html"]
+office_os = ["dashboard.html", "dost.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

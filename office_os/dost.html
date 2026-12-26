@@ -58,6 +58,16 @@
     <div class="msg note" id="today" style="max-width:100%;margin-top:6px"></div>
   </details>
 </section>
+<section id="week-box">
+  <details id="week-details">
+    <summary style="font-weight:600;cursor:pointer" id="week-summary">Your week</summary>
+    <div class="buttons">
+      <button type="button" data-days="7" disabled>Last 7 days</button>
+      <button type="button" data-days="30">Last 30 days</button>
+    </div>
+    <div class="msg note" id="week" style="max-width:100%;margin-top:6px"></div>
+  </details>
+</section>
 <form id="search-form" class="buttons" style="margin-top:10px">
   <input id="search-q" placeholder="Search tasks, drafts, memory and chat" maxlength="200" style="flex:1;min-width:180px">
   <button>Search</button>
@@ -480,6 +490,20 @@ async function docs() {
   }));
   $("docs-box").hidden = !list.length;
 }
+// Your week: the weekly review, written by code (what got done, what still needs you, what stalled,
+// drafts decided, schedules and model use). Reading it here queues nothing.
+let weekDays = 7;
+async function week() {
+  const r = await call("GET", "/api/dost/review?days=" + weekDays);
+  $("week").textContent = r.text;
+  $("week-summary").textContent = "Your " + (weekDays === 7 ? "week" : "last 30 days") + " · " + r.done + " done" +
+    (r.need_you ? ", " + r.need_you + " need you" : "");
+}
+$("week-box").querySelectorAll("button[data-days]").forEach((b) => b.addEventListener("click", () => {
+  weekDays = Number(b.dataset.days);
+  $("week-box").querySelectorAll("button[data-days]").forEach((x) => (x.disabled = x === b));
+  week().catch((e) => ($("week").textContent = "Couldn't load: " + e.message));
+}));
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -487,7 +511,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); await setup(); await docs(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await today(); await week(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); await setup(); await docs(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

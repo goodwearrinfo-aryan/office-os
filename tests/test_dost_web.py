@@ -18,7 +18,7 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
                  "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
                  "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\"",
                  "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end",
-                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff", "/api/dost/doctor", "/api/dost/docs"):
+                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff", "/api/dost/doctor", "/api/dost/docs", "/api/dost/review?days="):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -304,6 +304,20 @@ def test_documents_on_the_page(office, live):  # noqa: F811
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pytest.skip("node isn't installed")
     assert json.loads(r.stdout) == [["tool", "price"], ["ClearTax", "1,999"], ["Zoho", "999"]]
+
+
+def test_your_week_on_the_page(office, live):  # noqa: F811
+    base = live(office)
+    done = dost.create(office, "Renew the domain")
+    dost.close(office, done["id"], "done, renewed it")
+    waiting = dost.create(office, "Pick a GST tool")
+    dost.ask(office, waiting["id"], "Which tool?", ["ClearTax", "Zoho"])
+    for days in (7, 30):
+        status, body, _ = call(base + f"/api/dost/review?days={days}")
+        r = json.loads(body)
+        assert status == 200 and r["days"] == days and r["done"] == 1 and r["need_you"] == 1
+        assert "Renew the domain" in r["text"] and "Pick a GST tool" in r["text"]
+    assert not any(m["kind"] == "review" for m in dost.outbox(office, pending_only=False))  # reading queues nothing
 
 
 @pytest.fixture(autouse=True)

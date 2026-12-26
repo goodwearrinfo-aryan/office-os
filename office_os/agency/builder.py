@@ -440,6 +440,50 @@ PLAN: List[Dict[str, Any]] = [
               "the window (6 AM India time the day before, or today if now is later than that). Any text that "
               "looks like a key or token (nvapi-, ghp_, github_pat_, sk-) becomes [hidden]. Tests in "
               "tests/test_agency_nightbrief.py use plain dicts and fixed times.")},
+    {"key": "scorecard", "title": "Crew: a nightly scorecard per feature and a failure ladder",
+     "write": ["office_os/agency/scorecard.py", "tests/test_agency_scorecard.py"],
+     "show": ["office_os/agency/comparison.py"],
+     "goal": ("Add office_os/agency/scorecard.py. Part 1, the scorecard: score(feature, runs, best) where runs "
+              "are dicts {secs, correct (bool), needed_help (bool)} from the night's checks of one feature and "
+              "best is the best public version's {secs, accuracy, unaided} (numbers the owner enters; leave "
+              "them None when unknown); return {speed, accuracy, unaided, vs_best: 'ahead'|'behind'|'unknown', "
+              "next_round: bool}, where next_round is True whenever any known measure is behind the best. "
+              "nightly(results, best_by_feature) scores every feature and lists the ones marked for another "
+              "round. Part 2, the failure ladder: ladder(job, models, split) -> the next step for a failed job "
+              "dict (fields tries, model, title, inputs): 1st failure: {'action': 'retry', 'model': a model from "
+              "`models` not yet tried on this job}; 2nd: {'action': 'split', 'parts': split(job)} where split "
+              "is a callable the manager supplies; 3rd: {'action': 'stop', 'brief': one plain line for the "
+              "morning brief}. Tests in tests/test_agency_scorecard.py cover ahead, behind and unknown, and "
+              "every rung of the ladder.")},
+    {"key": "no-because", "title": "Crew: no bare no; say why and what would make it a yes, then test it",
+     "write": ["office_os/agency/nobecause.py", "tests/test_agency_nobecause.py"],
+     "show": ["office_os/agency/orchestra.py"],
+     "goal": ("Add office_os/agency/nobecause.py, the 'no, because' loop. parse(answer) reads a model's answer "
+              "to a yes-or-no job and returns {verdict: 'yes'|'no'|'unclear', because, would_be_yes}; a no must "
+              "carry a reason ('because ...') and a condition ('it would be a yes if ...'), and a bare no comes "
+              "back as {'verdict': 'unclear', 'problem': 'a bare no'} so it can be asked again. ask_again_text("
+              "answer) builds the follow-up asking for the reason and the condition. check(condition, run_test) "
+              "where run_test(condition) -> {'passed': bool, 'test': name, 'output': text} turns the condition "
+              "into a yes only when a real test passed: a result that skips, has no test name, or whose output "
+              "shows the test was skipped, marked xfail or left with no assert counts as not passed, and the "
+              "reason says so. loop(question, ask, run_test, rounds=3) runs ask -> parse -> check until a yes "
+              "backed by a passing test or the rounds run out, and returns every round. Tests in "
+              "tests/test_agency_nobecause.py use fake ask and run_test functions, including a faked test that "
+              "must not count.")},
+    {"key": "cleanup-report", "title": "Crew: a nightly list of what looks safe to clean up (list only)",
+     "write": ["office_os/agency/cleanup.py", "tests/test_agency_cleanup.py"],
+     "show": ["office_os/agency/prwatch.py"],
+     "goal": ("Add office_os/agency/cleanup.py, a report-only cleanup list for the morning brief. It deletes, "
+              "closes and archives nothing, and has no function that could. report(branches, prs, logs, now, "
+              "keep=()) where branches are dicts {name, last_commit (ISO time), merged (bool)}, prs are dicts "
+              "{number, title, state, draft, updated_at}, and logs are dicts {path, bytes, modified}: list "
+              "branches with no commit for 30 days that are merged or have no open PR, open PRs not updated "
+              "for 21 days, and log files older than 14 days or over 5 MB. Never list the default branch, any "
+              "branch named in keep, or a branch an open PR uses. Each item says why it is listed. text(report) "
+              "gives one headline ('Looks safe to clean up: 3 branches, 1 PR, 2 logs. Nothing was removed.') "
+              "and at most 10 '- ' lines. read_github(repo, fetch) builds branches and prs from GitHub's REST "
+              "API through an injected fetch(url) -> parsed JSON, reading only. Tests in "
+              "tests/test_agency_cleanup.py use plain dicts and a fake fetch.")},
 ]
 
 

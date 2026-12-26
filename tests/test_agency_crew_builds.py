@@ -119,7 +119,7 @@ def test_the_source_download_skips_links_and_paths_outside(tmp_path):
 
 def test_the_plan_is_queued_once_as_hard_build_jobs(office):
     first = builder.seed(office)
-    assert len(first) == len(builder.PLAN) == 11 and builder.seed(office) == []
+    assert len(first) == len(builder.PLAN) == 12 and builder.seed(office) == []
     assert {j["tier"] for j in first} == {"hard"}
     assert all(set(j["inputs"]["write"]) and all(not builder.allowed(p, j["inputs"]["write"])
                                                  for p in j["inputs"]["write"]) for j in first)

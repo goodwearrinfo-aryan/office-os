@@ -232,6 +232,16 @@ def cash_forecast(settings, opening: str, floor: str = "", weeks: Any = 13, repe
                                                floor=parse_amount(floor or "0"), repeats=items))
 
 
+def msme_check(settings, suppliers_path: str = "", as_of: str = "") -> Dict[str, Any]:
+    """Bills to micro and small suppliers against the 15 or 45 day limit, from Office's books.
+    The supplier register (CSV) says who is micro, small or medium, and who trades."""
+    from pathlib import Path
+    from . import msme
+    sup = msme.read_suppliers(Path(suppliers_path).read_text(encoding="utf-8", errors="replace")) \
+        if suppliers_path else {}
+    return msme.readable(msme.check(msme.from_ledger(settings), sup, as_of=_day(as_of)))
+
+
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
 
 

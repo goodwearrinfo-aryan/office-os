@@ -205,10 +205,16 @@ class Ledger:
     def documents(self, kind: Optional[str] = None) -> List[Document]:
         return [Document.from_dict(d) for d in self.docs.all() if kind is None or d["kind"] == kind]
 
-    def apply_payment(self, kind: str, number: str, amount: int) -> Document:
+    def apply_payment(self, kind: str, number: str, amount: int, on: Optional[date] = None) -> Document:
+        """Mark a document paid by `amount`. With `on`, the day is kept too, so the cash forecast
+        can learn how late each customer usually pays."""
         for d in self.docs.find(kind=kind, number=number):
             def change(x):
                 x["paid"] = int(x.get("paid", 0)) + amount
+                if on is not None:
+                    extra = dict(x.get("extra") or {})
+                    extra["payments"] = list(extra.get("payments") or []) + [{"on": on.isoformat(), "amount": amount}]
+                    x["extra"] = extra
                 return x
             return Document.from_dict(self.docs.update(d["id"], change))
         raise AccountingError(f"no {kind} numbered {number}")
@@ -249,7 +255,7 @@ def _settle(settings, v: Voucher) -> None:
     amount = sum(l.amount * sign for l in v.legs if l.account == account)
     led = Ledger(settings)
     if amount > 0 and any(d.number == v.ref and (not v.party or d.party == v.party) for d in led.documents(kind)):
-        led.apply_payment(kind, v.ref, amount)
+        led.apply_payment(kind, v.ref, amount, on=v.when)
 
 
 def balances(vouchers: Iterable[Voucher]) -> Dict[str, int]:

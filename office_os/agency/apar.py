@@ -96,9 +96,9 @@ def match_receipts(settings, bank: Sequence[Line], ask: bool = True) -> Dict[str
     return {"matched": matched, "unmatched": left}
 
 
-def settle(settings, kind: str, number: str, amount: int) -> L.Document:
-    """After a receipt or payment voucher is posted, mark the document paid by that much."""
-    return L.Ledger(settings).apply_payment(kind, number, amount)
+def settle(settings, kind: str, number: str, amount: int, on: Optional[date] = None) -> L.Document:
+    """After a receipt or payment voucher is posted, mark the document paid by that much (and on which day)."""
+    return L.Ledger(settings).apply_payment(kind, number, amount, on=on)
 
 
 def reminders(settings, as_of: Optional[date] = None, min_days_late: int = 1,

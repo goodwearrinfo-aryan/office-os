@@ -234,6 +234,14 @@ def accounting_more():
         as26_out = gr.JSON(label="TDS credit by customer")
         gr.Button("Match 26AS").click(_safe(lambda f, y, a: acct.tds_credit_match(S, f, y or "", a) if f
                                             else {"error": "add the 26AS file"}), [as26, as26_fy, as26_ask], as26_out)
+    with gr.Accordion("MSME suppliers: pay within 15 or 45 days", open=False):
+        with gr.Row():
+            ms_sup = gr.File(label="Supplier register (CSV: supplier, category, activity, udyam, agreed days)",
+                             type="filepath")
+            ms_day = gr.Textbox(label="As of (dd/mm/yyyy, blank: today)")
+        ms_out = gr.JSON(label="Last day to pay each bill, what's late, and what to pay first (check with your CA)")
+        gr.Button("Check MSME bills").click(_safe(lambda f, d: acct.msme_check(S, f or "", d or "")),
+                                            [ms_sup, ms_day], ms_out)
     with gr.Accordion("Cash forecast: the next 13 weeks", open=False):
         with gr.Row():
             cf_open = gr.Textbox(label="Cash in the bank now (₹)")

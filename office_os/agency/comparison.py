@@ -135,6 +135,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
                                   "table, any column names, Dr/Cr flags, CSV, TSV or Excel), checks the running "
                                   "balance for missing lines and reads UPI and NEFT payers",
                                   "test_a_missing_line_shows_up_as_a_balance_break"),
+        "msme_payments": ("bills to micro and small suppliers against the MSMED Act's 15 or 45 day limit: "
+                          "the last day to pay, what's late, what to pay first, and which expenses move to the "
+                          "year they're paid", "test_late_and_soon_bills_from_micro_and_small_suppliers"),
         "cash_forecast": ("a 13-week cash forecast from open invoices and bills, each invoice placed by how "
                           "late that customer usually pays, with repeats like salary and rent, the lowest week "
                           "and the first week under the floor you set", "test_the_forecast_waits_for_slow_payers"),

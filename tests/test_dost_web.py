@@ -18,7 +18,7 @@ def test_page_is_text_only_and_needs_a_token_to_talk():
                  "/api/dost/board?done_limit=5", "\"answer\"", "\"close\"", "\"resume\"", "\"reopen\"",
                  "/api/dost/memory", "\"confirm\"", "\"correct\"", "\"forget\"",
                  "/api/dost/routines", "/api/dost/reminders", "/pause", "/resume", "/end",
-                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff", "/api/dost/doctor"):
+                 "/api/dost/brief", "/api/dost/search?q=", "/api/dost/handoff", "/api/dost/doctor", "/api/dost/docs"):
         assert path in html
     script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
     try:
@@ -278,6 +278,32 @@ def test_setup_checks_on_the_page(office, live, monkeypatch):  # noqa: F811
         if c["level"] != "ok":
             assert c["fix"]
         assert "nvapi-" not in c["detail"] + c["fix"]
+
+
+def test_documents_on_the_page(office, live):  # noqa: F811
+    from office_os import dost_docs
+    base = live(office)
+    t = dost.create(office, "Compare GST filing tools")
+    page = "# GST tools\n\n- ClearTax: fast\n- Zoho: cheaper\n"
+    table = 'tool,price\nClearTax,"1,999"\nZoho,999\n'
+    fake = iter([{"text": page, "model": "test"}, {"text": table, "model": "test"}])
+    dost_docs.write(office, t["id"], "GST tools", "compare the tools", "markdown", think_fn=lambda *a, **k: next(fake))
+    dost_docs.write(office, t["id"], "GST prices", "the prices as a table", "csv", think_fn=lambda *a, **k: next(fake))
+    listed = json.loads(call(base + "/api/dost/docs")[1])
+    assert len(listed) == 2 and {d["name"].rsplit(".", 1)[1] for d in listed} == {"md", "csv"}
+    for d in listed:
+        status, body, _ = call(base + "/api/dost/docs/" + d["name"])
+        assert status == 200 and json.loads(body)["text"].strip() in (page.strip(), table.strip())
+    assert call(base + "/api/dost/docs/..%2F..%2Fdost.db")[0] in (400, 404)
+    # the page's own CSV reader keeps a quoted comma inside its cell
+    script = re.search(r"<script>(.*)</script>", api._dost_html().decode(), re.S).group(1)
+    fn = re.search(r"function csvRows\(text\) \{.*?\n\}", script, re.S).group(0)
+    try:
+        r = subprocess.run(["node", "-e", fn + "\nconsole.log(JSON.stringify(csvRows(process.argv[1])))", table],
+                           capture_output=True, timeout=30)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pytest.skip("node isn't installed")
+    assert json.loads(r.stdout) == [["tool", "price"], ["ClearTax", "1,999"], ["Zoho", "999"]]
 
 
 @pytest.fixture(autouse=True)

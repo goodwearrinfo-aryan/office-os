@@ -38,6 +38,10 @@
   #memory-box input.fix { width: 100%; box-sizing: border-box; font: inherit; padding: 4px; margin-top: 4px; }
   code.fix { display: block; white-space: pre-wrap; word-break: break-all; font: 12px ui-monospace, monospace;
              background: var(--dost); padding: 6px 8px; border-radius: 8px; margin-top: 4px; }
+  #doc-view { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  #doc-view h3 { margin: 10px 0 4px; font-size: 15px; }
+  #doc-view table { border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
+  #doc-view td, #doc-view th { border: 1px solid var(--line); padding: 3px 6px; text-align: left; }
   #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -67,6 +71,13 @@
   <h2 style="font-size:16px;margin:0">Waiting for your yes</h2>
   <div class="muted">Approving records your yes on exactly these words. Nothing is sent from this page.</div>
   <div id="drafts"></div>
+</section>
+<section id="docs-box" hidden>
+  <details>
+    <summary style="font-weight:600;cursor:pointer" id="docs-summary">Pages and tables Dost wrote</summary>
+    <div id="docs"></div>
+    <div id="doc-view" hidden></div>
+  </details>
 </section>
 <section id="sched-box">
   <details id="sched-details">
@@ -417,6 +428,58 @@ async function setup() {
   }));
   $("setup-box").hidden = false;
 }
+// Documents: pages (markdown) and tables (csv) Dost wrote on tasks, read on the page as text.
+function el(tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
+function csvRows(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function renderDoc(name, text) {
+  const box = $("doc-view"); const parts = [div("title", name)];
+  if (name.endsWith(".csv")) {
+    const rows = csvRows(text), table = el("table");
+    rows.forEach((r, i) => { const tr = el("tr"); r.forEach((c) => tr.appendChild(el(i ? "td" : "th", c))); table.appendChild(tr); });
+    parts.push(table);
+  } else {
+    let list = null;
+    text.split("\n").forEach((line) => {
+      const t = line.trim();
+      if (/^[-*] /.test(t)) { if (!list) { list = el("ul"); parts.push(list); } list.appendChild(el("li", t.slice(2))); return; }
+      list = null;
+      if (!t) return;
+      if (/^#{1,6} /.test(t)) parts.push(el("h3", t.replace(/^#+ /, "")));
+      else parts.push(el("p", t));
+    });
+  }
+  const close = el("button", "Close"); close.type = "button";
+  close.addEventListener("click", () => { box.hidden = true; box.replaceChildren(); });
+  parts.push(close);
+  box.replaceChildren(...parts); box.hidden = false;
+}
+async function docs() {
+  const list = await call("GET", "/api/dost/docs");
+  $("docs-summary").textContent = "Pages and tables Dost wrote" + (list.length ? " (" + list.length + ")" : "");
+  $("docs").replaceChildren(...list.slice(0, 30).map((d) => {
+    const row = div("line"); row.appendChild(div("", d.name));
+    row.appendChild(div("muted", (d.name.endsWith(".csv") ? "Table" : "Page") + " · " + Math.max(1, Math.round(d.bytes / 1024)) + " KB"));
+    const b = el("button", "Read"); b.type = "button";
+    b.addEventListener("click", async () => {
+      try { const r = await call("GET", "/api/dost/docs/" + encodeURIComponent(d.name)); renderDoc(r.name, r.text); }
+      catch (e) { b.textContent = "Couldn't open: " + e.message; }
+    });
+    const btns = div("buttons"); btns.appendChild(b); row.appendChild(btns); return row;
+  }));
+  $("docs-box").hidden = !list.length;
+}
 async function send(text) {
   text = String(text || "").trim(); if (!text) return;
   bubble("me", text); $("text").value = "";
@@ -424,7 +487,7 @@ async function send(text) {
   catch (e) { bubble("dost", "Not sent: " + e.message); }
 }
 async function refresh() {
-  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); await setup(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  try { if (!shown) await history(); await inbox(); await today(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); await setup(); await docs(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
   catch (e) { $("stamp").textContent = e.message; }
 }
 $("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });

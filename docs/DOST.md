@@ -340,6 +340,10 @@ the steps run on your Mac, never from the page.
 Read shows a page with its headings and lists, or a table as a table, on the
 page itself, so you can read them on your phone.
 
+"Your week" shows the weekly review for the last 7 or 30 days: what got done,
+what still needs you, what's been stopped longest, drafts you decided,
+schedules and model use. Reading it there queues nothing.
+
 ### On your phone, as an app
 
 The page installs as an app: open `/dost` on your phone (over Tailscale) and

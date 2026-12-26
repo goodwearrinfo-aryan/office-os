@@ -4,9 +4,13 @@ Two tiers, picked per call:
   fast  Nemotron, for short, simple calls (classify, extract, draft a reply)
   hard  GLM Flash, for planning, long documents and anything the fast tier fails
 
-Spend is capped: at most OFFICE_NIM_DAILY_CALLS calls per UTC day (default
-200), counted in <state>/agency/nim-usage.jsonl, which also logs the tokens
-each call used. Past the cap a call raises BudgetExceeded instead of running.
+Calls are counted per UTC day in <state>/agency/nim-usage.jsonl, which also logs
+the tokens each call used. OFFICE_NIM_DAILY_CALLS caps them; the default, "free",
+is as many as NVIDIA's free rate limit allows in a day (OFFICE_NIM_RPM a minute,
+36 by default, under NVIDIA's 40). A "too many requests" answer slows every worker,
+for longer each time it repeats, and an answer that says the free credits or quota
+are used up stops all calls until the next UTC day. Nothing here can buy credits.
+Past the cap a call raises BudgetExceeded instead of running.
 
 The key comes only from the NVIDIA_API_KEY environment variable and is never
 logged. Model names come from OFFICE_NIM_FAST_MODEL and OFFICE_NIM_HARD_MODEL
@@ -83,11 +87,13 @@ GONE = (404, 410)
 # Busy, slow or cut off by NVIDIA's gateway (which ends calls at about 5 minutes with 504):
 # the next model in the tier is tried, each with its own time limit.
 BUSY = (408, 429, 500, 502, 503, 504)
-DEFAULT_DAILY_CALLS = 200
+DEFAULT_DAILY_CALLS = "free"   # as many as the free rate limit allows in a day
+QUOTA_WORDS = ("credit", "quota", "billing", "exhaust", "insufficient", "payment")
 # NVIDIA's free API allows about 40 requests a minute per key. Every worker in this process
 # shares one gate kept a little under that, so running many workers at once never trips it.
 DEFAULT_RPM = 36
 COOL_429 = 20  # seconds every worker waits after NVIDIA says "too many requests"
+COOL_MAX = 300  # repeated "too many requests" doubles the wait, up to this
 
 
 class RateGate:
@@ -100,6 +106,7 @@ class RateGate:
         self.sent: List[float] = []
         self.quiet_until = 0.0
         self.waited = 0.0  # seconds spent waiting in all, for the dashboard
+        self.strikes = 0   # "too many requests" in a row
 
     def wait(self, rpm: int) -> float:
         """Block until one more call fits. Returns the seconds waited."""
@@ -119,9 +126,17 @@ class RateGate:
             self.sleep(pause)
             waited += pause
 
-    def cool(self, secs: float = COOL_429) -> None:
+    def cool(self, secs: float = COOL_429) -> float:
+        """Everyone waits; each "too many requests" in a row doubles the wait, up to COOL_MAX."""
         with self.lock:
-            self.quiet_until = max(self.quiet_until, self.clock() + secs)
+            wait = min(secs * (2 ** self.strikes), COOL_MAX)
+            self.strikes += 1
+            self.quiet_until = max(self.quiet_until, self.clock() + wait)
+            return wait
+
+    def ok(self) -> None:
+        with self.lock:
+            self.strikes = 0
 
     def in_last_minute(self) -> int:
         with self.lock:
@@ -226,7 +241,14 @@ def _http(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout: floa
                 return data
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
-        raise BrainError(f"NIM answered {exc.code}", exc.code)
+        err = BrainError(f"NIM answered {exc.code}", exc.code)
+        if exc.code in (402, 403, 429):  # look for "out of credits" in the answer, but never keep its text
+            try:
+                said = exc.read(600).decode("utf-8", "replace").lower()
+            except Exception:
+                said = ""
+            err.quota = exc.code == 402 or any(w in said for w in QUOTA_WORDS)  # type: ignore[attr-defined]
+        raise err
     except BrainError:
         raise
     except ValueError:
@@ -252,13 +274,14 @@ class Brain:
             "fast": [m for m in (DEFAULT_FAST,) + DEFAULT_FAST_FALLBACKS if m != self.models["fast"]],
             "hard": [m for m in (DEFAULT_HARD,) + DEFAULT_HARD_FALLBACKS if m != self.models["hard"]]}
         try:
-            self.cap = int(env.get("OFFICE_NIM_DAILY_CALLS", DEFAULT_DAILY_CALLS))
-        except ValueError:
-            self.cap = DEFAULT_DAILY_CALLS
-        try:
             self.rpm = max(1, int(env.get("OFFICE_NIM_RPM", DEFAULT_RPM)))
         except ValueError:
             self.rpm = DEFAULT_RPM
+        raw = str(env.get("OFFICE_NIM_DAILY_CALLS", DEFAULT_DAILY_CALLS)).strip().lower()
+        try:
+            self.cap = int(raw)
+        except ValueError:  # "free", blank or anything else: the free rate limit, all day long
+            self.cap = self.rpm * 24 * 60
         self.gate = GATE
         self.endpoint, self.endpoint_refused = free_endpoint(env.get("OFFICE_NIM_ENDPOINT", ENDPOINT))
         # Nemotron 3.5 models think before answering; quick calls don't need it, and with
@@ -289,6 +312,7 @@ class Brain:
         self.log = Path(agency_root(settings)) / "nim-usage.jsonl"
         self.models_file = Path(agency_root(settings)) / "nim-models.json"
         self.benched_file = Path(agency_root(settings)) / "nim-benched.json"
+        self.stop_file = Path(agency_root(settings)) / "nim-stop.json"
 
     # --- which models NIM serves to this key ---
     def served(self) -> List[str]:
@@ -394,6 +418,18 @@ class Brain:
                 break
         return (lead + rest) or [first]
 
+    def stopped(self) -> str:
+        """What NVIDIA said ran out, if calls are stopped for today; else ""."""
+        try:
+            row = json.loads(self.stop_file.read_text())
+        except (OSError, ValueError):
+            return ""
+        return str(row.get("why") or "quota") if row.get("day") == self._day(self.clock()) else ""
+
+    def _stop(self, why: str) -> None:
+        self.stop_file.parent.mkdir(parents=True, exist_ok=True)
+        self.stop_file.write_text(json.dumps({"day": self._day(self.clock()), "why": why}))
+
     def _day(self, ts: float) -> str:
         return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
 
@@ -435,6 +471,9 @@ class Brain:
             raise BrainError("NVIDIA_API_KEY isn't set")
         if self.usage_today()["calls"] >= self.cap:
             raise BudgetExceeded(f"today's cap of {self.cap} NIM calls is used up")
+        stop = self.stopped()
+        if stop:
+            raise BudgetExceeded(f"NVIDIA said the free {stop} is used up; calls stop until midnight UTC")
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
                    "Accept": "application/json"}
         data: Dict[str, Any] = {}
@@ -472,6 +511,10 @@ class Brain:
                 self._record(tier, model, {}, False, purpose, self.last_secs)
                 if self._default_transport or getattr(self, "bench_in_tests", False):
                     self._bench(model, exc.code)
+                if getattr(exc, "quota", False):
+                    self._stop("credits or quota")
+                    raise BudgetExceeded("NVIDIA said the free credits or quota are used up; "
+                                         "calls stop until midnight UTC")
                 if exc.code in GONE:
                     tried.append(f"{model}: not on NIM ({exc.code})")
                     continue  # retired or renamed: try the next model in this tier
@@ -500,14 +543,16 @@ class Brain:
               limit: Optional[float] = None) -> Dict[str, Any]:
         if self._default_transport:
             self.gate.wait(self.rpm)
-            total = min(limit, self.timeouts[tier]) if limit else self.timeouts[tier]
+            total = limit if limit else self.timeouts[tier]  # a call may ask for more time, as a build does
             per_read = min(self.idle[tier], total) if body.get("stream") else total
             try:
-                return _http(self.endpoint, headers, body, timeout=per_read, total=total)
+                data = _http(self.endpoint, headers, body, timeout=per_read, total=total)
             except BrainError as exc:
                 if exc.code == 429:
-                    self.gate.cool()  # every worker in this process slows down, not just this one
+                    self.gate.cool()  # every worker in this process slows down, for longer each time
                 raise
+            self.gate.ok()
+            return data
         return self.transport(self.endpoint, headers, body)
 
     def worker_models(self, tier: str, most: int = 12) -> List[str]:

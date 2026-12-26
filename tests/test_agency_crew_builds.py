@@ -1,0 +1,162 @@
+import io
+import subprocess
+import tarfile
+import urllib.error
+
+import pytest
+
+from office_os.agency import brain as B
+from office_os.agency import builder, orchestra
+from office_os.agency.brain import Brain, BudgetExceeded, RateGate
+
+
+def tarball(files):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(f"office-os-abc123/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        link = tarfile.TarInfo("office-os-abc123/evil")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        tar.addfile(link)
+        out = tarfile.TarInfo("office-os-abc123/../../outside.txt")
+        out.size = 1
+        tar.addfile(out, io.BytesIO(b"x"))
+    return buf.getvalue()
+
+
+SOURCE = {"office_os/agency/store.py": "def keep():\n    return 1\n", "tests/test_x.py": "def test_x():\n    pass\n"}
+
+
+class Brainy:
+    key, models = "nvapi-secret", {"hard": "z-ai/glm-flash", "fast": "nemotron"}
+
+    def __init__(self, answers):
+        self.answers, self.asked = list(answers), []
+
+    def chat(self, messages, **kw):
+        self.asked.append((messages, kw))
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+GOOD = "=== FILE: office_os/agency/board.py ===\ndef post():\n    return 1\n=== END FILE ===\n" \
+       "=== FILE: tests/test_agency_board.py ===\ndef test_post():\n    assert True\n=== END FILE ==="
+
+
+class Run:
+    """Stands in for subprocess.run: pass or fail in the order given, and keep the environment."""
+    def __init__(self, *codes):
+        self.codes, self.envs = list(codes), []
+
+    def __call__(self, cmd, cwd, env, **kw):
+        self.envs.append(env)
+        code = self.codes.pop(0)
+        return subprocess.CompletedProcess(cmd, code, stdout="1 passed" if code == 0 else "E   assert 1 == 2\n1 failed",
+                                           stderr="")
+
+
+def _job(office, **inputs):
+    j = orchestra.add(office, "build", "Board", dict({"goal": "add a board", "write": [
+        "office_os/agency/board.py", "tests/test_agency_board.py"], "show": ["office_os/agency/store.py"],
+        "branch": "job-board"}, **inputs), ref="build:job-board:t")
+    return orchestra.claim(office, "w1", lanes=("hard",))
+
+
+def test_a_passing_build_opens_a_draft_pr_and_never_merges(office):
+    j = _job(office)
+    calls = []
+
+    def call(method, path, body=None):
+        calls.append((method, path, body))
+        return {"/git/ref/heads/claude/crew-builds": {"object": {"sha": "base1"}},
+                "/git/commits/base1": {"tree": {"sha": "tree1"}}}.get(path) or \
+            {"sha": f"sha{len(calls)}", "number": 70, "html_url": "https://github.com/x/pull/70"}
+    run = Run(0)
+    done = builder.run_build(office, Brainy([GOOD]), j, "w1", env={"OFFICE_BUILD_TOKEN": "ghp_t"},
+                             get=lambda url: tarball(SOURCE), call=call, run=run)
+    assert done["status"] == "done" and done["pr"]["number"] == 70 and done["pr"]["branch"] == f"crew/job-board-{j['id']}"
+    pr = [c for c in calls if c[1] == "/pulls"][0][2]
+    assert pr["draft"] is True and pr["base"] == "claude/crew-builds"
+    assert not any("merge" in c[1] for c in calls) and not any(c[0] == "DELETE" for c in calls)
+    assert {"NVIDIA_API_KEY", "OFFICE_BUILD_TOKEN"}.isdisjoint(run.envs[0])  # tests run with no secrets
+
+
+def test_failing_tests_go_back_to_the_model_then_to_the_next_worker_with_partial_work(office):
+    j = _job(office)
+    brain = Brainy([GOOD, GOOD, GOOD])
+    again = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(1, 1, 1))
+    assert again["status"] == "queued" and "still fail" in again["error"]
+    assert "assert 1 == 2" in brain.asked[1][0][-1]["content"]          # the test output went back
+    assert set(again["partial"]["files"]) == {"office_os/agency/board.py", "tests/test_agency_board.py"}
+    nxt = orchestra.claim(office, "w2", lanes=("hard",))
+    brain2 = Brainy([GOOD])
+    done = builder.run_build(office, brain2, nxt, "w2", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
+    assert "A worker before you got this far" in brain2.asked[0][0][0]["content"]
+    assert done["status"] == "done" and "OFFICE_BUILD_TOKEN" in done["output"]   # no token: files kept, no PR
+
+
+def test_only_allowed_paths_are_written():
+    text = ("=== FILE: .github/workflows/x.yml ===\nrun: evil\n=== END FILE ===\n"
+            "=== FILE: ../outside.py ===\nx\n=== END FILE ===\n"
+            "=== FILE: office_os/agency/other.py ===\nx\n=== END FILE ===\n"
+            "```python\n=== FILE: office_os/agency/board.py ===\nok = 1\n=== END FILE ===\n```")
+    files, problems = builder.parse_files(text, ["office_os/agency/board.py"])
+    assert list(files) == ["office_os/agency/board.py"] and len(problems) == 3
+
+
+def test_the_source_download_skips_links_and_paths_outside(tmp_path):
+    root = builder.fetch_source("o/r", "main", tmp_path / "src", get=lambda url: tarball(SOURCE))
+    assert (root / "office_os/agency/store.py").exists() and not (root / "evil").exists()
+    assert not (tmp_path / "outside.txt").exists()
+    with pytest.raises(builder.BuildError):
+        builder.http("GET", "https://example.com/x")
+
+
+def test_the_plan_is_queued_once_as_hard_build_jobs(office):
+    first = builder.seed(office)
+    assert len(first) == len(builder.PLAN) == 9 and builder.seed(office) == []
+    assert {j["tier"] for j in first} == {"hard"}
+    assert all(set(j["inputs"]["write"]) and all(not builder.allowed(p, j["inputs"]["write"])
+                                                 for p in j["inputs"]["write"]) for j in first)
+
+
+def test_the_daily_cap_is_the_free_limit_and_a_quota_answer_stops_calls(office, monkeypatch):
+    b = Brain(office, env={"NVIDIA_API_KEY": "nvapi-t"})
+    assert b.cap == 36 * 24 * 60
+    assert Brain(office, env={"NVIDIA_API_KEY": "nvapi-t", "OFFICE_NIM_DAILY_CALLS": "200"}).cap == 200
+
+    def refuse(*a, **k):
+        err = B.BrainError("NIM answered 402", 402)
+        err.quota = True
+        raise err
+    b2 = Brain(office, env={"NVIDIA_API_KEY": "nvapi-t"}, transport=refuse)
+    with pytest.raises(BudgetExceeded):
+        b2.chat([{"role": "user", "content": "x"}])
+    assert b2.stopped() == "credits or quota"
+    with pytest.raises(BudgetExceeded, match="until midnight UTC"):
+        b2.chat([{"role": "user", "content": "x"}])
+
+
+def test_an_out_of_credit_answer_is_spotted_without_keeping_its_text(monkeypatch):
+    def urlopen(*a, **k):
+        raise urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b'{"detail":"Your credits are exhausted"}'))
+    monkeypatch.setattr(B.urllib.request, "urlopen", urlopen)
+    with pytest.raises(B.BrainError) as e:
+        B._http("https://integrate.api.nvidia.com/v1/chat/completions", {}, {"model": "m"}, timeout=5)
+    assert e.value.code == 403 and e.value.quota and "exhausted" not in str(e.value)
+
+
+def test_repeated_too_many_requests_waits_longer_each_time():
+    t = [0.0]
+    g = RateGate(clock=lambda: t[0], sleep=lambda s: None)
+    assert [g.cool(), g.cool(), g.cool()] == [20, 40, 80]
+    for _ in range(5):
+        g.cool()
+    assert g.cool() == B.COOL_MAX
+    g.ok()
+    assert g.cool() == 20

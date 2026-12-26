@@ -39,7 +39,7 @@ from .store import Store, agency_root
 _LOG_LOCK = threading.Lock()  # several workers write the live log at once
 
 KINDS = {"upgrade": "hard", "watch": "fast", "triage": "fast", "draft": "fast", "review": "fast",
-         "pr_review": "hard", "changelog": "fast", "code_review": "hard"}
+         "pr_review": "hard", "changelog": "fast", "code_review": "hard", "build": "hard"}
 MAX_OUT = 4000
 QUICK_TOKENS = 350  # the quick try: least thinking, so a small cap is plenty
 QUICK_LIMIT = 120  # seconds for the quick try (NVIDIA's gateway cuts calls at about 5 minutes)
@@ -305,6 +305,9 @@ def run_next(settings, brain, worker: str = "") -> Optional[Dict[str, Any]]:
 
 def run_job(settings, brain, job: Dict[str, Any], worker: str = "") -> Dict[str, Any]:
     """Run one job that a worker has already claimed, and keep what the model wrote."""
+    if job["kind"] == "build":  # code, tests and a draft PR: see builder.py
+        from . import builder
+        return builder.run_build(settings, brain, job, worker)
     store = _jobs(settings)
     used_tier = lane(job)
     model = getattr(brain, "models", {}).get(used_tier, used_tier)

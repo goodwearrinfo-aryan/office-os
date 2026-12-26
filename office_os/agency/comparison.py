@@ -165,6 +165,9 @@ OURS: Dict[str, Dict[str, tuple]] = {
                            "test_one_lock_for_books_and_ledger"),
     },
     "pipelines": {
+        "crew_builds": ("free NIM workers write code on a branch, run the whole test suite without secrets, and "
+                        "open a draft PR only when it passes, handing partial work to the next worker",
+                        "test_a_passing_build_opens_a_draft_pr_and_never_merges"),
         "agent_workflows": ("JSON pipelines of brain, tool and branch steps", "test_lead_pipeline_runs"),
         "approval_checkpoints": ("runs pause at an approval and resume after", "test_pipeline_pauses_and_resumes"),
         "writes_need_yes": ("a tool that writes can't run without an approval before it",

@@ -234,6 +234,16 @@ def accounting_more():
         as26_out = gr.JSON(label="TDS credit by customer")
         gr.Button("Match 26AS").click(_safe(lambda f, y, a: acct.tds_credit_match(S, f, y or "", a) if f
                                             else {"error": "add the 26AS file"}), [as26, as26_fy, as26_ask], as26_out)
+    with gr.Accordion("Cash forecast: the next 13 weeks", open=False):
+        with gr.Row():
+            cf_open = gr.Textbox(label="Cash in the bank now (₹)")
+            cf_floor = gr.Textbox(label="Keep at least (₹, blank: 0)")
+            cf_weeks = gr.Number(label="Weeks", value=13, precision=0)
+        cf_rep = gr.Textbox(label="Repeats, one a line (e.g. Salaries, -2,50,000, day 1 or Rent, -60000, every 30 days)",
+                            lines=3)
+        cf_out = gr.JSON(label="Week by week, from open invoices (at each customer's usual delay) and bills")
+        gr.Button("Forecast cash").click(_safe(lambda o, f, w, r: acct.cash_forecast(S, o or "0", f or "", w or 13, r or "")),
+                                         [cf_open, cf_floor, cf_weeks, cf_rep], cf_out)
     with gr.Accordion("Expenses", open=False):
         with gr.Row():
             emp, day, amt = gr.Textbox(label="Who"), gr.Textbox(label="Date (dd/mm/yyyy)"), gr.Textbox(label="Amount")

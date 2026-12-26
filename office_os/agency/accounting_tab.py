@@ -206,6 +206,32 @@ def tds_credit_match(settings, as26_path: str, fy: str, ask: bool = False, sende
     return out
 
 
+def cash_forecast(settings, opening: str, floor: str = "", weeks: Any = 13, repeats: str = "",
+                  as_of: str = "") -> Dict[str, Any]:
+    """13 weeks of cash from open invoices and bills. `repeats` is one line each, like
+    "Salaries, -2,50,000, day 1" or "Rent, -60000, every 30 days"."""
+    from . import cashflow
+    from .accounting import parse_amount
+    items = []
+    for line in (repeats or "").splitlines():
+        parts = [p.strip() for p in line.split(",") if p.strip()]
+        if not parts:
+            continue
+        m = re.match(r"^(?:day\s*(\d{1,2})|every\s*(\d+)\s*days?)$", parts[-1].lower()) if len(parts) >= 3 else None
+        if not m:
+            return {"error": f"I couldn't read the repeat \"{line.strip()}\"; write it like: Rent, -60000, day 5"}
+        amount = parse_amount(",".join(parts[1:-1]).replace(" ", "")) if len(parts) > 3 else parse_amount(parts[1])
+        items.append({"name": parts[0], "amount": amount,
+                      **({"day_of_month": int(m.group(1))} if m.group(1) else {"every_days": int(m.group(2))})})
+    try:
+        n = max(1, min(int(weeks or 13), 26))
+    except (TypeError, ValueError):
+        return {"error": "weeks should be a number from 1 to 26"}
+    return cashflow.readable(cashflow.forecast(settings, parse_amount(opening or "0"),
+                                               as_of=_day(as_of) if as_of else None, weeks=n,
+                                               floor=parse_amount(floor or "0"), repeats=items))
+
+
 REPORTS = ("trial balance", "profit and loss", "balance sheet", "cash flow", "GST summary")
 
 

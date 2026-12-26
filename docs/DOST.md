@@ -336,6 +336,10 @@ hours, the timer, waiting messages, the browser and schedules). Anything not
 yet set up opens the section, with the step that fixes it and a Copy button;
 the steps run on your Mac, never from the page.
 
+"Pages and tables Dost wrote" lists the documents Dost wrote on your tasks;
+Read shows a page with its headings and lists, or a table as a table, on the
+page itself, so you can read them on your phone.
+
 ### On your phone, as an app
 
 The page installs as an app: open `/dost` on your phone (over Tailscale) and

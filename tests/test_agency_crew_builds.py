@@ -160,3 +160,23 @@ def test_repeated_too_many_requests_waits_longer_each_time():
     assert g.cool() == B.COOL_MAX
     g.ok()
     assert g.cool() == 20
+
+
+def test_more_jobs_come_from_the_repo_file_without_a_redeploy(office):
+    import base64
+    import json
+    from pathlib import Path
+    text = Path(__file__).resolve().parent.parent.joinpath("docs/crew-jobs.json").read_bytes()
+    seen = []
+
+    def get(url):
+        seen.append(url)
+        return json.dumps({"content": base64.b64encode(text).decode()}).encode()
+    made = builder.seed_from_repo(office, env={}, get=get)
+    keys = {j["inputs"]["branch"] for j in made}
+    assert {"skills-library", "skills-check", "board-backup", "swarm", "priority-lanes", "dress-rehearsal"} <= keys
+    assert seen[0].endswith("/contents/docs/crew-jobs.json?ref=claude/crew-builds")
+    assert builder.seed_from_repo(office, env={}, get=get) == []          # once only
+    bad = [{"key": "x", "title": "t", "goal": "g", "write": [".github/workflows/x.yml"]}]
+    assert builder.seed(office, bad) == []                               # never a workflow file
+    assert builder.seed_from_repo(office, env={}, get=lambda url: b"not json") == []

@@ -232,10 +232,16 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
             feed_n = max(0, min(int(e.get("OFFICE_CREW_SELF_FEED", 6)), 20))
         except ValueError:
             feed_n = 6
-        if str(e.get("OFFICE_CREW_BUILDS", "on")).strip().lower() not in ("off", "0", "false"):
+        builds = str(e.get("OFFICE_CREW_BUILDS", "on")).strip().lower() not in ("off", "0", "false")
+        if builds:
             from . import builder
             builder.seed(settings)  # the build plan, once: code, tests and a draft PR per job
-        loop = crew.Loop(settings, plan=lambda: plan_jobs(settings, check_pages=True),
+
+        def plan():
+            if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
+                builder.seed_from_repo(settings, env=dict(e))
+            return plan_jobs(settings, check_pages=True)
+        loop = crew.Loop(settings, plan=plan,
                          pipelines=lambda: run_triggers(settings, env=dict(e)), env=dict(e), after=after,
                          feed=(lambda: orchestra.self_feed(settings, n=feed_n)) if feed_n else None)
         _CREW["loop"] = loop

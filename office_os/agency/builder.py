@@ -487,14 +487,42 @@ PLAN: List[Dict[str, Any]] = [
 ]
 
 
+JOBS_FILE = "docs/crew-jobs.json"  # more build jobs, read from the base branch every planning round
+
+
+def _ok_job(b: Dict[str, Any]) -> bool:
+    write = b.get("write") or []
+    return bool(isinstance(b.get("key"), str) and b.get("goal") and b.get("title") and write
+                and len(write) <= MAX_FILES and all(not allowed(p, write) for p in write))
+
+
 def seed(settings, plan: Optional[List[Dict[str, Any]]] = None, version: str = "v1") -> List[Dict[str, Any]]:
     """Queue the build plan once. A job that is queued, running or done isn't queued again."""
     from . import orchestra
     made = []
     for b in plan or PLAN:
-        j = orchestra.add(settings, "build", b["title"],
-                          {k: b[k] for k in ("goal", "write", "show", "title") if k in b} | {"branch": b["key"]},
-                          ref=f"build:{b['key']}:{version}")
+        if not _ok_job(b):
+            continue
+        j = orchestra.add(settings, "build", str(b["title"])[:120],
+                          {"goal": str(b["goal"])[:4000], "write": list(b["write"]),
+                           "show": [p for p in b.get("show") or [] if not allowed(p, [])][:4],
+                           "title": str(b["title"])[:120], "branch": b["key"]},
+                          ref=f"build:{b['key']}:{b.get('version') or version}")
         if j:
             made.append(j)
     return made
+
+
+def seed_from_repo(settings, env: Optional[Dict[str, str]] = None, get=None) -> List[Dict[str, Any]]:
+    """Queue the jobs in docs/crew-jobs.json on the base branch, so new jobs need a push, not a redeploy.
+    A file that can't be read or parsed queues nothing."""
+    e = dict(os.environ if env is None else env)
+    repo, base = e.get("OFFICE_BUILD_REPO") or REPO, e.get("OFFICE_BUILD_BASE") or BASE
+    get = get or (lambda url: http("GET", url, raw=True))
+    try:
+        import base64
+        meta = json.loads(get(f"{API}/repos/{repo}/contents/{JOBS_FILE}?ref={base}").decode())
+        jobs = json.loads(base64.b64decode(meta["content"]).decode())["jobs"]
+    except Exception:  # nosec B110: no file, no network or bad JSON: nothing new to queue
+        return []
+    return seed(settings, [j for j in jobs if isinstance(j, dict)])

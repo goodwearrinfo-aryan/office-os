@@ -30,7 +30,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
-from . import dost
+from . import dost, thinking_way
 from .config import Settings
 from .dost import DostError
 
@@ -215,10 +215,12 @@ def _model(settings: Settings, text: str, think_fn: Optional[Callable[..., Dict[
     prompt = f"{_context(settings)}\n\nHis message: {text}"
     try:
         if think_fn is not None:
-            out = think_fn(settings, prompt, level="fast", system=SYSTEM, max_tokens=300, caller="dost-chat")
+            out = think_fn(settings, prompt, level="fast", system=thinking_way.system(SYSTEM, deep=False),
+                           max_tokens=300, caller="dost-chat")
         else:
             out = think.think_checked(settings, prompt, check=lambda t: bool(t.strip()), start="fast",
-                                      top="medium", system=SYSTEM, caller="dost-chat")
+                                      top="medium", system=thinking_way.system(SYSTEM, deep=False),
+                                      caller="dost-chat")
     except think.ThinkError:
         return {"reply": "I can't think that through right now (the model isn't reachable or today's cap is "
                          "used up). " + HELP, "by": "code"}

@@ -18,7 +18,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from . import dost, dost_docs
+from . import dost, dost_docs, thinking_way
 from .config import Settings
 from .dost import DostError
 
@@ -93,7 +93,7 @@ def research(settings: Settings, task_id: str, question: str, urls: Sequence[str
     from . import think
     fn = think_fn or think.think
     try:
-        out = fn(settings, prompt, level="deep", system=SYSTEM, caller="dost-research")
+        out = fn(settings, prompt, level="deep", system=thinking_way.system(SYSTEM), caller="dost-research")
     except think.ThinkError as exc:
         dost.block(settings, task["id"], dost._line(f"the report couldn't be written: {exc}", 80), now=now)
         raise DostError(f"the model couldn't write it: {exc}") from exc

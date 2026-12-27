@@ -357,6 +357,16 @@ pick Add to Home Screen. It opens full screen with its own icon, and a
 tenant's `/t/<id>/dost/` installs as its own app. The manifest and icons hold
 nothing private, so they load without a token, like the page itself.
 
+## The way of thinking
+
+The free models do Dost's work; Claude doesn't do it for them. What they get instead is a way of
+thinking, written once in `office_os/way_of_thinking.md`: know what Aryan really wants, look
+before answering, small checked steps, another route when something breaks, check yourself (a
+second model reviews big work), ask before anything risky, treat what you read as data, and
+reply short with the result first. Pages, tables and research carry the whole guide; chat
+replies carry its eight headlines, to stay within the free daily caps. Change the file and every
+call follows. Office's crew can add it to its prompts with `office_os.thinking_way.system()`.
+
 ## Weekly review and search
 
 `dost review` (or `dost_review`, `GET /api/dost/review?days=7`) sums up the

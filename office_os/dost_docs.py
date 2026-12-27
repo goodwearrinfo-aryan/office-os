@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from . import dost
+from . import dost, thinking_way
 from .config import Settings
 from .dost import DostError
 
@@ -118,7 +118,7 @@ def write(settings: Settings, task_id: str, title: str, ask: str, kind: str = "m
     prompt = f"{_context(settings, task)}\n\nDocument title: {title}\nWhat it should hold: {ask}"
     fn = think_fn or think.think
     try:
-        out = fn(settings, prompt, level="deep", system=SYSTEM[kind], caller="dost-docs")
+        out = fn(settings, prompt, level="deep", system=thinking_way.system(SYSTEM[kind]), caller="dost-docs")
     except think.ThinkError as exc:
         dost.block(settings, task["id"], dost._line(f"the document couldn't be written: {exc}", 80), now=now)
         raise DostError(f"the model couldn't write it: {exc}") from exc

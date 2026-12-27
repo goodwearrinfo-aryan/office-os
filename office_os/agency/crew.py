@@ -191,11 +191,14 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
         wenv[f"OFFICE_NIM_{w['tier'].upper()}_MODEL"] = w["model"]
         brain = (brain_for or (lambda e: Brain(settings, env=e)))(wenv)
         has_fast = any(x["tier"] == "fast" for x in crew)
+        has_hard = any(x["tier"] == "hard" for x in crew)
         try:
             while not stop.is_set() and time.time() < deadline:
                 _beat(w["name"])
                 if w["tier"] == "fast":
                     job = orchestra.claim(settings, w["name"], ("fast",))
+                    if job is None and not has_hard:  # no hard model works today: fast workers take hard jobs
+                        job = orchestra.claim(settings, w["name"], ("hard",))
                 else:
                     job = orchestra.claim(settings, w["name"], ("hard",))
                     if job is None:  # nothing hard: help with an easy job the fast workers haven't reached
@@ -203,7 +206,13 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
                                               older_than=HELP_AFTER if has_fast else 0)
                 if job is None:
                     return
-                if orchestra.lane(job) != w["tier"]:
+                if orchestra.lane(job) != w["tier"] and w["tier"] == "fast":
+                    orchestra.log(settings, job, "running", f"Orchestrator: no hard model is working today, "
+                                                            f"so {w['name']} takes this hard job")
+                    tier_env = dict(wenv)
+                    tier_env["OFFICE_NIM_HARD_MODEL"] = w["model"]  # its own model answers the hard call
+                    brain_now = (brain_for or (lambda e: Brain(settings, env=e)))(tier_env)
+                elif orchestra.lane(job) != w["tier"]:
                     orchestra.log(settings, job, "running", f"Orchestrator: {w['name']} had no hard job, "
                                                             f"so it helps with this easy one")
                     tier_env = dict(wenv)

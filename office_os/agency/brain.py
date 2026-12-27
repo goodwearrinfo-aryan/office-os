@@ -354,7 +354,7 @@ class Brain:
     # A model NIM lists but won't serve (404) sits out a day; one that runs out of time twice
     # in a day sits out the rest of it. That keeps workers off models that only waste minutes.
     BENCH_404 = 24 * 3600
-    BENCH_SLOW_AFTER = 2
+    BENCH_SLOW_AFTER = 4  # time-outs in a row, with no answer in between, before a model sits out the day
 
     def _benched_read(self) -> Dict[str, Any]:
         try:
@@ -372,6 +372,18 @@ class Brain:
             elif row.get("slow_day") == today and int(row.get("slow", 0)) >= self.BENCH_SLOW_AFTER:
                 out.append(m)
         return sorted(out)
+
+    def _answered(self, model: str) -> None:
+        """A model that answers is back in good standing: its time-outs in a row start from 0."""
+        data = self._benched_read()
+        row = data.get(model)
+        if not row or not row.get("slow"):
+            return
+        row["slow"] = 0
+        try:
+            self.benched_file.write_text(json.dumps(data))
+        except OSError:
+            pass
 
     def _bench(self, model: str, code: int) -> None:
         data, today = self._benched_read(), self._day(self.clock())
@@ -537,6 +549,8 @@ class Brain:
             raise BrainError(f"every {tier} model was tried: " + "; ".join(tried), last_code)
         self.last_secs = self.clock() - started
         self._record(tier, model, data.get("usage") or {}, True, purpose, self.last_secs)
+        if self._default_transport or getattr(self, "bench_in_tests", False):
+            self._answered(model)
         return answer_text(data)
 
     def _send(self, headers: Dict[str, str], body: Dict[str, Any], tier: str,
@@ -560,10 +574,16 @@ class Brain:
         each one its own worker. Before the first model check, the tier's usual chain."""
         prefs = HARD_PREFERENCES if tier == "hard" else FAST_PREFERENCES
         out_now = set(self.benched())
+        if tier == "hard":  # never leave the hard lane empty for a model that is only slow today
+            slow_only = {m for m, r in self._benched_read().items() if m in out_now and not r.get("gone_at")}
+            hard_left = [m for m in self.served() if m not in out_now and any(p in m.lower() for p in prefs)]
+            if slow_only and not hard_left:
+                keep = min(slow_only, key=lambda m: int(self._benched_read()[m].get("slow", 0)))
+                out_now.discard(keep)
         served = [m for m in self.served() if not any(k in m.lower() for k in SKIP_KINDS) and m not in out_now]
         out: List[str] = []
         first = self.models[tier]
-        if not served or first in served:
+        if (not served or first in served) and first not in out_now:
             out.append(first)
         for pat in prefs:
             for m in sorted(served):

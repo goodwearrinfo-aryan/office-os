@@ -275,23 +275,35 @@ def job_rows(settings) -> List[List[Any]]:
 REVIEW_REPO = "goodwearrinfo-aryan/office-os"  # the crew reviews this repo's open PRs unless set otherwise
 
 
+def verdict_rows(settings) -> List[List[Any]]:
+    """The crew's PASS or FAIL per reviewed PR, for the dashboard."""
+    from . import orchestra
+    return [[r["repo"].split("/")[-1], f"#{r['pr']}", r["verdict"], r["parts_reviewed"], "; ".join(r["why"])[:300]]
+            for r in orchestra.verdicts(settings)]
+
+
 def review_prs(env: Optional[Dict[str, str]] = None, fetch=None) -> List[Dict[str, Any]]:
-    """The open PRs the crew should review: OFFICE_REVIEW_REPO (default this repo), at most
+    """The open PRs the crew should review: OFFICE_REVIEW_REPO (default this repo; several repos
+    separated by commas), at most
     OFFICE_REVIEW_MAX_PRS (default 20). Set OFFICE_REVIEW_REPO to "off" to stop. Read only."""
     import os
     from . import prwatch
     e = os.environ if env is None else env
-    repo = (e.get("OFFICE_REVIEW_REPO") or REVIEW_REPO).strip()
-    if repo.lower() in ("off", "none", "0"):
+    raw = (e.get("OFFICE_REVIEW_REPO") or REVIEW_REPO).strip()
+    if raw.lower() in ("off", "none", "0"):
         return []
     try:
         most = max(0, min(int(e.get("OFFICE_REVIEW_MAX_PRS", 20)), 50))
     except ValueError:
         most = 20
-    try:
-        return prwatch.open_prs(repo, fetch=fetch, token=e.get("GITHUB_TOKEN", ""), most=most)
-    except prwatch.PRWatchError:
-        return []
+    out: List[Dict[str, Any]] = []
+    for repo in [r.strip() for r in raw.replace(" ", ",").split(",") if r.strip()][:10]:  # several repos, comma-separated
+        try:
+            out += [dict(p, repo=repo) for p in prwatch.open_prs(repo, fetch=fetch, token=e.get("GITHUB_TOKEN", ""),
+                                                                 most=most)]
+        except prwatch.PRWatchError:
+            continue  # one repo that can't be read doesn't stop the others
+    return out
 
 
 def plan_jobs(settings, check_pages: bool = False, env: Optional[Dict[str, str]] = None, fetch=None) -> str:

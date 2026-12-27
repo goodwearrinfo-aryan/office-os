@@ -307,6 +307,9 @@ with gr.Blocks(title="Office") as demo:
                            value=space.activity_rows(S), interactive=False, label="Live log")
         jobs_tbl = gr.Dataframe(headers=["#", "Kind", "Job", "Status", "Model", "What it wrote"],
                                 value=space.job_rows(S), interactive=False, label="Jobs", wrap=True)
+        verdict_tbl = gr.Dataframe(headers=["Repo", "PR", "Verdict", "Parts reviewed", "Why"],
+                                   value=space.verdict_rows(S), interactive=False, wrap=True,
+                                   label="PR verdicts from the crew's reviewers (they inform your merge; nothing merges on them)")
         m_outs = [now, act, jobs_tbl, m_msg]
         plan_btn.click(lambda: (space.models_now(S), space.activity_rows(S), space.job_rows(S),
                                 space.plan_jobs(S, check_pages=True)), None, m_outs)
@@ -316,7 +319,8 @@ with gr.Blocks(title="Office") as demo:
         nim_btn.click(lambda: (space.models_now(S), space.activity_rows(S), space.job_rows(S),
                                space.nim_models(S)), None, m_outs)
         gr.Timer(60).tick(models_tick, None, m_outs)
-        gr.Timer(15).tick(lambda: (space.crew_status(S), space.activity_rows(S)), None, [crew_line, act])
+        gr.Timer(15).tick(lambda: (space.crew_status(S), space.activity_rows(S), space.verdict_rows(S)), None,
+                          [crew_line, act, verdict_tbl])
     with gr.Tab("Approvals"):
         approvals_tab()
     with gr.Tab("WhatsApp agent"):

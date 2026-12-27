@@ -11,7 +11,7 @@ over both transports.
 
 | Scope | Tools |
 |---|---|
-| `read` | `office_health`, `office_needs_you`, `office_tasks`, `office_task`, `office_search`, `office_events`, `office_brief`, `office_digest`, `office_agents`, `office_throughput`, `office_locks`, `office_approvals`, `office_approval`, `office_rules`, `office_audit`, `mini_queue`, `mini_result`, `mini_stats`, `crew_status`, `crew_jobs`, `crew_job` |
+| `read` | `office_health`, `office_needs_you`, `office_tasks`, `office_task`, `office_search`, `office_events`, `office_brief`, `office_digest`, `office_agents`, `office_throughput`, `office_locks`, `office_approvals`, `office_approval`, `office_rules`, `office_audit`, `mini_queue`, `mini_result`, `mini_stats`, `crew_status`, `crew_jobs`, `crew_job`, `crew_reviews` |
 | `submit` | `submit_brain_task`, `submit_mini_task`, `crew_queue_job` (they only queue work) |
 | `approve` | `approve_request`, `decline_request` |
 
@@ -30,7 +30,7 @@ stdio), and `completion/complete` for approval ids, task ids and hours.
 
 ## Handing jobs to the free crew
 
-The `crew_*` tools make Office one connector for every client: Claude, ChatGPT, Codex or anything else that speaks MCP can see Office's free NVIDIA NIM crew and hand it work. `crew_status`, `crew_jobs` and `crew_job` only read. `crew_queue_job` (scope `submit`) queues a build job or a plan. A build job lists 1 to 6 files under `office_os/`, `tests/` or `docs/`. A worker writes those files, runs every test and opens a draft PR. A plan is a short build plan. Queueing never merges, deploys, sends, pays or deletes anything. Give each client its own token with only the scopes it needs, for example `office_os token add chatgpt --scopes read,submit`.
+The `crew_*` tools make Office one connector for every client: Claude, ChatGPT, Codex or anything else that speaks MCP can see Office's free NVIDIA NIM crew and hand it work. `crew_status`, `crew_jobs`, `crew_job` and `crew_reviews` only read; `crew_reviews` gives a PASS or FAIL with reasons for every PR the crew reviewed. `crew_queue_job` (scope `submit`) queues a build job or a plan. A build job lists 1 to 6 files under `office_os/`, `tests/` or `docs/`. A worker writes those files, runs every test and opens a draft PR. A plan is a short build plan. Queueing never merges, deploys, sends, pays or deletes anything. Give each client its own token with only the scopes it needs, for example `office_os token add chatgpt --scopes read,submit`.
 
 ## Approving through Office OS
 

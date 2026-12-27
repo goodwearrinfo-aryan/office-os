@@ -4,6 +4,7 @@ ChatGPT, Codex or any MCP client can use to see the crew and hand it jobs.
   crew_status      read    what the crew is doing, the queue by kind and today's NIM calls
   crew_jobs        read    the latest jobs, optionally by status or kind
   crew_job         read    one job, with what its worker wrote
+  crew_reviews     read    PASS or FAIL for every reviewed PR, with reasons and a secrets check
   crew_queue_job   submit  queue a build job (code, tests, a draft PR) or a plan
 
 Access goes through Office's own tokens and scopes (auth.py): reading needs `read`,
@@ -71,6 +72,14 @@ def job(settings, args, who) -> Dict[str, Any]:
     return out
 
 
+def reviews(settings, args, who) -> List[Dict[str, Any]]:
+    from . import orchestra
+    rows = orchestra.verdicts(settings)
+    if args.get("verdict"):
+        rows = [r for r in rows if r["verdict"] == args["verdict"]]
+    return rows[:int(args.get("limit", 50))]
+
+
 def queue(settings, args, who) -> Dict[str, Any]:
     from . import builder, orchestra
     kind, title, goal = args["kind"], str(args["title"]).strip(), str(args["goal"]).strip()
@@ -105,6 +114,12 @@ def tools():
              jobs, title="Crew jobs"),
         Tool("crew_job", "One crew job by its number, with what its worker wrote and any files waiting.",
              _obj({"id": {"type": "integer", "minimum": 1}}, ["id"]), job, title="One crew job"),
+        Tool("crew_reviews", "The crew's verdict on every open PR it reviewed: PASS only when every part of the "
+             "change passed and no key or token was found, FAIL with the reasons otherwise. A verdict informs a "
+             "person's merge decision; nothing merges on it.",
+             _obj({"verdict": {"type": "string", "enum": ["PASS", "FAIL", "waiting", "unclear"]},
+                   "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}),
+             reviews, title="PR verdicts"),
         Tool("crew_queue_job",
              "Hand Office's free crew a job. kind 'build': a worker writes the listed files (1 to 6, under "
              "office_os/, tests/ or docs/), runs every test and opens a draft PR; give the goal in plain words "

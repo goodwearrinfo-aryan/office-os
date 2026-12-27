@@ -7,7 +7,8 @@ Each tool needs one scope (see auth.py):
            or the mini worker's inbox
   approve  approve_request and decline_request, which hand the decision to
            Duet's own CLI with the owner's words attached
-No tool trades, sends, pays or deletes anything.
+No tool trades, sends, pays or deletes anything. The crew_* tools (agency/crew_tools.py)
+let a client see Office's free NIM crew and queue it jobs (scope submit).
 """
 from __future__ import annotations
 
@@ -249,6 +250,9 @@ TOOLS: List[Tool] = [
         scope=auth.APPROVE, title="Decline a Duet request", idempotent=False,
     ),
 ]
+
+from .agency import crew_tools  # noqa: E402  the free crew: see agency/crew_tools.py
+TOOLS += crew_tools.tools()
 
 BY_NAME: Dict[str, Tool] = {t.name: t for t in TOOLS}
 

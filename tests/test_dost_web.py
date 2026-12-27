@@ -195,6 +195,19 @@ def test_schedules_on_the_page_add_pause_resume_end_and_call_off(office, live): 
     assert [x["state"] for x in dr.routines(office, include_ended=True)["watches"]] == ["ended"]
 
 
+def test_voice_is_off_until_pressed_and_never_sends_by_itself():
+    html = api._dost_html().decode()
+    script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+    assert "SpeechRecognition" in script and "speechSynthesis" in script
+    # what the mic hears goes into the box; only the Send button (or Enter) sends it
+    on_result = re.search(r"rec\.onresult = \(ev\) => \{(.*?)\};", script, re.S).group(1)
+    assert '$("text").value' in on_result and "send(" not in on_result
+    assert "rec.onend" in script and "send(" not in re.search(r"rec\.onend = (.*?);\n", script).group(1)
+    # reading aloud is off unless he turned it on
+    assert 'localStorage.getItem("dost-speak") === "1"' in script
+    assert re.search(r'id="speak"(?![^>]*checked)', html)
+
+
 def test_the_page_installs_as_an_app_on_a_phone(office, live):  # noqa: F811
     import struct
     import zlib

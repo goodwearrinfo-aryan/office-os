@@ -344,6 +344,12 @@ page itself, so you can read them on your phone.
 what still needs you, what's been stopped longest, drafts you decided,
 schedules and model use. Reading it there queues nothing.
 
+Voice: where the browser can, a mic button lets you talk to Dost. What it
+hears goes into the box for you to check, and nothing is sent until you press
+Send. "Read Dost's replies aloud" reads each reply in the browser's own voice;
+it's off until you tick it. Chrome's voice typing sends your audio to Google's
+speech service, so the mic is only used when you press it.
+
 ### On your phone, as an app
 
 The page installs as an app: open `/dost` on your phone (over Tailscale) and

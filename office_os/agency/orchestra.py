@@ -281,6 +281,11 @@ def lane(job: Dict[str, Any]) -> str:
     return job.get("lane") or job["tier"]
 
 
+# Inside a lane, these kinds go before the rest: a build makes something new, while reviews and
+# changelogs can wait for the next day's free calls.
+FIRST = {"build": 0}
+
+
 def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float = 0) -> Optional[Dict[str, Any]]:
     """Take the oldest queued job on one of `lanes` (the first lane first) for `worker`, only
     one queued at least `older_than` seconds ago. The pick and the change happen under one
@@ -292,7 +297,8 @@ def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float 
         and float(j.get("updated_at") or j.get("created_at") or 0) <= cutoff,
         lambda j: dict(j, status="running", started_at=time.time(), worker=worker,
                        tries=int(j.get("tries", 0)) + 1),
-        order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, j.get("id", 0)))
+        order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, FIRST.get(j.get("kind"), 9),
+                         j.get("id", 0)))
 
 
 def run_next(settings, brain, worker: str = "") -> Optional[Dict[str, Any]]:

@@ -180,3 +180,11 @@ def test_more_jobs_come_from_the_repo_file_without_a_redeploy(office):
     bad = [{"key": "x", "title": "t", "goal": "g", "write": [".github/workflows/x.yml"]}]
     assert builder.seed(office, bad) == []                               # never a workflow file
     assert builder.seed_from_repo(office, env={}, get=lambda url: b"not json") == []
+
+
+def test_build_jobs_go_before_reviews_in_the_hard_lane(office):
+    orchestra.add(office, "pr_review", "Review PR #1", {"number": 1, "title": "t", "about": "a", "diff": "d",
+                                                         "part": "all"}, ref="r1")
+    orchestra.add(office, "build", "Board", {"goal": "g", "write": ["office_os/agency/board.py"]}, ref="b1")
+    assert orchestra.claim(office, "w1", lanes=("hard",))["kind"] == "build"
+    assert orchestra.claim(office, "w2", lanes=("hard",))["kind"] == "pr_review"

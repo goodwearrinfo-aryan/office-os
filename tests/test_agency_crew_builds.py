@@ -38,7 +38,7 @@ class Brainy:
 
     def chat(self, messages, **kw):
         self.asked.append((messages, kw))
-        a = self.answers.pop(0)
+        a = self.answers.pop(0) if self.answers else GOOD
         if isinstance(a, Exception):
             raise a
         return a
@@ -91,7 +91,8 @@ def test_failing_tests_go_back_to_the_model_then_to_the_next_worker_with_partial
     brain = Brainy([GOOD, GOOD, GOOD])
     again = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(1, 1, 1))
     assert again["status"] == "queued" and "still fail" in again["error"]
-    assert "assert 1 == 2" in brain.asked[1][0][-1]["content"]          # the test output went back
+    assert "Write only office_os/agency/board.py now" in brain.asked[0][0][0]["content"]  # one file a call
+    assert "assert 1 == 2" in brain.asked[2][0][-1]["content"]          # the test output went back
     assert set(again["partial"]["files"]) == {"office_os/agency/board.py", "tests/test_agency_board.py"}
     nxt = orchestra.claim(office, "w2", lanes=("hard",))
     brain2 = Brainy([GOOD])
@@ -188,3 +189,14 @@ def test_build_jobs_go_before_reviews_in_the_hard_lane(office):
     orchestra.add(office, "build", "Board", {"goal": "g", "write": ["office_os/agency/board.py"]}, ref="b1")
     assert orchestra.claim(office, "w1", lanes=("hard",))["kind"] == "build"
     assert orchestra.claim(office, "w2", lanes=("hard",))["kind"] == "pr_review"
+
+
+def test_a_silent_hard_model_hands_the_file_to_the_fast_model(office):
+    from office_os.agency.brain import BrainError
+    j = _job(office)
+    brain = Brainy([BrainError("NIM sent nothing for 170 s", 504), "```python\ndef post():\n    return 1\n```",
+                    BrainError("NIM sent nothing for 170 s", 504), GOOD])
+    done = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
+    assert done["status"] == "done"
+    assert [kw["tier"] for _, kw in brain.asked] == ["hard", "fast", "hard", "fast"]
+    assert done["partial"]["files"]["office_os/agency/board.py"].startswith("def post")

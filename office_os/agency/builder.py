@@ -44,8 +44,8 @@ HOSTS = ("api.github.com", "codeload.github.com")
 ALLOWED = ("office_os/", "tests/", "docs/")
 MAX_FILES = 6
 MAX_FILE_CHARS = 60000
-SHOW_CHARS = 14000  # of existing files shown to the model, in all
-BUILD_TOKENS = 8000
+SHOW_CHARS = 8000  # of existing files shown to the model, in all
+BUILD_TOKENS = 5000  # for one file
 BUILD_LIMIT = 280  # seconds a build call may take; NVIDIA's gateway ends calls at about 5 minutes
 TEST_LIMIT = 600
 MAX_FIX_TRIES = 2  # after the first answer, the test output goes back to the model this many times
@@ -210,6 +210,38 @@ def _shown(root: Path, paths: List[str]) -> str:
     return "".join(out)
 
 
+def _so_far(files: Dict[str, str], now: str) -> str:
+    others = {p: t for p, t in files.items() if p != now}
+    if not others:
+        return ""
+    return "\nFiles of this job written so far (keep to the names they use):\n" + "".join(
+        f"=== FILE: {p} ===\n{t[:3000]}\n=== END FILE ===\n" for p, t in others.items())
+
+
+def _failing(write: List[str], tail: str) -> List[str]:
+    """The files the test output names, or all of them when it names none."""
+    named = [p for p in write if p.rsplit("/", 1)[-1] in (tail or "")]
+    return named or list(write)
+
+
+def _only_code(answer: str) -> str:
+    """A model that answers with one fenced code block and no file header: take that block."""
+    m = re.findall(r"```(?:python)?\n(.*?)```", answer or "", re.S)
+    return (m[0].rstrip("\n") + "\n") if len(m) == 1 and len(m[0]) <= MAX_FILE_CHARS else ""
+
+
+def _ask(brain, messages: List[Dict[str, str]], say, who: str) -> str:
+    """The hard tier first; if it stays silent or fails, the fast tier writes the file instead."""
+    try:
+        return brain.chat(messages, tier="hard", purpose="orchestra:build", max_tokens=BUILD_TOKENS,
+                          limit=BUILD_LIMIT)
+    except BudgetExceeded:
+        raise
+    except BrainError as exc:
+        say("running", f"{who}: the hard model gave no file ({str(exc)[:80]}); the fast model writes it instead")
+        return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
+
+
 def _partial(job: Dict[str, Any]) -> str:
     p = job.get("partial") or {}
     if not p.get("files"):
@@ -241,31 +273,38 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
     try:
         say("running", f"{worker or model} is building: {job['title']}")
         root = fetch_source(repo, base, work / "src", get=get)
-        messages = [{"role": "user", "content": PROMPT.format(
+        base_prompt = PROMPT.format(
             goal=inputs["goal"], write=", ".join(write), shown=_shown(root, list(inputs.get("show") or [])),
-            before=_partial(job))}]
+            before=_partial(job))
+        if hasattr(brain, "idle"):  # a model may think a while before the first word of a file
+            brain.idle = dict(brain.idle, hard=BUILD_LIMIT)
         passed = False
         for attempt in range(MAX_FIX_TRIES + 1):
-            answer = brain.chat(messages, tier="hard", purpose="orchestra:build", max_tokens=BUILD_TOKENS,
-                                limit=BUILD_LIMIT)
-            got, problems = parse_files(answer, write)
-            if problems:
-                tail = "; ".join(problems)
-                if not got:
-                    messages += [{"role": "assistant", "content": answer[:4000]},
-                                 {"role": "user", "content": f"That answer couldn't be used: {tail}. "
-                                                             "Answer again with the file blocks only."}]
-                    continue
-            files.update(got)
-            for p, text in got.items():
-                (root / p).parent.mkdir(parents=True, exist_ok=True)
-                (root / p).write_text(text, encoding="utf-8")
+            todo = write if attempt == 0 or not files else _failing(write, tail)
+            for path in todo:  # one file per call: short answers finish inside the gateway's limit
+                ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
+                if attempt:
+                    ask += "\n\n" + FIX.format(tail=tail[-TAIL:])
+                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model)
+                got, problems = parse_files(answer, write)
+                if path not in got and len(write) and not got:
+                    code = _only_code(answer)
+                    if code:
+                        got = {path: code}
+                for p, text in got.items():
+                    files[p] = text
+                    (root / p).parent.mkdir(parents=True, exist_ok=True)
+                    (root / p).write_text(text, encoding="utf-8")
+                if problems and path not in got:
+                    tail = "; ".join(problems)
+            missing = [p for p in write if p not in files]
+            if missing:
+                tail = f"no usable answer for {', '.join(missing)}"
+                continue
             passed, tail = run_tests(root, run=run)
             say("running", f"{worker or model}: tests {'pass' if passed else 'fail'} after try {attempt + 1}")
             if passed:
                 break
-            messages += [{"role": "assistant", "content": answer[:12000]},
-                         {"role": "user", "content": FIX.format(tail=tail[-TAIL:])}]
         took = f"{time.time() - started:.0f} s"
         if not passed:
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")

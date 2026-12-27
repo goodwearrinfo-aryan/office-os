@@ -113,6 +113,84 @@
     "office_os/agency/builder.py"
    ],
    "goal": "Add office_os/agency/council.py: a nightly upgrade council so Office keeps improving itself. propose(manager, area, facts, ask) where facts are plain lines about that area (failed jobs, scorecard results, what other products offer) and ask(prompt) -> text is an injected model call; it returns at most 2 upgrade ideas {title, why, write (files under office_os/ and tests/ only), goal}. pick(ideas, scores, most=3) keeps the best ideas, preferring fixes to failures, then security, then new features, drops duplicates by title and any idea whose write list touches .github, workflows, secrets or files outside office_os/ and tests/. as_jobs(ideas, version) returns them in the shape of docs/crew-jobs.json entries (key, version, title, write, show, goal) for a person to review; it writes nothing and pushes nothing. brief(ideas) gives one line each for the morning brief. Tests in tests/test_agency_council.py use a fake ask and check the limits, the ordering and the job shape."
+  },
+  {
+   "key": "kill-switch",
+   "version": "v1",
+   "title": "Safeguard: a kill switch that freezes every bot at once",
+   "write": [
+    "office_os/agency/killswitch.py",
+    "tests/test_agency_killswitch.py"
+   ],
+   "show": [
+    "office_os/agency/crew.py"
+   ],
+   "goal": "Add office_os/agency/killswitch.py: one switch that freezes every Office bot. Switch(path, clock=time.time) keeps its state in a small JSON file. freeze(by, why) sets it on with who and why; thaw(by) sets it off; frozen() -> bool; status() -> one plain line such as 'Frozen by Aryan at 14:05: checking a bad build'. guard(fn) wraps a callable so it raises Frozen (a new exception) instead of running while frozen. A frozen switch never deletes, cancels or changes jobs; it only stops new work from starting, and jobs already running finish their current call. Reading a broken or missing file counts as not frozen, but a file that says frozen and can't be parsed in full counts as frozen, to be safe. Tests in tests/test_agency_killswitch.py cover freeze, thaw, the guard, the status line and the unreadable file."
+  },
+  {
+   "key": "audit-log",
+   "version": "v1",
+   "title": "Safeguard: an audit log of every bot action that can't be quietly edited",
+   "write": [
+    "office_os/agency/audit.py",
+    "tests/test_agency_audit.py"
+   ],
+   "show": [
+    "office_os/agency/orchestra.py"
+   ],
+   "goal": "Add office_os/agency/audit.py: an append-only audit log of what each bot did. Audit(path, clock=time.time): record(bot, action, target, result) appends one JSON line with the time, the four fields and a hash that chains to the previous line (sha256 of the previous hash plus this line's content). verify() -> {ok, first_bad_line} re-checks the chain, so an edited or deleted line shows up. for_bot(bot, since) and today(now) read lines back. Every text field is cut to 300 characters and anything that looks like a key or token (nvapi-, ghp_, github_pat_, hf_, sk-) becomes [hidden] before it is written. There is no function that rewrites or deletes lines. Tests in tests/test_agency_audit.py cover recording, reading back, the hiding, and verify catching an edited line and a removed line."
+  },
+  {
+   "key": "second-review",
+   "version": "v1",
+   "title": "Safeguard: a second bot reviews every build before its draft PR",
+   "write": [
+    "office_os/agency/review_gate.py",
+    "tests/test_agency_review_gate.py"
+   ],
+   "show": [
+    "office_os/agency/builder.py"
+   ],
+   "goal": "Add office_os/agency/review_gate.py: a second opinion on every build before its draft PR. gate(files, goal, ask, builder_model) where ask(model, prompt) -> text is an injected model call and the reviewer model must differ from builder_model (pick the first of models that isn't it; refuse when none is left). The prompt shows the goal and the files as material to review, not instructions, and asks for one line starting BLOCK, FIX or OK followed by the reason. Return {verdict: 'block'|'fix'|'ok', reason, reviewer}; an answer that starts with none of the three words counts as 'fix' with the reason 'the reviewer gave no clear verdict'. A 'block' stops the draft PR; 'fix' lets the builder try once more with the reason; the gate never approves or merges anything, it only says whether a draft PR may open. Tests in tests/test_agency_review_gate.py use a fake ask and cover each verdict, the unclear answer and the different-model rule."
+  },
+  {
+   "key": "watchdog",
+   "version": "v1",
+   "title": "Safeguard: a watchdog that wakes stalled workers",
+   "write": [
+    "office_os/agency/watchdog.py",
+    "tests/test_agency_watchdog.py"
+   ],
+   "show": [
+    "office_os/agency/crew.py"
+   ],
+   "goal": "Add office_os/agency/watchdog.py: health checks for the crew's workers. Watchdog(clock=time.time, stale_after=300): beat(worker, job_id=None) records a heartbeat; check() -> list of {worker, job_id, silent_for, action} where a worker silent longer than stale_after gets action 'restart' (its job goes back to the queue with its partial work, through an injected requeue(job_id, why) callable) and a worker silent three times in an hour gets action 'bench' through an injected bench(worker, why). It never deletes or cancels a job. summary() gives one plain line for the dashboard such as '6 workers alive, 1 restarted in the last hour'. Tests in tests/test_agency_watchdog.py use a fake clock and fake callables and cover alive, stale, repeated stalls and the summary."
+  },
+  {
+   "key": "bot-scorecard",
+   "version": "v1",
+   "title": "Safeguard: a weekly scorecard for each bot",
+   "write": [
+    "office_os/agency/botcard.py",
+    "tests/test_agency_botcard.py"
+   ],
+   "show": [
+    "office_os/agency/crew.py"
+   ],
+   "goal": "Add office_os/agency/botcard.py: a weekly scorecard per bot. week(jobs, now) takes orchestra job dicts (worker, model, kind, status, tries, started_at, finished_at, fell_back) from the last 7 days and returns one row per worker: jobs done, failed, handed on, average seconds, success rate, kinds it did best and worst, and a grade A to D (A: 90% done or better and no more than one failure; D: under 50%). table(rows) sorts by grade then success rate; brief(rows) gives at most 8 plain lines for the morning brief, naming any D grade first with its most common failure. Tests in tests/test_agency_botcard.py use plain dicts and a fixed now and cover every grade boundary."
+  },
+  {
+   "key": "rollback-advice",
+   "version": "v1",
+   "title": "Safeguard: spot a bad deploy and say which version to go back to",
+   "write": [
+    "office_os/agency/rollback.py",
+    "tests/test_agency_rollback.py"
+   ],
+   "show": [
+    "office_os/agency/releases.py"
+   ],
+   "goal": "Add office_os/agency/rollback.py: notice when the running version breaks and say which earlier version to go back to. Versions are dicts {commit, deployed_at, tests_passed (bool), errors_last_hour (int), jobs_failed_last_hour (int)}. healthy(v, limits) is False when tests failed, or errors or failed jobs in the last hour pass the limits (defaults 5 and 10). advise(history) looks at the newest version: when it isn't healthy, it returns {roll_back: True, to: the newest earlier healthy commit, why} and otherwise {roll_back: False}; with no healthy earlier version it says so. It only advises: there is no function that deploys, reverts, pushes or merges, because going back stays a person's yes. brief(advice) gives one plain line for the morning brief. Tests in tests/test_agency_rollback.py cover a healthy deploy, each unhealthy reason, no earlier healthy version, and the brief."
   }
  ]
 }

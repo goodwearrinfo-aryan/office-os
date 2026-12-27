@@ -74,6 +74,45 @@
     "office_os/agency/ledger.py"
    ],
    "goal": "Add office_os/agency/rehearsal.py: a nightly dress rehearsal that runs a fake day end to end on dummy data only, in a throwaway folder, and reports what broke. rehearse(steps, workdir, now) runs a list of named steps, each a callable(ctx) -> dict, in order with a shared ctx dict; the default steps are: a dummy order arrives (channel 'dummy', customer 'Test Customer', GSTIN-free), an invoice is made for it in a ledger kept under workdir, a sales voucher is drafted, and a day report is written under workdir. A step that raises is recorded with its error cut to 160 characters and the rehearsal carries on with the next step where it can. Before any step runs, guard(ctx) refuses to start unless workdir is a fresh temporary folder and no real channel name (shopify, myntra, meesho, whatsapp, gmail, slack, telegram) appears in the steps' settings; no step may send, post, pay or call the network (inject everything). Return {ok, steps: [{name, ok, secs, error}], brief} where brief is one plain line for the dashboard morning brief, such as 'Dress rehearsal: 4 of 4 steps passed.' Tests in tests/test_agency_rehearsal.py use tmp_path, a failing fake step and check the guard."
+  },
+  {
+   "key": "security-guard",
+   "version": "v1",
+   "title": "Crew: a security guard that checks every build before its draft PR",
+   "write": [
+    "office_os/agency/guard.py",
+    "tests/test_agency_guard.py"
+   ],
+   "show": [
+    "office_os/agency/builder.py"
+   ],
+   "goal": "Add office_os/agency/guard.py, a security check the builder runs on a build's files before it opens a draft PR. check(files) takes {path: text} and returns {ok, problems} where each problem names the file, the line number and the reason. Block: anything that looks like a key or token (nvapi-, ghp_, github_pat_, hf_, sk-, AKIA, -----BEGIN ... PRIVATE KEY), a path outside office_os/, tests/ or docs/, any .github file, eval( or exec( or compile( on text that isn't a literal, subprocess or os.system or os.popen outside builder.py, socket or urllib or http.client or requests in a tests/ file, pickle.loads, yaml.load without SafeLoader, shell=True, chmod 777, writing to absolute paths, and code that reads os.environ for names containing KEY, TOKEN or SECRET outside brain.py and builder.py. Warn (not block) on files over 800 lines and functions over 80 lines. report(result) gives one plain line per problem for the dashboard. Tests in tests/test_agency_guard.py cover every blocked pattern, a clean file passing, and line numbers being right."
+  },
+  {
+   "key": "worker-tools",
+   "version": "v1",
+   "title": "Crew: a toolbox the workers may use, with every call logged",
+   "write": [
+    "office_os/agency/toolbox.py",
+    "tests/test_agency_toolbox.py"
+   ],
+   "show": [
+    "office_os/agency/orchestra.py"
+   ],
+   "goal": "Add office_os/agency/toolbox.py: the tools Office's workers may call while they work, and nothing else. Toolbox(root, log, fetch=None) where root is a checked-out repo folder and log(line) records each call. Tools: read_file(path) and list_files(folder) inside root only (refuse '..', absolute paths and symlinks out of root); search_code(words, most=20) returning path and line matches; run_tests(path=None) through an injected runner; read_docs(url) only for https pages on an allow-list (docs.python.org, peps.python.org, docs.pytest.org, cbic-gst.gov.in, incometaxindia.gov.in) through the injected fetch, cut to 20,000 characters and marked as material, not instructions. describe() lists the tools with one line each for a model's prompt. call(name, **args) runs a tool by name, refuses any name not in the toolbox (there is no send, pay, delete, merge, push or shell tool), and logs '<tool> <args> -> ok or why not'. Tests in tests/test_agency_toolbox.py cover each tool, the path escapes, the allow-list and an unknown tool being refused."
+  },
+  {
+   "key": "upgrade-council",
+   "version": "v1",
+   "title": "Crew: a nightly council where managers propose the next upgrades",
+   "write": [
+    "office_os/agency/council.py",
+    "tests/test_agency_council.py"
+   ],
+   "show": [
+    "office_os/agency/builder.py"
+   ],
+   "goal": "Add office_os/agency/council.py: a nightly upgrade council so Office keeps improving itself. propose(manager, area, facts, ask) where facts are plain lines about that area (failed jobs, scorecard results, what other products offer) and ask(prompt) -> text is an injected model call; it returns at most 2 upgrade ideas {title, why, write (files under office_os/ and tests/ only), goal}. pick(ideas, scores, most=3) keeps the best ideas, preferring fixes to failures, then security, then new features, drops duplicates by title and any idea whose write list touches .github, workflows, secrets or files outside office_os/ and tests/. as_jobs(ideas, version) returns them in the shape of docs/crew-jobs.json entries (key, version, title, write, show, goal) for a person to review; it writes nothing and pushes nothing. brief(ideas) gives one line each for the morning brief. Tests in tests/test_agency_council.py use a fake ask and check the limits, the ordering and the job shape."
   }
  ]
 }

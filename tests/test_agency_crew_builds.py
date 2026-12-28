@@ -195,8 +195,22 @@ def test_a_silent_hard_model_hands_the_file_to_the_fast_model(office):
     from office_os.agency.brain import BrainError
     j = _job(office)
     brain = Brainy([BrainError("NIM sent nothing for 170 s", 504), "```python\ndef post():\n    return 1\n```",
-                    BrainError("NIM sent nothing for 170 s", 504), GOOD])
+                    GOOD])
     done = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
     assert done["status"] == "done"
-    assert [kw["tier"] for _, kw in brain.asked] == ["hard", "fast", "hard", "fast"]
+    # one silent hard call is enough: the rest of the job goes to the fast model
+    assert [kw["tier"] for _, kw in brain.asked] == ["hard", "fast", "fast"]
     assert done["partial"]["files"]["office_os/agency/board.py"].startswith("def post")
+
+
+def test_no_hard_call_when_every_hard_model_is_out_today(office):
+    j = _job(office)
+
+    class Benched(Brainy):
+        def ready(self, tier):
+            return tier != "hard"
+
+    brain = Benched(["```python\ndef post():\n    return 1\n```", GOOD])
+    done = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
+    assert done["status"] == "done"
+    assert [kw["tier"] for _, kw in brain.asked] == ["fast", "fast"]

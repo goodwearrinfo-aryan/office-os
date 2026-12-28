@@ -230,16 +230,34 @@ def _only_code(answer: str) -> str:
     return (m[0].rstrip("\n") + "\n") if len(m) == 1 and len(m[0]) <= MAX_FILE_CHARS else ""
 
 
-def _ask(brain, messages: List[Dict[str, str]], say, who: str) -> str:
-    """The hard tier first; if it stays silent or fails, the fast tier writes the file instead."""
+def _fast(brain, messages: List[Dict[str, str]]) -> str:
+    return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
+
+
+def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None) -> str:
+    """The hard tier first; if it stays silent or fails, the fast tier writes the file instead.
+
+    A hard call that fails costs minutes and one of the day's free calls, so after one
+    failure the rest of the job goes straight to the fast tier (`lane`), and when every
+    hard model is already benched for today the hard tier isn't tried at all."""
+    lane = lane if lane is not None else {}
+    if lane.get("hard") is None and hasattr(brain, "ready") and not brain.ready("hard"):
+        lane["hard"] = False
+        say("running", f"{who}: every hard model is out for today; the fast model writes the files")
+    if lane.get("hard") is False:
+        return _fast(brain, messages)
     try:
-        return brain.chat(messages, tier="hard", purpose="orchestra:build", max_tokens=BUILD_TOKENS,
-                          limit=BUILD_LIMIT)
+        answer = brain.chat(messages, tier="hard", purpose="orchestra:build", max_tokens=BUILD_TOKENS,
+                            limit=BUILD_LIMIT)
+        lane["hard"] = True
+        return answer
     except BudgetExceeded:
         raise
     except BrainError as exc:
-        say("running", f"{who}: the hard model gave no file ({str(exc)[:80]}); the fast model writes it instead")
-        return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
+        lane["hard"] = False
+        say("running", f"{who}: the hard model gave no file ({str(exc)[:80]}); the fast model writes "
+                       f"the rest of this job")
+        return _fast(brain, messages)
 
 
 def _partial(job: Dict[str, Any]) -> str:
@@ -279,13 +297,14 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         if hasattr(brain, "idle"):  # a model may think a while before the first word of a file
             brain.idle = dict(brain.idle, hard=BUILD_LIMIT)
         passed = False
+        lane: Dict[str, bool] = {}
         for attempt in range(MAX_FIX_TRIES + 1):
             todo = write if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
                 if attempt:
                     ask += "\n\n" + FIX.format(tail=tail[-TAIL:])
-                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model)
+                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model, lane)
                 got, problems = parse_files(answer, write)
                 if path not in got and len(write) and not got:
                     code = _only_code(answer)

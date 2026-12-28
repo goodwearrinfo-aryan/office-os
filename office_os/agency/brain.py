@@ -407,7 +407,22 @@ class Brain:
         leaving out benched ones (unless that would leave none)."""
         full = self._chain(tier)
         out = set(self.benched())
-        return [m for m in full if m not in out] or full
+        ok = [m for m in full if m not in out]
+        if ok:
+            return ok
+        gone = set(self.gone())  # a model NIM answered 404 for stays out: it can only 404 again
+        return [m for m in full if m not in gone] or full
+
+    def gone(self) -> List[str]:
+        """Models NIM answered 404 or 410 for in the last day."""
+        now = self.clock()
+        return sorted(m for m, row in self._benched_read().items()
+                      if row.get("gone_at") and now - float(row["gone_at"]) < self.BENCH_404)
+
+    def ready(self, tier: str) -> bool:
+        """Whether a model of this tier is still in play today (not slow-benched, not gone)."""
+        out = set(self.benched())
+        return any(m not in out for m in self._chain(tier))
 
     def _chain(self, tier: str) -> List[str]:
         first = self.models[tier]

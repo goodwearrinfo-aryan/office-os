@@ -319,6 +319,21 @@
         "docs/AGENCY.md"
       ],
       "goal": "Write docs/site/agency.html, one self-contained page (inline CSS, no scripts, no outside fonts or images) for the Office offer to small automation agencies. Sections: what Office does (built from docs/AGENCY.md: accounting and GST automations, connectors, WhatsApp orders, agent pipelines, free open models, nothing runs without the owner's yes), how a pilot works in three plain steps, and how to get in touch. Leave the price and the contact details as visible placeholders [PRICE] and [CONTACT] for Aryan to fill in. No invented clients, logos, reviews, quotes, figures or results, and no form that collects data. Readable at 380 px wide and on a laptop, contrast at least 4.5:1, light and dark. It is a draft file only and is not published anywhere. Tests: the page parses as HTML, has the three sections, keeps [PRICE] and [CONTACT], has no <form>, <script> or <input>, no http or https links to other sites, and no words like testimonial, review or client names."
+    },
+    {
+      "key": "gepa-nightly",
+      "version": "v1",
+      "title": "Office improves its own build prompts every night, and can undo it",
+      "write": [
+        "office_os/agency/gepa_nightly.py",
+        "tests/test_agency_gepa_nightly.py"
+      ],
+      "show": [
+        "office_os/agency/gepa.py",
+        "office_os/agency/orchestra.py",
+        "office_os/agency/store.py"
+      ],
+      "goal": "Add office_os/agency/gepa_nightly.py, which runs gepa.tune once a night (when gepa.py exists; with no gepa.py it does nothing and says so). due(settings, now) is True once per UTC day after 20:00 UTC, recorded in the private state folder. failures(jobs, day) picks the day's failed build jobs with their goal and the end of their test output (partial.tail). night(settings, jobs, run, score, propose, budget_left) asks for better build prompts from those failures through gepa.tune with budget=min(30, budget_left - 20), and does nothing when budget_left is under 50. A new prompt is kept only when its mean score beats the current prompt's on the same examples; every kept prompt is saved with its date and score next to the one it replaced, in prompts.json in the state folder, and rollback(settings, kind) puts the previous one back. It never changes tests, reviewer prompts, merge rules, the daily call cap or the kill switch: kinds other than 'build' are refused. All model calls are injected callables. Tests with fakes: once a night, the budget floor, a worse prompt is not kept, a better one is kept with the old one saved, rollback, and other kinds refused."
     }
   ]
 }

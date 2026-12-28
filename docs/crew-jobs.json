@@ -2,6 +2,62 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
+      "key": "dashboard-polish",
+      "version": "v1",
+      "title": "Dashboard: clear at a glance on a phone and a laptop, and say Office, not crew",
+      "write": [
+        "office_os/agency/overview.py",
+        "tests/test_agency_overview.py"
+      ],
+      "show": [
+        "office_os/agency/space.py",
+        "office_os/agency/orchestra.py"
+      ],
+      "goal": "Add office_os/agency/overview.py, the parts the Office dashboard's first screen is built from (the Gradio app imports them; you don't edit the app). first_screen(jobs, checks, now) takes job dicts {id, kind, title, status, model, error, updated_at} and approval check dicts {id, summary, status} and returns Markdown in four short sections, in this order: Running now, Finished today, Failed today (each with a plain one-line reason taken from error, never a raw traceback: keep the last line, at most 120 characters), and Waiting for Aryan (checks with status 'asked'). Headings never show internal job ids or kinds; show the job title. Each section has its own empty-state line, such as 'Nothing is running right now.' CSS is a module string: one spacing scale (4, 8, 12, 16, 24 px), one type scale (13, 15, 18, 24 px), contrast of at least 4.5:1 in light and dark (use prefers-color-scheme), no horizontal scroll at 380 px wide, and long text wraps. say(text) turns the word crew into Office for readers, keeping case sensible: 'the crew is building' -> 'Office is building', \"the crew's jobs\" -> \"Office's jobs\", 'Crew' -> 'Office'; it never touches file names or tool names such as crew-jobs.json or crew_status (anything with a dot, underscore or dash joined to the word). first_screen runs every line through say. Standard library only, no new dependencies, and nothing here approves, sends or changes permissions. Tests: full, empty and failed data each render; no output contains the word crew on its own; a traceback is cut to its last line; ids never appear in headings; crew-jobs.json and crew_status stay as they are."
+    },
+    {
+      "key": "dashboard-check",
+      "version": "v1",
+      "title": "Dashboard: check each part against a short list and fix what fails",
+      "write": [
+        "office_os/agency/dashcheck.py",
+        "tests/test_agency_dashcheck.py",
+        "docs/DASHBOARD.md"
+      ],
+      "show": [
+        "office_os/agency/overview.py"
+      ],
+      "goal": "After dashboard-polish. Write docs/DASHBOARD.md: for each dashboard tab (Models at work, Approvals, WhatsApp agent, Accounting, Agent pipelines, Browser) one line on what it is for and its main action. Add office_os/agency/dashcheck.py with check(markdown) returning a list of problems: a line longer than 90 characters with no space to wrap at (would be cut off at 380 px), a raw error trace ('Traceback', 'File \"', 'Error:' followed by a path), a job id or the word crew on its own in a heading, or an empty section with no empty-state line. Run it over office_os.agency.overview.first_screen with full, empty and failed sample data, and fix overview.py only if it fails. Tests cover each problem kind and show the overview passes. Standard library only."
+    },
+    {
+      "key": "owner-decision-log",
+      "version": "v1",
+      "title": "Owner: a private log of Aryan's decisions, which he can view, correct and delete",
+      "write": [
+        "office_os/agency/decisions.py",
+        "tests/test_agency_decisions.py"
+      ],
+      "show": [
+        "office_os/agency/store.py",
+        "office_os/agency/checks.py"
+      ],
+      "goal": "Add office_os/agency/decisions.py. record(settings, kind, choice, reason='', job='') appends {id, at, kind (the kind of job or check), choice (approve, decline or change), reason, job} to decisions.jsonl inside the private state folder (store.agency_root(settings)), never inside the repo, a log line or a test fixture file. entries(settings, kind=None), correct(settings, id, choice=None, reason=None) and delete(settings, id) let the owner view, fix and remove entries; delete really removes the line. page_rows(settings) gives rows for a dashboard table (when, kind, choice, reason). Refuse to write when the state folder resolves inside the repo checkout (a folder holding pyproject.toml or .git above it). Reasons are cut to 500 characters. Tests use made-up data in a temporary folder only: record, view, correct, delete, the inside-the-repo refusal, and that nothing is written outside the state folder."
+    },
+    {
+      "key": "think-like-owner",
+      "version": "v1",
+      "title": "Owner: workers plan the way Aryan decides, and still wait for his yes",
+      "write": [
+        "office_os/agency/owner_mind.py",
+        "tests/test_agency_owner_mind.py"
+      ],
+      "show": [
+        "office_os/agency/decisions.py",
+        "office_os/agency/orchestra.py"
+      ],
+      "goal": "After owner-decision-log. Add office_os/agency/owner_mind.py. closest(settings, job_title, kind, k=3) picks the k logged decisions from decisions.entries closest to a job (same kind first, then shared words in the title). brief(settings, job_title, kind) returns text for a worker's prompt: the written way-of-thinking guide from office_os/way_of_thinking.md when that file exists (skip it quietly when it doesn't), then those decisions, then the rule: say which past choice you followed; with no close match, ask Aryan instead of guessing. suggest(settings, job_title, kind) returns {suggestion, followed (decision id or None), approval: False}; approval is always False, and merges, going live, deletes, spending and messages to people always still wait for Aryan's own yes. public_safe(text) returns text with every logged reason and choice removed, and must be used on anything that goes into a public pull request, commit or log. Tests: a suggestion never counts as an approval; with no close match it asks; private entries never appear in public_safe output or a PR body built from it; the guide is used when present and skipped when not."
+    },
+    {
       "key": "skills-library",
       "version": "v1",
       "title": "Crew: a skills library that workers save to and load from",

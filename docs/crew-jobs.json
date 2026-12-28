@@ -306,6 +306,19 @@
         "office_os/agency/connectors/__init__.py"
       ],
       "goal": "Add office_os/agency/connectors/sap_b1.py, a Connector subclass named SapB1 (name 'sap_b1', label 'SAP Business One', map_env 'SAP_B1_ACCOUNT_MAP', strict_accounts True) for the SAP Business One Service Layer, modelled on xero.py and using only helpers from base.py. Environment: SAP_B1_URL (https only, checked with require_url, such as https://sap.example.com:50000/b1s/v1), SAP_B1_COMPANY (CompanyDB), SAP_B1_USER, SAP_B1_PASSWORD. Sign in by POST {url}/Login with {CompanyDB, UserName, Password}; the answer holds SessionId; send it on later calls as the header Cookie: B1SESSION=<id>. Never put the password or the session id in an error, repr or log. fetch_invoices(since) reads GET /Invoices and fetch_bills(since) GET /PurchaseInvoices with $select=DocEntry,DocNum,CardName,DocDate,DocDueDate,DocTotal,VatSum,PaidToDate,Cancelled and $filter=DocDate ge 'YYYY-MM-DD' when since is given; follow odata.nextLink only on the same host (same_host), at most MAX_PAGES pages; skip Cancelled == 'tYES'; build each Document with make_doc (number DocNum, party CardName, total DocTotal, tax VatSum, paid PaidToDate, extra app/id). push_voucher(v) calls self.ready(v) then POST /JournalEntries with {ReferenceDate, Memo (narration, ref in brackets, 50 chars), JournalEntryLines: [{AccountCode, Debit, Credit, LineMemo}]} using money() and the mapped account codes, and returns {app, id: str(JdtNum)}. Do not edit connectors/__init__.py (the registry is added by hand after review). Tests use a fake transport (a callable taking method, url, headers, body) and no network: login then a journal, the cookie header, pages and the same-host rule, cancelled skipped, missing env named, http refused, and the password never in repr or errors."
+    },
+    {
+      "key": "agency-landing-page",
+      "version": "v1",
+      "title": "A one-page site for the Office offer to small automation agencies",
+      "write": [
+        "docs/site/agency.html",
+        "tests/test_docs_agency_page.py"
+      ],
+      "show": [
+        "docs/AGENCY.md"
+      ],
+      "goal": "Write docs/site/agency.html, one self-contained page (inline CSS, no scripts, no outside fonts or images) for the Office offer to small automation agencies. Sections: what Office does (built from docs/AGENCY.md: accounting and GST automations, connectors, WhatsApp orders, agent pipelines, free open models, nothing runs without the owner's yes), how a pilot works in three plain steps, and how to get in touch. Leave the price and the contact details as visible placeholders [PRICE] and [CONTACT] for Aryan to fill in. No invented clients, logos, reviews, quotes, figures or results, and no form that collects data. Readable at 380 px wide and on a laptop, contrast at least 4.5:1, light and dark. It is a draft file only and is not published anywhere. Tests: the page parses as HTML, has the three sections, keeps [PRICE] and [CONTACT], has no <form>, <script> or <input>, no http or https links to other sites, and no words like testimonial, review or client names."
     }
   ]
 }

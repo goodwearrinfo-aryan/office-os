@@ -30,6 +30,21 @@
       "goal": "After dashboard-polish. Write docs/DASHBOARD.md: for each dashboard tab (Models at work, Approvals, WhatsApp agent, Accounting, Agent pipelines, Browser) one line on what it is for and its main action. Add office_os/agency/dashcheck.py with check(markdown) returning a list of problems: a line longer than 90 characters with no space to wrap at (would be cut off at 380 px), a raw error trace ('Traceback', 'File \"', 'Error:' followed by a path), a job id or the word crew on its own in a heading, or an empty section with no empty-state line. Run it over office_os.agency.overview.first_screen with full, empty and failed sample data, and fix overview.py only if it fails. Tests cover each problem kind and show the overview passes. Standard library only."
     },
     {
+      "key": "manager-subs",
+      "version": "v1",
+      "title": "Office: managers split a job, hand the parts to free sub-agents, and join the results",
+      "write": [
+        "office_os/agency/subs.py",
+        "tests/test_agency_subs.py"
+      ],
+      "show": [
+        "office_os/agency/org.py",
+        "office_os/agency/orchestra.py",
+        "office_os/agency/crew.py"
+      ],
+      "goal": "Add office_os/agency/subs.py, which builds on the job board and the manager tree (org.py, when it exists; with no org.py, treat every worker as one team). A manager runs a job on its own, without waiting for Aryan between steps: split(job, ask) asks a free model (ask is a callable) for 2 to 6 parts, each {part, goal}, and falls back to the whole job as one part when the answer can't be read. hand_out(parts, workers) gives each part to a free sub-agent, the least busy worker first. watch(parts, now) marks a part stalled when its worker sent no heartbeat for 10 minutes and hands it to another worker; a part that fails is retried up to 2 times, on a different worker each time, then marked failed with its reason. check(part, result) keeps a result only when it is non-empty and, for code, its tests passed. join(parts) puts the kept results together in part order and says plainly which parts failed. Every model call goes through a budget(n) callable that returns False when the free daily call limit would be passed; then the manager stops handing out parts and leaves the job queued. Nothing here merges, goes live, deletes, spends money or messages people: when a part's result needs one of those, the manager puts it on the Approvals tab (an approve callable) and carries on with the other parts. Standard library only. Tests with fake workers and a fake clock: split and its fallback, hand-out, a stalled part reassigned, a failing part retried on another worker then failed, a bad result dropped, join, the budget stop, and that a merge or deploy step only ever reaches approve."
+    },
+    {
       "key": "owner-decision-log",
       "version": "v1",
       "title": "Owner: a private log of Aryan's decisions, which he can view, correct and delete",

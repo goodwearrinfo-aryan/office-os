@@ -240,6 +240,11 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
                 builder.seed_from_repo(settings, env=dict(e))
+            try:  # Office merges its own workers' PRs only when every rule in automerge holds
+                from . import automerge
+                automerge.run(settings, dict(e))
+            except Exception:  # nosec B110: a failed merge round never stops planning
+                pass
             return plan_jobs(settings, check_pages=True)
         loop = crew.Loop(settings, plan=plan,
                          pipelines=lambda: run_triggers(settings, env=dict(e)), env=dict(e), after=after,

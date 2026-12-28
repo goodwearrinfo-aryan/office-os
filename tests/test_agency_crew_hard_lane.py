@@ -60,3 +60,18 @@ def test_with_no_hard_worker_fast_workers_take_hard_jobs(office):
     assert out["ran"] == 1 and orchestra.jobs(office)[0]["status"] == "done"
     assert Fake.seen and all(m != "glm" for _, m in Fake.seen)      # its own fast model answered
     assert any("no hard model is working today" in a["note"] for a in orchestra.activity(office))
+
+
+def test_a_404_model_never_comes_back_when_the_rest_are_slow(office):
+    b = _brain(office, {})
+    today = b._day(b.clock())
+    b.benched_file.write_text(json.dumps({
+        "moonshotai/kimi-k3.1-pro": {"slow": 8, "slow_day": today},
+        "z-ai/glm-5.3-flash": {"slow": 12, "slow_day": today},
+        "nvidia/nemotron-3-ultra-550b-a55b": {"gone_at": time.time()}}))
+    chain = b.chain("hard")
+    assert chain and "nvidia/nemotron-3-ultra-550b-a55b" not in chain
+    assert b.gone() == ["nvidia/nemotron-3-ultra-550b-a55b"]
+    assert b.ready("hard") is False and b.ready("fast") is True
+    b.benched_file.write_text(json.dumps({}))
+    assert b.ready("hard") is True

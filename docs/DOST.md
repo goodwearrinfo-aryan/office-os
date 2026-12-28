@@ -357,6 +357,17 @@ pick Add to Home Screen. It opens full screen with its own icon, and a
 tenant's `/t/<id>/dost/` installs as its own app. The manifest and icons hold
 nothing private, so they load without a token, like the page itself.
 
+## Handing work to Office's crew
+
+For longer work, Dost hands a task to Office's free crew, the way a chief of staff passes a job
+to a colleague. `dost_crew_hand` queues a crew job for the task: `build` (a worker writes 1 to 6
+files under `office_os/`, `tests/` or `docs/`, runs every test and opens a draft PR at most) or
+`plan` (a short build plan). The task then waits on "Office's crew". Each tick reads the job
+back: finished work puts the task in front of you to look over, with the draft PR or the plan;
+a failed job stops the task with the reason. Queueing never merges, deploys, sends, pays or
+deletes. The crew comes with the crew PRs; until they're in, handing off says so and changes
+nothing.
+
 ## The way of thinking
 
 The free models do Dost's work; Claude doesn't do it for them. What they get instead is a way of

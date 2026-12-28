@@ -350,6 +350,17 @@ def plist(python: str, every_minutes: int = 180, brief_hour: int = 9) -> str:
 """
 
 
+def _follow_crew(settings: Settings, now: float) -> Dict[str, Any]:
+    """Read back the crew jobs Dost handed off; with no crew installed there is nothing to follow."""
+    from . import dost_crew
+    if not dost_crew.links(settings, open_only=True):
+        return {"checked": 0, "done": 0, "failed": 0}
+    try:
+        return dost_crew.follow(settings, now=now)
+    except dost.DostError as exc:
+        return {"checked": 0, "done": 0, "failed": 0, "error": str(exc)}
+
+
 def tick(settings: Settings, now: Optional[float] = None, brief_hour: int = 9,
          env: Optional[Mapping[str, str]] = None, phrase_it: bool = False, think_fn=None) -> Dict[str, Any]:
     """What a timer runs: news from brain tasks Dost sent there, due reminders,
@@ -365,7 +376,7 @@ def tick(settings: Settings, now: Optional[float] = None, brief_hour: int = 9,
     from . import dost_routines
     out: Dict[str, Any] = {"brief": None, "checkin": None, "review": None,
                            "office": dost.sync_brain(settings, now),
-                           "due": dost_routines.run_due(settings, now, env)}
+                           "due": dost_routines.run_due(settings, now, env), "crew": _follow_crew(settings, now)}
     quiet = is_quiet(local.hour, quiet_hours(env))
     when = review_time(env)
     if when and not quiet and local.weekday() == when[0] and local.hour >= when[1]:

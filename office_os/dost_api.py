@@ -47,6 +47,11 @@ def _docs():
     return dost_docs
 
 
+def _crew():
+    from . import dost_crew
+    return dost_crew
+
+
 def _chat():
     from . import dost_chat
     return dost_chat
@@ -346,6 +351,24 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
                            "minItems": 1, "maxItems": 6}}, ["task_id", "question", "urls"]),
              lambda s, a, c: _research().research(s, a["task_id"], a["question"], a["urls"]),
              S, "Research for a task", False),
+        Tool("dost_crew_hand",
+             "Hand a Dost task's longer work to Office's free crew. kind 'build': a worker writes the listed files "
+             "(1 to 6, under office_os/, tests/ or docs/), runs every test and opens a draft PR at most; kind "
+             "'plan': a short build plan. The task waits on the crew; nothing merges, deploys, sends, pays or deletes.",
+             obj({"task_id": _ID, "kind": {"type": "string", "enum": ["build", "plan"]},
+                  "goal": {"type": "string", "minLength": 20, "maxLength": 4000},
+                  "write": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 6},
+                  "title": {"type": "string", "maxLength": 120}}, ["task_id", "kind", "goal"]),
+             lambda s, a, c: _crew().hand(s, a["task_id"], a["kind"], a["goal"], a.get("write") or (),
+                                          a.get("title", "")),
+             S, "Hand work to the crew", False),
+        Tool("dost_crew_jobs", "Crew jobs Dost handed off, newest first, optionally for one task or only open ones.",
+             obj({"task_id": _ID, "open_only": {"type": "boolean", "default": False}}),
+             lambda s, a, c: _crew().links(s, a.get("task_id"), bool(a.get("open_only"))), R, "Dost's crew jobs"),
+        Tool("dost_crew_follow",
+             "Read Dost's open crew jobs back: finished work goes to the owner to look over, a failed job stops "
+             "its task with the reason.",
+             obj({}), lambda s, a, c: _crew().follow(s), S, "Follow crew jobs", False),
         Tool("dost_docs", "Documents Dost wrote, newest first, optionally for one task.",
              obj({"task_id": _ID}), lambda s, a, c: _docs().documents(s, a.get("task_id")), R, "Dost documents"),
         Tool("dost_doc", "One document Dost wrote, by its name.",
@@ -385,7 +408,8 @@ _TASK_POSTS = {"note": "dost_task_note", "steps": "dost_task_steps", "step": "do
                "resume": "dost_task_resume", "propose-done": "dost_task_propose_done",
                "answer": "dost_task_answer", "close": "dost_task_close", "reopen": "dost_task_reopen",
                "drafts": "dost_draft_add", "browse-answer": "dost_browse_answer",
-               "docs": "dost_doc_write", "research": "dost_research"}
+               "docs": "dost_doc_write", "research": "dost_research",
+               "crew": "dost_crew_hand"}
 _DRAFT_POSTS = {"edit": "dost_draft_edit", "withdraw": "dost_draft_withdraw", "sent": "dost_draft_sent",
                 "approve": "dost_draft_approve", "decline": "dost_draft_decline"}
 
@@ -411,6 +435,9 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_handoff", {"kind": query["kind"]} if query.get("kind") else {})
         if rest == ["doctor"]:
             return run("dost_doctor", {})
+        if rest == ["crew"]:
+            return run("dost_crew_jobs", {k: v for k, v in [("task_id", query.get("task")),
+                                                             ("open_only", query.get("open") in ("1", "true"))] if v})
         if rest == ["docs"]:
             return run("dost_docs", {"task_id": query["task"]} if query.get("task") else {})
         if len(rest) == 2 and rest[0] == "docs":
@@ -461,6 +488,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
         if len(rest) == 3 and rest[0] == "routines" and rest[2] in ("pause", "resume", "end") \
                 and rest[1].isdigit():
             return run("dost_routine_set", {"id": int(rest[1]), "action": rest[2]})
+        if rest == ["crew", "follow"]:
+            return run("dost_crew_follow", {})
         if rest == ["run-due"]:
             return run("dost_run_due", {})
         if rest == ["browse"]:

@@ -7,7 +7,9 @@
   odoo              Odoo external JSON-RPC
   erpnext           ERPNext / Frappe REST
   business_central  Microsoft Dynamics 365 Business Central API v2.0
-  webhook           any other ERP (SAP, NetSuite, Sage...) through an n8n,
+  netsuite          Oracle NetSuite REST web services (SuiteQL, journalEntry)
+  sage              Sage Business Cloud Accounting API v3.1
+  webhook           any other ERP (SAP and the rest) through an n8n,
                     Zapier or Make webhook
 
 Each gives `fetch_invoices(since)`, `fetch_bills(since)` (lists of
@@ -30,8 +32,10 @@ from typing import Callable, Dict, Mapping, Optional, Type
 from .base import PUSH_ACTION, Connector, ConnectorError, ask_push, push_approved
 from .business_central import BusinessCentral
 from .erpnext import ERPNext
+from .netsuite import NetSuite
 from .odoo import Odoo
 from .quickbooks import QuickBooks
+from .sage import Sage
 from .tally import Tally, voucher_xml
 from .webhook import Webhook
 from .xero import Xero
@@ -45,10 +49,13 @@ CONNECTORS: Dict[str, Type[Connector]] = {
     "odoo": Odoo,
     "erpnext": ERPNext,
     "business_central": BusinessCentral,
+    "netsuite": NetSuite,
+    "sage": Sage,
     "webhook": Webhook,
 }
 ALIASES = {"zoho": "zoho_books", "qbo": "quickbooks", "bc": "business_central", "dynamics": "business_central",
-           "frappe": "erpnext", "tallyprime": "tally", "erp_webhook": "webhook"}
+           "frappe": "erpnext", "tallyprime": "tally", "erp_webhook": "webhook",
+           "oracle_netsuite": "netsuite", "sage_accounting": "sage", "sage_business_cloud": "sage"}
 
 
 def canonical(name: str) -> str:

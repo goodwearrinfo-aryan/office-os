@@ -30,6 +30,239 @@
       "goal": "After dashboard-polish. Write docs/DASHBOARD.md: for each dashboard tab (Models at work, Approvals, WhatsApp agent, Accounting, Agent pipelines, Browser) one line on what it is for and its main action. Add office_os/agency/dashcheck.py with check(markdown) returning a list of problems: a line longer than 90 characters with no space to wrap at (would be cut off at 380 px), a raw error trace ('Traceback', 'File \"', 'Error:' followed by a path), a job id or the word crew on its own in a heading, or an empty section with no empty-state line. Run it over office_os.agency.overview.first_screen with full, empty and failed sample data, and fix overview.py only if it fails. Tests cover each problem kind and show the overview passes. Standard library only."
     },
     {
+      "key": "tests-first",
+      "version": "v1",
+      "title": "Builds: plan the tests before the code",
+      "write": [
+        "office_os/agency/testfirst.py",
+        "tests/test_agency_testfirst.py"
+      ],
+      "show": [
+        "office_os/agency/builder.py"
+      ],
+      "goal": "Add office_os/agency/testfirst.py so a build can fix its tests before any code exists. spec(goal, ask) asks an injected model for the module's public functions and classes with their arguments and a list of test cases, and returns {names: [{name, args, returns}], cases: [{name, given, expect}]}; a reply that can't be read gives a spec with no names. check(spec, module_text, test_text) uses ast to list every name the test imports or calls that the spec or module doesn't define, and every spec name the module lacks. prompt_part(spec) gives the text a build adds before asking for files: 'Write exactly these names: ...'. Tests: a good pair passes check, a test calling a missing name fails, an unreadable reply. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "build-replay",
+      "version": "v1",
+      "title": "Builds: replay every step of a failed build",
+      "write": [
+        "office_os/agency/replay.py",
+        "tests/test_agency_replay.py"
+      ],
+      "show": [
+        "office_os/agency/orchestra.py",
+        "office_os/agency/builder.py"
+      ],
+      "goal": "Add office_os/agency/replay.py. steps(job, log_rows) turns a build job and its log rows into an ordered list {at, who, what, detail} covering each model call (file asked for, model, seconds, ok or error), each test run (passed and failed counts, the first failing test name) and the hand-offs between workers. text(steps) gives one plain line per step and marks the first step that went wrong. Error details are cut to their last line, at most 160 characters, and never show a key or token (anything like nvapi-, ghp_, github_pat_). Tests with made-up jobs and rows. explain(steps) also gives a plain-words 'why it failed' paragraph of at most 3 sentences for the owner, with no log lines. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "lint-step",
+      "version": "v1",
+      "title": "Builds: tidy and lint files before the tests run",
+      "write": [
+        "office_os/agency/lintstep.py",
+        "tests/test_agency_lintstep.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/lintstep.py. tidy(text) strips trailing spaces, ends the file with one newline and turns tabs into 4 spaces. lint(path, text) uses ast and compile to return problems before tests run: a syntax error with its line, an unused import, a name used but never defined, a bare except, and a print left in library code. Tests for each. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "flaky-finder",
+      "version": "v1",
+      "title": "Builds: find tests that pass and fail with no change",
+      "write": [
+        "office_os/agency/flaky.py",
+        "tests/test_agency_flaky.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/flaky.py. record(results) keeps {test, commit, passed} rows; flaky(rows) lists tests that both passed and failed on the same commit, with counts, worst first, so a build isn't blamed for them. Tests with made-up rows. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "build-cache",
+      "version": "v1",
+      "title": "Builds: keep files that already pass so they aren't rewritten",
+      "write": [
+        "office_os/agency/build_cache.py",
+        "tests/test_agency_build_cache.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/build_cache.py. key(path, goal, base_commit) makes a stable hash; put(settings, key, text, passed) and get(settings, key) keep passing files in the private state folder; keep(files, results) returns the files whose own tests passed so a retry asks only for the rest. Tests with a temporary folder. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "prompt-limiter",
+      "version": "v1",
+      "title": "Builds: keep prompts under a size the free models answer in time",
+      "write": [
+        "office_os/agency/prompt_limit.py",
+        "tests/test_agency_prompt_limit.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/prompt_limit.py. fit(parts, limit_chars) takes named prompt parts with priorities and drops or trims the lowest-priority ones until the prompt fits, never cutting the goal or the rules, and says what it cut. Tests for trimming order and that the goal always stays. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "budget-split",
+      "version": "v1",
+      "title": "Calls: split the free daily calls between managers",
+      "write": [
+        "office_os/agency/budget_split.py",
+        "tests/test_agency_budget_split.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/budget_split.py. split(cap, managers, weights, reserve=20) shares the daily call cap between managers by weight, keeps a reserve for fixes, and lends unused calls back after 18:00 UTC. spend(state, manager, n) refuses when a manager's share is used. Tests for the split, refusal and the lend-back. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "queue-stats",
+      "version": "v1",
+      "title": "Queue: how long the waiting jobs will take, and build times",
+      "write": [
+        "office_os/agency/queue_stats.py",
+        "tests/test_agency_queue_stats.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/queue_stats.py. forecast(jobs, calls_per_day, calls_per_job) says how many days the waiting jobs will take at today's pace. times(jobs) gives each finished build's minutes and a small text bar chart per day for the dashboard. Tests with made-up jobs. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "job-controls",
+      "version": "v1",
+      "title": "Queue: job dependencies and pausing one job",
+      "write": [
+        "office_os/agency/job_controls.py",
+        "tests/test_agency_job_controls.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/job_controls.py. ready(job, jobs) is False while any job named in job['after'] isn't done. pause(settings, job_id, why) and resume(settings, job_id) keep paused ids in the private state folder, and claimable(jobs, settings) leaves paused and blocked jobs out. Tests for chains, a missing dependency and pause. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "deps-and-licences",
+      "version": "v1",
+      "title": "Safety: allowed dependencies and copied-code licences",
+      "write": [
+        "office_os/agency/depcheck.py",
+        "tests/test_agency_depcheck.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/depcheck.py. imports(text) lists top-level imports with ast; check(files, allowed) refuses any import that isn't the standard library or office_os, or in an allowlist the owner keeps. licences(files) flags text that looks copied from elsewhere: a licence header, a copyright line or a 'from Stack Overflow' style note. Tests for each. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "bot-permissions",
+      "version": "v1",
+      "title": "Safety: a permission list for each bot",
+      "write": [
+        "office_os/agency/bot_perms.py",
+        "tests/test_agency_bot_perms.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/bot_perms.py. A permissions table {bot: [read, build, review, plan]} kept in the private state folder; allowed(bot, action) is False for anything not listed, and merge, deploy, delete, spend and message are never grantable to a bot here. Tests: unknown bots get nothing, never-grantable actions are refused. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "safety-page",
+      "version": "v1",
+      "title": "Safety: one page that shows every safeguard's state",
+      "write": [
+        "office_os/agency/safety_page.py",
+        "tests/test_agency_safety_page.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/safety_page.py. status(parts) takes the state of each safeguard (kill switch, spend lock, auto-merge switch, daily call cap, backup age, last secret scan) and returns a one-page Markdown summary with a plain line per part and a red, amber or green word. Missing parts show as unknown. Tests with made-up states. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "restore-drill",
+      "version": "v1",
+      "title": "Safety: practise restoring the backup on fake data",
+      "write": [
+        "office_os/agency/restore_drill.py",
+        "tests/test_agency_restore_drill.py"
+      ],
+      "show": [
+        "office_os/agency/backup.py"
+      ],
+      "goal": "Add office_os/agency/restore_drill.py. drill(backup_dir, workdir) restores the latest backup into a throwaway folder, checks the job board and settings load, and reports what was missing; it never touches the live state folder. Tests with a made-up backup. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "injection-tests",
+      "version": "v1",
+      "title": "Safety: tests that text from mail, pages or PRs can't steer the bots",
+      "write": [
+        "office_os/agency/injection.py",
+        "tests/test_agency_injection.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/injection.py. wrap(text, source) marks outside text as quoted data for a prompt; suspicious(text) flags lines that try to give orders such as 'ignore previous instructions', 'send', 'merge', 'delete', or that hide text in odd unicode. Tests with 15 attack strings and 10 harmless ones. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "manager-standup",
+      "version": "v1",
+      "title": "Managers: a daily stand-up note and a weekly plan",
+      "write": [
+        "office_os/agency/standup.py",
+        "tests/test_agency_standup.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/standup.py. note(manager, jobs, day) gives three short lines: done yesterday, doing today, stuck on. week(manager, jobs, plan) gives the week's plan from the running plan's next items, at most 7. Tests with made-up jobs. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "debate-mode",
+      "version": "v1",
+      "title": "Managers: two free models argue a hard choice before deciding",
+      "write": [
+        "office_os/agency/debate.py",
+        "tests/test_agency_debate.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/debate.py. debate(question, options, ask, models, rounds=2) asks two different free models for the case for each option in turn, then a third call to pick with reasons; it stops early when both agree and never takes an action itself. Tests with fake models. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "question-box",
+      "version": "v1",
+      "title": "Managers: bots queue their questions for the owner",
+      "write": [
+        "office_os/agency/question_box.py",
+        "tests/test_agency_question_box.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/question_box.py. ask(settings, bot, question, options) stores a question in the private state folder, dedupes the same question, and answered(settings, id, choice) records the owner's answer. open_questions() lists them oldest first for the dashboard. Tests with a temporary folder. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "confidence-score",
+      "version": "v1",
+      "title": "Managers: a confidence score on each result",
+      "write": [
+        "office_os/agency/confidence.py",
+        "tests/test_agency_confidence.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/confidence.py. score(result) gives 0 to 100 from plain signals: tests passed on the first try, reviewers agreed, size of the change, fallback model used, retries needed; with the reasons. Results under 50 are marked 'needs a closer look'. Tests with made-up results. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "dashboard-extras",
+      "version": "v1",
+      "title": "Dashboard: search, shortcuts, a glossary and one-tap export",
+      "write": [
+        "office_os/agency/dash_extras.py",
+        "tests/test_agency_dash_extras.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/dash_extras.py. search(query, jobs, checks, docs) finds matching jobs, approvals and notes by words; shortcuts() lists keyboard shortcuts as data; glossary() gives plain-word meanings for terms the dashboard shows; export_csv(rows, headers) gives any table as CSV text. Tests for each. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
       "key": "manager-subs",
       "version": "v1",
       "title": "Office: managers split a job, hand the parts to free sub-agents, and join the results",
@@ -334,6 +567,427 @@
         "office_os/agency/store.py"
       ],
       "goal": "Add office_os/agency/gepa_nightly.py, which runs gepa.tune once a night (when gepa.py exists; with no gepa.py it does nothing and says so). due(settings, now) is True once per UTC day after 20:00 UTC, recorded in the private state folder. failures(jobs, day) picks the day's failed build jobs with their goal and the end of their test output (partial.tail). night(settings, jobs, run, score, propose, budget_left) asks for better build prompts from those failures through gepa.tune with budget=min(30, budget_left - 20), and does nothing when budget_left is under 50. A new prompt is kept only when its mean score beats the current prompt's on the same examples; every kept prompt is saved with its date and score next to the one it replaced, in prompts.json in the state folder, and rollback(settings, kind) puts the previous one back. It never changes tests, reviewer prompts, merge rules, the daily call cap or the kill switch: kinds other than 'build' are refused. All model calls are injected callables. Tests with fakes: once a night, the budget floor, a worse prompt is not kept, a better one is kept with the old one saved, rollback, and other kinds refused."
+    },
+    {
+      "key": "whatsapp-build-alerts",
+      "version": "v1",
+      "title": "WhatsApp: tell the owner when a build breaks, and take 'fix it' back",
+      "write": [
+        "office_os/agency/build_alerts.py",
+        "tests/test_agency_build_alerts.py"
+      ],
+      "show": [
+        "office_os/agency/whatsapp.py"
+      ],
+      "goal": "Add office_os/agency/build_alerts.py. alert_text(job) gives a two-line WhatsApp message: which build broke and the first failing test, with no ids, keys or code. due(jobs, sent, now) picks failed builds not yet alerted, at most 3 an hour. on_reply(text, jobs) understands 'fix it', 'fix 2' or 'skip' and returns the action: requeue that build with its last error as a hint, or nothing; any other text returns None. Sending goes through an injected send(to, text) callable only. It is built switched off: it does nothing unless the owner sets OFFICE_BUILD_ALERTS=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "cost-meter",
+      "version": "v1",
+      "title": "A cost meter that shows Office still spends zero",
+      "write": [
+        "office_os/agency/costmeter.py",
+        "tests/test_agency_costmeter.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/costmeter.py. read(calls) takes model call records {model, ok, tokens_in, tokens_out, at, paid (bool, default False)} and returns today's and this week's counts per model, calls used of the daily cap, and money spent, which is zero unless a record says paid. line(summary) gives one plain line such as 'Today: 142 of 200 free calls, 0 paid, Rs 0 spent'. warn(summary) is a warning when any paid call appears or the cap is within 10 calls. Tests with made-up records. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "returns-risk",
+      "version": "v1",
+      "title": "Returns: flag orders likely to come back (sample data)",
+      "write": [
+        "office_os/agency/returns_risk.py",
+        "tests/test_agency_returns_risk.py"
+      ],
+      "show": [
+        "office_os/agency/orders.py"
+      ],
+      "goal": "Add office_os/agency/returns_risk.py for small sellers. score(order, history) gives 0 to 100 from plain signals in the seller's own past orders: the customer's past return rate, cash on delivery, size bought often returned for that SKU, several sizes of one item in one order, and a pin code with many past returns. Each score comes with its reasons. flag(orders, history, limit=60) lists orders at or above the limit, highest first. It never contacts a customer or changes an order. Tests use only made-up customers named Customer A, B and so on. rto_by_pin(history) gives return-to-origin rates by pin code and warns before shipping to pin codes above a set rate; return_reasons(returns) summarises why things came back, most common first. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "weekly-demo",
+      "version": "v1",
+      "title": "A weekly show-and-tell of what Office built",
+      "write": [
+        "office_os/agency/weekly_demo.py",
+        "tests/test_agency_weekly_demo.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/weekly_demo.py. week(jobs, prs, now) collects the last 7 days' finished builds and merged or opened PRs. script(week) writes a short demo script in Markdown: a title, one scene per finished item (what it does, in one line, and what to show on screen), and a closing line, at most 8 scenes, plain words. It invents nothing that isn't in the data. A video is made from the script by a person later; this module only writes the script. Tests with made-up jobs. It also writes a 'what Office learned this week' note: prompts it improved, errors it stopped repeating, and builds that passed after failing, each in one line. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "voice-commands",
+      "version": "v1",
+      "title": "Voice: Dost turns spoken commands into Office requests",
+      "write": [
+        "office_os/agency/voice_cmds.py",
+        "tests/test_agency_voice_cmds.py"
+      ],
+      "show": [
+        "office_os/agency/voice.py"
+      ],
+      "goal": "Add office_os/agency/voice_cmds.py. parse(text) maps phrases in English or Hinglish such as 'ship it', 'merge it', 'fix the build', 'stop everything', 'what's running' to {action, target} or None, and asks back when the target is unclear. Every action that merges, goes live, deletes or spends becomes an Approvals-tab request through an injected ask(action, target) and is never done directly; 'stop everything' calls an injected freeze(); 'what's running' only reads. Tests for each phrase, unclear targets and that nothing risky runs without ask. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "polymarket-drift",
+      "version": "v1",
+      "title": "Trading: a morning check that the paper Polymarket bot hasn't drifted",
+      "write": [
+        "office_os/agency/pm_drift.py",
+        "tests/test_agency_pm_drift.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/pm_drift.py for the owner's paper-trading bot. read(rows) takes daily paper results {day, trades, pnl, win_rate, avg_edge} from a CSV or JSON export. check(rows, window=14) compares the last 7 days with the 14 before: flags a win rate drop over 10 points, average edge turning negative, trades per day falling by half, or a losing streak of 5 days, each with the numbers. line(result) gives one plain morning line. Read only: it never places, changes or cancels a trade. Tests with made-up rows. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "client-portal",
+      "version": "v1",
+      "title": "Agencies: each client sees only its own jobs and reports",
+      "write": [
+        "office_os/agency/client_portal.py",
+        "tests/test_agency_client_portal.py"
+      ],
+      "show": [
+        "office_os/tenants.py"
+      ],
+      "goal": "Add office_os/agency/client_portal.py. view(client, jobs, reports) returns only the jobs and reports whose tenant matches the client, with titles, status and finished dates, and no other client's names, ids or text. token_ok(client, token, tokens) checks a client's access token with hmac.compare_digest. page(view) gives Markdown for the client. Tests: a client never sees another's jobs, a wrong token is refused, an empty view has an empty-state line. It is built switched off: it does nothing unless the owner sets OFFICE_CLIENT_PORTAL=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "reel-scripts",
+      "version": "v1",
+      "title": "Content: reel scripts for a seller from trends the owner gives",
+      "write": [
+        "office_os/agency/reel_scripts.py",
+        "tests/test_agency_reel_scripts.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/reel_scripts.py. Given a list of trend notes the owner pastes in {hook, format, why_it_works} and a product {name, category, selling_points}, scripts(trends, product, ask, n=3) asks an injected model for short reel scripts: hook in the first 2 seconds, 3 to 5 shots, on-screen text, caption and hashtags, each script under 120 words. It reads no website and posts nothing. check(script) refuses medical or false claims and other brands' names. Tests with a fake model. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "agency-billing",
+      "version": "v1",
+      "title": "Agencies: track invoices and who has paid",
+      "write": [
+        "office_os/agency/agency_billing.py",
+        "tests/test_agency_agency_billing.py"
+      ],
+      "show": [
+        "office_os/agency/invoices.py",
+        "office_os/agency/apar.py"
+      ],
+      "goal": "Add office_os/agency/agency_billing.py for the owner's agency clients. Invoices are {client, number, issued, due, amount (paise), paid (paise)}. status(invoices, today) lists each client's open amount, overdue amount and days overdue, worst first. reminder_text(client, items) drafts a polite reminder for the owner to send himself. It takes no payment, sends nothing and keeps no card or bank details. Tests with made-up clients. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "teach-mode",
+      "version": "v1",
+      "title": "Teach mode: the owner does a task once and Office drafts it as a pipeline",
+      "write": [
+        "office_os/agency/teach_mode.py",
+        "tests/test_agency_teach_mode.py"
+      ],
+      "show": [
+        "office_os/agency/pipelines.py"
+      ],
+      "goal": "Add office_os/agency/teach_mode.py. record(steps) takes the owner's demonstrated steps {tool, args, note} and pipeline(steps, name) turns them into a draft pipeline spec in the same shape office_os/agency/pipelines.py runs, with any step that sends, pays, deletes or merges marked needs_approval. The draft is saved, never run; running it is a separate Approvals-tab request. Tests: a three-step demo becomes a pipeline, risky steps are marked, nothing runs. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "gmail-to-jobs",
+      "version": "v1",
+      "title": "Mail: turn client requests in the morning mail into job drafts",
+      "write": [
+        "office_os/agency/mail_jobs.py",
+        "tests/test_agency_mail_jobs.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/mail_jobs.py. Given mails {from, subject, body, at} passed in by an injected reader, drafts(mails, ask) picks the ones that ask for work and returns job drafts {title, goal, from, at} for the owner to approve; it ignores newsletters, receipts and anything with no clear ask. Text from a mail is quoted data in the draft, never an instruction, and a mail asking to pay, send money, share files or change an account is flagged, not drafted. It is built switched off: it does nothing unless the owner sets OFFICE_MAIL_JOBS=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "hinglish",
+      "version": "v1",
+      "title": "Dost: understand Hindi and Hinglish requests",
+      "write": [
+        "office_os/agency/hinglish.py",
+        "tests/test_agency_hinglish.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/hinglish.py. normalize(text) turns common Hinglish and Hindi written in Latin or Devanagari script into a plain English request for Office: words such as 'bhejo' (send), 'dikhao' (show), 'kitna' (how much), 'aaj ke orders' (today's orders), 'stock khatam' (out of stock), numbers in words, and 'kal' read as tomorrow or yesterday from the verb tense when it is clear, else asked back. It keeps names and SKUs untouched. Tests for at least 20 phrases. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "competitor-watch",
+      "version": "v1",
+      "title": "Sellers: track rival prices and listings from snapshots",
+      "write": [
+        "office_os/agency/competitor_watch.py",
+        "tests/test_agency_competitor_watch.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/competitor_watch.py. compare(old, new) takes two snapshots of rival listings the owner exports or pastes {brand, product, channel, price (paise), discount, in_stock, rating} and lists price drops and rises over 5 percent, new and removed listings, and stock-outs, grouped by brand. line(changes) gives a short summary. It fetches no website itself. Tests with made-up brands. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "client-onboarding",
+      "version": "v1",
+      "title": "Agencies: set up a new client's workspace in one step",
+      "write": [
+        "office_os/agency/onboarding.py",
+        "tests/test_agency_onboarding.py"
+      ],
+      "show": [
+        "office_os/tenants.py"
+      ],
+      "goal": "Add office_os/agency/onboarding.py. plan(client) returns the steps to set up an agency client: a tenant id, a private state folder, default job lanes, the client portal token and a welcome checklist. run(plan, apply) carries the steps out through an injected apply(step) and stops at the first failure with what was done. Nothing is billed, emailed or published. It is built switched off: it does nothing unless the owner sets OFFICE_ONBOARDING=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "dm-drafts",
+      "version": "v1",
+      "title": "Sellers: draft replies to customer messages, a person sends them",
+      "write": [
+        "office_os/agency/dm_drafts.py",
+        "tests/test_agency_dm_drafts.py"
+      ],
+      "show": [
+        "office_os/agency/whatsapp.py"
+      ],
+      "goal": "Add office_os/agency/dm_drafts.py. classify(message) sorts a customer message into order status, size help, return or refund, complaint, or other. draft(message, order, ask) asks an injected model for a short, polite reply in the customer's language for order status and size help only; returns, refunds, complaints, abuse and anything unclear go to a person with no draft. Nothing is sent: drafts wait for a person. It is built switched off: it does nothing unless the owner sets OFFICE_DM_DRAFTS=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "uptime-alerts",
+      "version": "v1",
+      "title": "Uptime: notice when the Space or Office's workers stop",
+      "write": [
+        "office_os/agency/uptime.py",
+        "tests/test_agency_uptime.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/uptime.py. check(pings, now) takes heartbeat records {what, at} for the dashboard, the worker loop and the model gateway and returns which ones have been silent for over 10 minutes, with since when. history(results) keeps the last 7 days and the uptime percent per part. Alerts show on the dashboard; sending one anywhere goes through an injected send() that is switched off by default. It is built switched off: it does nothing unless the owner sets OFFICE_UPTIME_ALERTS=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "seller-health",
+      "version": "v1",
+      "title": "Sellers: one health score for the shop",
+      "write": [
+        "office_os/agency/seller_health.py",
+        "tests/test_agency_seller_health.py"
+      ],
+      "show": [
+        "office_os/agency/omni.py"
+      ],
+      "goal": "Add office_os/agency/seller_health.py. score(metrics) takes a seller's week {orders, returns, cancellations, late_shipments, stockouts, avg_rating, gross (paise)} and returns 0 to 100 with each part's share and the one thing that would raise it most. trend(weeks) says whether it is rising or falling. Built on made-up sample data for 'Seller One'; no real store data in the repo. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "spend-lock",
+      "version": "v1",
+      "title": "Safety: block any paid model or API call unless the owner said yes",
+      "write": [
+        "office_os/agency/spend_lock.py",
+        "tests/test_agency_spend_lock.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/spend_lock.py. guard(call, approvals) wraps a model or API call description {provider, model, paid (bool), est_cost (paise)}: free calls pass, and a paid or unknown-cost call raises SpendBlocked unless an approval for that exact provider and model, given by the owner, is present and unexpired. log(settings, call, allowed) keeps a private record. It can't be switched off by a build: the only way through is an owner approval. Tests: free passes, paid blocked, unknown blocked, approved passes, expired blocked. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "job-request-form",
+      "version": "v1",
+      "title": "Agencies: a request form that turns into a job draft",
+      "write": [
+        "office_os/agency/request_form.py",
+        "tests/test_agency_request_form.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/request_form.py. fields() describes the form; draft(answers) checks required answers and returns a job draft for the owner to approve. It saves nothing a client typed outside the private state folder. It is built switched off: it does nothing unless the owner sets OFFICE_REQUEST_FORM=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "scope-writer",
+      "version": "v1",
+      "title": "Agencies: a fixed-price scope from a request",
+      "write": [
+        "office_os/agency/scope_writer.py",
+        "tests/test_agency_scope_writer.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/scope_writer.py. scope(request, ask) asks an injected model for in-scope items, out-of-scope items, steps and what the client provides; the price stays a [PRICE] placeholder for the owner. Tests with a fake model. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "demo-workspace",
+      "version": "v1",
+      "title": "Agencies: a demo workspace and sample reports on fake data",
+      "write": [
+        "office_os/agency/demo_workspace.py",
+        "tests/test_agency_demo_workspace.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/demo_workspace.py. build(dest) fills a throwaway folder with an invented business, jobs and one sample report per offering (accounting close, GST check, WhatsApp orders, pipelines), all clearly marked sample. Tests: every offering has a report and no real names appear. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "client-reports",
+      "version": "v1",
+      "title": "Agencies: weekly client summaries and case studies, client-branded",
+      "write": [
+        "office_os/agency/client_reports.py",
+        "tests/test_agency_client_reports.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/client_reports.py. weekly(client, jobs) gives the week's done, doing and waiting in plain words; case_study(client, jobs) writes a short before-and-after from finished jobs only, inventing nothing, for the owner to check; brand(text, name, colour) wraps either in simple HTML with the client's name. Tests with made-up clients. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "pilot-progress",
+      "version": "v1",
+      "title": "Agencies: a 90-day pilot progress page",
+      "write": [
+        "office_os/agency/pilot.py",
+        "tests/test_agency_pilot.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/pilot.py. progress(start, today, milestones) shows days used of 90, milestones done and due, and what's late, in plain lines. Tests with made-up dates. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "agreement-checklist",
+      "version": "v1",
+      "title": "Agencies: a checklist of what an agreement should cover",
+      "write": [
+        "office_os/agency/agreement.py",
+        "tests/test_agency_agreement.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/agreement.py. checklist(offer) lists points an agency agreement should cover (scope, data handling, who owns the code, approvals, support hours, ending the pilot), marked as a checklist and not legal advice. Tests that the not-legal-advice line is always there. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "marketplace-settlements",
+      "version": "v1",
+      "title": "Sellers: Meesho and Myntra payout and GST drafts, with mismatches",
+      "write": [
+        "office_os/agency/settlements.py",
+        "tests/test_agency_settlements.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/settlements.py. read(channel, text) reads payout export CSVs from Meesho and Myntra (column names given in the docstring, tolerant of case and spaces); match(payouts, orders) finds orders paid short, not paid after 15 days, or charged fees above the usual rate; gst_draft(payouts) totals taxable value and TCS per month for the owner to check. Made-up sample data only. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "ideas 31 and 89"
+    },
+    {
+      "key": "listing-writer",
+      "version": "v1",
+      "title": "Sellers: product listings in the brand's voice",
+      "write": [
+        "office_os/agency/listing_writer.py",
+        "tests/test_agency_listing_writer.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/listing_writer.py. write(product, voice, ask) asks an injected model for a title, five bullet points and a description in the seller's voice notes, within each marketplace's length limits, with no false claims. Nothing is published. Tests with a fake model. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "idea 37"
+    },
+    {
+      "key": "listing-check",
+      "version": "v1",
+      "title": "Sellers: listing quality, size chart and image checks",
+      "write": [
+        "office_os/agency/listing_check.py",
+        "tests/test_agency_listing_check.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/listing_check.py. quality(listing) scores title, bullets, description, keywords and photos with reasons; size_chart_ok(chart) checks sizes run in order with sensible measurements; images_ok(images) checks count, size, white background flag and one model shot. Tests with made-up listings. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "stock-planner",
+      "version": "v1",
+      "title": "Sellers: low-stock reorders and festival stock planning",
+      "write": [
+        "office_os/agency/stock_planner.py",
+        "tests/test_agency_stock_planner.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/stock_planner.py. reorder(stock, sales, lead_days) drafts a reorder list for SKUs that run out within lead time plus a week; festival(sales_last_year, festival_days, uplift) plans extra stock for Diwali-style peaks. Drafts only, for the owner to place. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "ideas 36 and 91"
+    },
+    {
+      "key": "review-summary",
+      "version": "v1",
+      "title": "Sellers: what customers keep saying in reviews",
+      "write": [
+        "office_os/agency/reviews.py",
+        "tests/test_agency_reviews.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/reviews.py. summary(reviews) groups reviews by topic (fit, fabric, colour, delivery, price) with counts, average rating per topic and two short example quotes each, worst topic first. Made-up reviews in tests. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "order-profit",
+      "version": "v1",
+      "title": "Sellers: profit per order and courier comparison",
+      "write": [
+        "office_os/agency/order_profit.py",
+        "tests/test_agency_order_profit.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/order_profit.py. profit(order, costs) gives profit per order after cost of goods, marketplace fees, shipping, packaging, returns and GST, in paise; couriers(rates, parcel) compares courier quotes the owner enters by price and days. Tests with made-up numbers. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Claude's suggestion (ideas 42 to 100); the owner approved the whole list"
+    },
+    {
+      "key": "shopify-shopper-test",
+      "version": "v1",
+      "title": "Sellers: a weekly test that the Shopify checkout still works",
+      "write": [
+        "office_os/agency/shop_test.py",
+        "tests/test_agency_shop_test.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/shop_test.py. plan(store_url) lists the steps a test shopper takes (home, product, size, cart, checkout page) and run(steps, browser) drives an injected browser up to the checkout page, never entering payment details or placing an order, and reports the first broken step. It is built switched off: it does nothing unless the owner sets OFFICE_SHOP_TEST=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "idea 33"
+    },
+    {
+      "key": "lead-finder",
+      "version": "v1",
+      "title": "Agencies: a weekly list of possible agency clients",
+      "write": [
+        "office_os/agency/leads.py",
+        "tests/test_agency_leads.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/leads.py. weekly(search, seen) uses an injected search to find small automation agencies and returns new ones with name, site and why they fit, skipping ones already seen. It contacts no one. It is built switched off: it does nothing unless the owner sets OFFICE_LEAD_FINDER=on, and even then it only prepares drafts or Approvals-tab requests; nothing is sent, paid or changed without his yes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "idea 34"
+    },
+    {
+      "key": "memory-search",
+      "version": "v1",
+      "title": "Office: ask what was decided and get the answer",
+      "write": [
+        "office_os/agency/memory_search.py",
+        "tests/test_agency_memory_search.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/memory_search.py. index(docs) builds a word index over decisions, job notes and plans; ask(question, index) returns the best three passages with where they came from and when. Private notes stay in the private state folder. Tests with made-up notes. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "idea 35"
+    },
+    {
+      "key": "night-shift",
+      "version": "v1",
+      "title": "Office: heavy builds wait for the quiet hours",
+      "write": [
+        "office_os/agency/night_shift.py",
+        "tests/test_agency_night_shift.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/night_shift.py. heavy(job) is True for builds with many files or long goals; allowed(job, now) keeps heavy builds for 18:30 to 02:30 UTC unless the queue has nothing else. Tests with made-up times. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "idea 38"
+    },
+    {
+      "key": "ad-watch",
+      "version": "v1",
+      "title": "Sellers: flag Meta ads spending with no sales",
+      "write": [
+        "office_os/agency/ad_watch.py",
+        "tests/test_agency_ad_watch.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/ad_watch.py. read(text) reads a Meta Ads export CSV; flag(ads, min_spend) lists ads that spent over min_spend with no purchases or a cost per purchase over a limit, worst first. It changes no ad. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "idea 39"
     }
   ]
 }

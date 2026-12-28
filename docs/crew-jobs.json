@@ -73,6 +73,35 @@
       "goal": "After owner-decision-log. Add office_os/agency/owner_mind.py. closest(settings, job_title, kind, k=3) picks the k logged decisions from decisions.entries closest to a job (same kind first, then shared words in the title). brief(settings, job_title, kind) returns text for a worker's prompt: the written way-of-thinking guide from office_os/way_of_thinking.md when that file exists (skip it quietly when it doesn't), then those decisions, then the rule: say which past choice you followed; with no close match, ask Aryan instead of guessing. suggest(settings, job_title, kind) returns {suggestion, followed (decision id or None), approval: False}; approval is always False, and merges, going live, deletes, spending and messages to people always still wait for Aryan's own yes. public_safe(text) returns text with every logged reason and choice removed, and must be used on anything that goes into a public pull request, commit or log. Tests: a suggestion never counts as an approval; with no close match it asks; private entries never appear in public_safe output or a PR body built from it; the guide is used when present and skipped when not."
     },
     {
+      "key": "seller-back-office",
+      "version": "v1",
+      "title": "Seller back office: one order and stock view for a small Indian seller",
+      "write": [
+        "office_os/agency/seller.py",
+        "tests/test_agency_seller.py",
+        "docs/samples/seller-orders.csv"
+      ],
+      "show": [
+        "office_os/agency/omni.py",
+        "office_os/agency/orders.py"
+      ],
+      "goal": "Add office_os/agency/seller.py, the first slice of a back office for small Indian sellers. It builds on omni.py (read_orders and stock_view) when that file exists, and otherwise reads the same CSV columns itself. A Seller is {name, channels (shopify, myntra, meesho), skus}. day_view(seller, orders, stock, today) returns plain lines: new orders per channel, orders not shipped after 2 days, returns, and SKUs whose stock covers fewer than 7 days of sales, worst first. sample_seller() and docs/samples/seller-orders.csv are made-up data only: an invented brand called 'Seller One' with invented SKUs, invented customers and no real names, addresses, phone numbers, prices or keys. Nothing connects to a real store, nothing sends or changes anything. Tests use the sample data: each channel read, late orders, low stock order, and that no line holds a phone number or an email address."
+    },
+    {
+      "key": "running-plan",
+      "version": "v1",
+      "title": "Office keeps one running plan and adds its own next jobs from it",
+      "write": [
+        "office_os/agency/runplan.py",
+        "tests/test_agency_runplan.py"
+      ],
+      "show": [
+        "office_os/agency/orchestra.py",
+        "office_os/agency/store.py"
+      ],
+      "goal": "Add office_os/agency/runplan.py. Office's managers keep one plan, saved as plan.json in the private state folder (store.agency_root): items {key, title, why, status: next, doing, done or waits_for_owner, kind}. refresh(settings, jobs) marks items done or doing from the job list. next_jobs(settings, budget_left, max_new=3) picks the next items whose status is next, skips any whose key matches a job that is queued, running or done (no repeat jobs), stops when budget_left is under 20 calls, and returns the job dicts to queue through an injected add(kind, title, inputs, ref) callable with ref 'plan:<key>'. Items whose kind is merge, deploy, delete, spend or message are never queued: they get status waits_for_owner. page(settings) returns Markdown in three short sections, Done, Next and why, and Waiting for Aryan, with an empty-state line for each, saying Office and never crew. It calls no model and no outside service. Tests with a temporary folder: refresh, no repeats, the budget stop, owner-only kinds never queued, and the page sections."
+    },
+    {
       "key": "skills-library",
       "version": "v2",
       "title": "Crew: a skills library that workers save to and load from",

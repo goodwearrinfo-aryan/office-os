@@ -62,6 +62,8 @@ Rules:
 - Tests must not use the network, sleep for real or need any key; inject clocks and callables.
 - Nothing may send messages, pay, delete or merge. Keep functions small, with short docstrings.
 - Plain names; no new dependencies.
+- In tests, settings come from the pytest fixture `office` (an Office Settings object; never a dict),
+  and folders from `tmp_path`. A test imports only names that the module defines.
 
 {shown}{before}Answer only with one block per file, nothing else:
 === FILE: path/to/file.py ===
@@ -210,18 +212,62 @@ def _shown(root: Path, paths: List[str]) -> str:
     return "".join(out)
 
 
+def _is_test(path: str) -> bool:
+    return path.startswith("tests/") or path.rsplit("/", 1)[-1].startswith("test_")
+
+
+def ordered(write: List[str]) -> List[str]:
+    """Modules first, tests last, so a test is written against the finished module."""
+    return [p for p in write if not _is_test(p)] + [p for p in write if _is_test(p)]
+
+
+def public_names(text: str) -> List[str]:
+    """The top-level functions, classes and constants a module defines, with their arguments."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    out = []
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = [a.arg for a in n.args.args]
+            out.append(f"{n.name}({', '.join(args)})")
+        elif isinstance(n, ast.ClassDef):
+            init = next((b for b in n.body if isinstance(b, ast.FunctionDef) and b.name == "__init__"), None)
+            args = [a.arg for a in init.args.args[1:]] if init else []
+            out.append(f"class {n.name}({', '.join(args)})")
+        elif isinstance(n, ast.Assign):
+            out += [t.id for t in n.targets if isinstance(t, ast.Name) and t.id.isupper()]
+    return out
+
+
 def _so_far(files: Dict[str, str], now: str) -> str:
     others = {p: t for p, t in files.items() if p != now}
     if not others:
         return ""
-    return "\nFiles of this job written so far (keep to the names they use):\n" + "".join(
-        f"=== FILE: {p} ===\n{t[:3000]}\n=== END FILE ===\n" for p, t in others.items())
+    text = "\nFiles of this job written so far (keep to the names they use):\n" + "".join(
+        f"=== FILE: {p} ===\n{t[:6000]}\n=== END FILE ===\n" for p, t in others.items())
+    if _is_test(now):
+        names = [f"{p}: " + ", ".join(public_names(t)) for p, t in others.items() if not _is_test(p)]
+        names = [n for n in names if not n.endswith(": ")]
+        if names:
+            text += ("\nThe test may import and call only these names, with these arguments:\n"
+                     + "\n".join(names) + "\n")
+    return text
 
 
 def _failing(write: List[str], tail: str) -> List[str]:
-    """The files the test output names, or all of them when it names none."""
-    named = [p for p in write if p.rsplit("/", 1)[-1] in (tail or "")]
-    return named or list(write)
+    """Which files to write again after a failed run, modules before tests.
+
+    A test that imports or calls a name the module doesn't have is the test's fault, so only
+    the tests are rewritten; any other failure may be in either, so every file is."""
+    t = tail or ""
+    if "cannot import name" in t or "NameError" in t or "has no attribute" in t and "module" in t:
+        tests = [p for p in write if _is_test(p)]
+        if tests:
+            return ordered(tests)
+    return ordered(write)
 
 
 def _only_code(answer: str) -> str:
@@ -299,7 +345,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         passed = False
         lane: Dict[str, bool] = {}
         for attempt in range(MAX_FIX_TRIES + 1):
-            todo = write if attempt == 0 or not files else _failing(write, tail)
+            todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
                 if attempt:

@@ -214,3 +214,21 @@ def test_no_hard_call_when_every_hard_model_is_out_today(office):
     done = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
     assert done["status"] == "done"
     assert [kw["tier"] for _, kw in brain.asked] == ["fast", "fast"]
+
+
+def test_modules_are_written_before_tests_and_tests_see_their_names():
+    assert builder.ordered(["tests/test_agency_x.py", "office_os/agency/x.py"]) == \
+        ["office_os/agency/x.py", "tests/test_agency_x.py"]
+    mod = "LIMIT = 5\n\nclass Swarm:\n    def __init__(self, claim, run):\n        pass\n\ndef grade(skill, results):\n    return 1\n"
+    assert builder.public_names(mod) == ["LIMIT", "class Swarm(claim, run)", "grade(skill, results)"]
+    shown = builder._so_far({"office_os/agency/x.py": mod}, "tests/test_agency_x.py")
+    assert "only these names" in shown and "grade(skill, results)" in shown
+    assert "only these names" not in builder._so_far({"tests/test_agency_x.py": "x = 1\n"}, "office_os/agency/x.py")
+    assert "`office`" in builder.PROMPT and "never a dict" in builder.PROMPT
+
+
+def test_a_wrong_import_rewrites_only_the_test():
+    write = ["office_os/agency/swarm.py", "tests/test_agency_swarm.py"]
+    tail = "ImportError: cannot import name '_Swarm' from 'office_os.agency.swarm'"
+    assert builder._failing(write, tail) == ["tests/test_agency_swarm.py"]
+    assert builder._failing(write, "assert 1 == 2\n1 failed") == write

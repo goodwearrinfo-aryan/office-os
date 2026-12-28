@@ -160,3 +160,21 @@ def test_a_refused_merge_is_logged_not_retried_around(office):
 
     out = A.run(office, ON, Refuses([pr()]))
     assert out[0]["merged"] is False and "modified" in out[0]["error"]
+
+
+def test_checks_are_read_without_the_token_and_a_refused_read_never_merges(office):
+    built(office), reviewed(office)
+    gh = GitHub([pr()])
+    public = GitHub([pr()])
+    out = A.run(office, ON, gh, read=public)
+    assert out[0]["merged"] is True
+    assert any("/check-runs" in u for _, u, _ in public.calls)
+    assert not any("/check-runs" in u for _, u, _ in gh.calls)
+
+    def refused(method, url, body=None):
+        raise RuntimeError("403 Resource not accessible by personal access token")
+
+    built(office, 102), reviewed(office, 102)
+    gh2 = GitHub([pr(102, ref="crew/board-102")])
+    out2 = A.run(office, ON, gh2, read=refused)
+    assert "no checks ran" in " ".join(out2[0]["why"]) and not gh2.merges()

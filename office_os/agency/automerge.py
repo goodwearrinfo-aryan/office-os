@@ -185,13 +185,19 @@ def _caller(token: str) -> Call:
     return lambda method, url, body=None: http(method, url, token, body)
 
 
-def run(settings, env: Dict[str, str], call: Optional[Call] = None) -> List[Dict[str, Any]]:
-    """One round: look at Office's open PRs and merge at most one that meets every rule."""
+def run(settings, env: Dict[str, str], call: Optional[Call] = None,
+        read: Optional[Call] = None) -> List[Dict[str, Any]]:
+    """One round: look at Office's open PRs and merge at most one that meets every rule.
+
+    Check runs are read without the token (office-os is public, and GitHub doesn't let
+    fine-grained tokens use the Checks API); a refused or failed read counts as no checks,
+    so nothing merges."""
     if not enabled(settings, env):
         return []
     token = "".join(str(env.get("OFFICE_BUILD_TOKEN") or "").split())
     if not token and call is None:
         return [log(settings, {"pr": None, "merge": False, "why": ["OFFICE_BUILD_TOKEN isn't set"]})]
+    read = read or call or _caller("")
     call = call or _caller(token)
     base = env.get("OFFICE_BUILD_BASE") or "claude/crew-builds"
     out, merged = [], 0
@@ -202,8 +208,11 @@ def run(settings, env: Dict[str, str], call: Optional[Call] = None) -> List[Dict
         pr = call("GET", f"{API}/repos/{REPO}/pulls/{n}", None) or pr
         head = str((pr.get("head") or {}).get("sha") or "")
         files = call("GET", f"{API}/repos/{REPO}/pulls/{n}/files?per_page=100", None) or []
-        runs = (call("GET", f"{API}/repos/{REPO}/commits/{head}/check-runs?per_page=100", None) or {}).get(
-            "check_runs") or []
+        try:
+            runs = (read("GET", f"{API}/repos/{REPO}/commits/{head}/check-runs?per_page=100", None) or {}).get(
+                "check_runs") or []
+        except Exception:  # refused or unreachable: treated as no checks, so no merge
+            runs = []
         d = decide(settings, pr, files, runs, base)
         if d["merge"] and merged < MAX_PER_ROUND:
             try:

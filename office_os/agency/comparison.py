@@ -108,8 +108,8 @@ OURS: Dict[str, Dict[str, tuple]] = {
                              "test_journal_needs_yes"),
         "accounting_integrations": ("Tally (XML), Zoho Books, QuickBooks and Xero: read invoices and bills, "
                                     "push approved journals", "test_tally_voucher_xml"),
-        "erp_integrations": ("Odoo, ERPNext and Business Central built in; SAP, NetSuite, Sage and others "
-                             "through an n8n, Zapier or Make webhook", "test_erp_webhook_bridge"),
+        "erp_integrations": ("Odoo, ERPNext, Business Central, NetSuite and Sage built in; SAP and others "
+                             "through an n8n, Zapier or Make webhook", "test_netsuite_journal"),
         "invoice_processing": ("invoice and bill capture from PDF, text or photo (NIM vision); code re-checks "
                                "every figure the model reads", "test_invoice_capture_checks_the_model"),
         "ap_ar": ("receivables and payables aging, bank receipts matched to invoices and bills, pay plan",

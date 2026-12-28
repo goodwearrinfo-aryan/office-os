@@ -510,7 +510,7 @@ def test_fixed_bases_are_https():
 
 def test_registry_and_bad_map():
     assert set(C.CONNECTORS) == {"tally", "zoho_books", "quickbooks", "xero", "odoo", "erpnext",
-                                 "business_central", "webhook"}
+                                 "business_central", "netsuite", "sage", "webhook"}
     assert isinstance(C.make("Zoho", {"ZOHO_BOOKS_TOKEN": "t", "ZOHO_BOOKS_ORG": "1"}), C.CONNECTORS["zoho_books"])
     with pytest.raises(C.ConnectorError, match="no connector called"):
         C.make("sap-direct", {})

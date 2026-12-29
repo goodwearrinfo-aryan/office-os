@@ -623,6 +623,12 @@ def seed(settings, plan: Optional[List[Dict[str, Any]]] = None, version: str = "
                           ref=f"build:{b['key']}:{b.get('version') or version}")
         if j:
             made.append(j)
+        if b.get("first") is True:  # the owner wants this one ahead of the rest of the queue
+            ref = f"build:{b['key']}:{b.get('version') or version}"
+            store = orchestra._jobs(settings)
+            for q in store.all():
+                if q.get("ref") == ref and q["status"] == "queued" and not q.get("first"):
+                    store.update(q["id"], lambda x: dict(x, first=True))
     return made
 
 

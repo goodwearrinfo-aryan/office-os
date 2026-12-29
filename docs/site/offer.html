@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office — the offer for small automation agencies</title>
+<style>
+  :root{
+    --paper:#ffffff;
+    --ink:#14181f;
+    --muted:#39414e;
+    --line:#c4cad4;
+    --soft:#f2f4f8;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --paper:#12151b;
+      --ink:#eef1f6;
+      --muted:#c6cdd9;
+      --line:#3a4250;
+      --soft:#1b2029;
+    }
+  }
+  @media print{
+    :root{
+      --paper:#ffffff;
+      --ink:#14181f;
+      --muted:#2f3742;
+      --line:#9aa2b0;
+      --soft:#f4f5f7;
+    }
+    body{font-size:10pt;line-height:1.35;}
+    .card{break-inside:avoid;}
+    header{break-after:avoid;}
+  }
+  @page{size:A4;margin:12mm;}
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:"Segoe UI",Roboto,"Noto Sans",Arial,Helvetica,sans-serif;
+    font-size:11pt;
+    line-height:1.4;
+    padding:10mm;
+    max-width:190mm;
+  }
+  header{border-bottom:2px solid var(--ink);padding-bottom:4mm;margin-bottom:4mm;}
+  h1{font-size:20pt;margin:0 0 1mm 0;letter-spacing:0.2px;}
+  h2{font-size:11.5pt;margin:0 0 1.5mm 0;text-transform:uppercase;letter-spacing:0.6px;}
+  p{margin:0 0 1.5mm 0;}
+  ul,ol{margin:0 0 1.5mm 0;padding-left:5mm;}
+  li{margin-bottom:1mm;}
+  .tag{color:var(--muted);font-size:10pt;}
+  .grid{display:block;}
+  .card{
+    background:var(--soft);
+    border:1px solid var(--line);
+    border-radius:2mm;
+    padding:3mm 4mm;
+    margin-bottom:3mm;
+  }
+  .two{display:block;}
+  .yes{font-weight:600;}
+  .foot{
+    border-top:1px solid var(--line);
+    margin-top:3mm;
+    padding-top:3mm;
+    display:block;
+  }
+  .slot{
+    display:inline-block;
+    border:1px dashed var(--line);
+    border-radius:1mm;
+    padding:0.5mm 2mm;
+    font-weight:600;
+  }
+  strong{font-weight:700;}
+  @media (min-width:900px){
+    .two{display:flex;gap:4mm;}
+    .two > .card{flex:1;}
+    .foot{display:flex;justify-content:space-between;gap:4mm;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Office</h1>
+  <p class="tag">An open-source automation suite for small Indian businesses. This page is the offer for small automation agencies.</p>
+</header>
+
+<section class="card">
+  <h2>Who it is for</h2>
+  <p>Small automation agencies in India that build and look after books, billing and chat flows for the businesses they serve. You already know the ground work: bank exports, invoice piles, GST months, order messages. Office is the set of pieces you can put under that work, on your own machine, with your own data.</p>
+</section>
+
+<section class="card">
+  <h2>What an agency gets</h2>
+  <ul>
+    <li><strong>Accounting and GST automations.</strong> Bank-to-books reconciliation from any CSV export, by reference, by amount and date, split payouts, then suggested journal entries for bank-only lines. GSTIN check digits, CGST plus SGST against IGST, rates, totals, duplicate invoice numbers. GSTR-3B and TDS worksheets to copy onto the portal.</li>
+    <li><strong>Connectors.</strong> Tally, Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext and Business Central: read invoices and bills, push approved journals as drafts where the app has them. Secrets from environment variables only, https only.</li>
+    <li><strong>WhatsApp orders.</strong> Signed webhooks only, STOP opts out, answers only from the business's own notes, and every reply waits for a yes.</li>
+    <li><strong>Agent pipelines on free open models.</strong> Build jobs write only the files a job allows and run the whole suite in their own process before anything is offered to you.</li>
+    <li class="yes"><strong>Nothing runs without the owner's yes.</strong> Every action that reaches a person, books money or changes a record waits as a check. An approved check runs once; an old one expires.</li>
+  </ul>
+</section>
+
+<div class="two">
+  <section class="card">
+    <h2>What a first pilot looks like</h2>
+    <ol>
+      <li><strong>Pick one job.</strong> One bank export, one month of invoices, or one order flow.</li>
+      <li><strong>Point Office at it.</strong> Import the export or the documents, and let the checks fill up.</li>
+      <li><strong>Say yes, once, by hand.</strong> Approve the checks you agree with; approved ones run once and export as CSV or as drafts.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>What Office does not do</h2>
+    <p>It never files, pays or sends without a person's yes. No GST return is filed, no tax is deposited, no money moves, no message leaves from Office. Journals are never posted on their own; reminders and worksheets are drafted for a person to send.</p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>How to start</h2>
+  <p>Tell us the one job you want first. Office is set up on your own machine, the pilot runs on your own data, and you keep the checks. Money is held in paise as whole numbers throughout.</p>
+</section>
+
+<footer class="foot">
+  <p>Price: <span class="slot">[PRICE]</span></p>
+  <p>Contact: <span class="slot">[CONTACT]</span></p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office for automation agencies (draft)</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #f4f4f2;
+    --ink: #16181d;
+    --ink-soft: #3d434d;
+    --line: #c9ccd3;
+    --accent: #1d4ed8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a;
+      --panel: #1e2127;
+      --ink: #f2f3f5;
+      --ink-soft: #c6cad2;
+      --line: #3a3f48;
+      --accent: #93b4ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 60rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 .5rem; }
+  h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
+  h3 { font-size: 1rem; margin: 0 0 .25rem; }
+  p { margin: 0 0 .85rem; }
+  .lede { color: var(--ink-soft); }
+  .draft {
+    display: inline-block;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink-soft);
+    border-radius: .35rem;
+    padding: .15rem .5rem;
+    font-size: .85rem;
+    margin-bottom: .75rem;
+  }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    padding: 1rem;
+    margin: 0 0 1.25rem;
+  }
+  ul, ol { margin: 0 0 .85rem; padding-left: 1.2rem; }
+  li { margin-bottom: .5rem; }
+  .steps { list-style: none; padding-left: 0; counter-reset: step; }
+  .steps li {
+    counter-increment: step;
+    padding-left: 2.25rem;
+    position: relative;
+  }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: .1rem;
+    width: 1.6rem;
+    height: 1.6rem;
+    line-height: 1.6rem;
+    text-align: center;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--bg);
+    font-weight: 700;
+  }
+  .placeholder {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    border: 1px dashed var(--line);
+    border-radius: .25rem;
+    padding: 0 .3rem;
+    background: var(--bg);
+  }
+  .note { color: var(--ink-soft); font-size: .95rem; }
+  footer { border-top: 1px solid var(--line); padding-top: 1rem; color: var(--ink-soft); font-size: .95rem; }
+  @media (min-width: 40rem) {
+    body { font-size: 18px; }
+    h1 { font-size: 2rem; }
+    .wrap { padding: 2rem 1.5rem 4rem; }
+    section { padding: 1.5rem; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="draft">Draft page, not published</p>
+  <h1>Office, for small automation agencies</h1>
+  <p class="lede">
+    Office is an open-source automation suite for small Indian businesses. This page is the
+    offer for agencies who build and run automations for their own customers: what is in the
+    box, how a first pilot runs, and how to reach us.
+  </p>
+</header>
+
+<section id="what-office-does" aria-labelledby="what-office-does-h">
+  <h2 id="what-office-does-h">What Office does</h2>
+  <p>
+    Office is written from scratch for Indian small business work. It is Python 3.9 or newer,
+    standard library only, and money is held as whole paise.
+  </p>
+
+  <h3>Accounting and GST automations</h3>
+  <ul>
+    <li>Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts, then suggested journal entries for bank-only lines.</li>
+    <li>Invoice and bill capture from PDF, text or a photo, with every figure the model reads re-checked by code: GSTIN check digit, GST maths, totals, duplicates.</li>
+    <li>A double-entry ledger in paise: vouchers must balance, a locked month refuses new entries, receipts and bill payments settle their invoice or bill.</li>
+    <li>Receivables and payables aging, reminders drafted for a yes, a pay plan for the cash that is free, and a 13-week cash forecast that only reads.</li>
+    <li>Month-end checklist and lock, expense claims against a policy, trial balance, P&amp;L, balance sheet, cash flow.</li>
+    <li>GST: a GSTR-3B worksheet with credit set off in the legal order, and a monthly GST summary for checking before filing. Office never files and never pays.</li>
+    <li>TDS on what the business pays, and the other side of it: matching what customers kept back against a Form 26AS or AIS export.</li>
+    <li>MSMED Act bill timing for micro and small suppliers: last day to pay, late or due soon, and a pay-first list.</li>
+  </ul>
+
+  <h3>Connectors</h3>
+  <ul>
+    <li>Tally (XML server, or an XML file to import by hand), Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext and Business Central: read invoices and bills, push approved journals as drafts where the app has them.</li>
+    <li>SAP, NetSuite, Sage and anything else through an n8n, Zapier or Make webhook.</li>
+    <li>Secrets come from environment variables only, https only, no redirects.</li>
+  </ul>
+
+  <h3>WhatsApp orders</h3>
+  <ul>
+    <li>A WhatsApp Cloud API agent: signed webhooks only, Meta's retries skipped, STOP opts out, numbers masked everywhere.</li>
+    <li>It answers only from the business's own notes, refuses free text outside the 24-hour window, and every reply waits for a yes.</li>
+    <li>The owner can let named low-risk intents go out alone.</li>
+  </ul>
+
+  <h3>Agent pipelines</h3>
+  <ul>
+    <li>Every action that reaches a person, books money or changes a record waits as a check. Deciding needs the person's own words, which are kept and audited.</li>
+    <li>An approved check runs once; an old one expires after a day.</li>
+    <li>Releases move built, verified, approved, deployed. Approving a release that is not ahead is refused unless the owner overrides.</li>
+    <li>A dashboard at <code>/agency</code> shows what waits on you, each release with its tests and its comparison, and today's model spend.</li>
+  </ul>
+
+  <h3>Free open models</h3>
+  <ul>
+    <li>Document capture and build jobs run on free open models, and the accounting pieces work with no model at all, by rules.</li>
+    <li>Code re-checks whatever a model reads, so a wrong figure never reaches the books on its own.</li>
+  </ul>
+
+  <h3>Nothing runs without the owner's yes</h3>
+  <p>
+    Office drafts, suggests and lists. It does not send, pay, delete or merge. The owner says
+    yes in words, the words are kept, and the approved action runs once.
+  </p>
+</section>
+
+<section id="how-a-pilot-works" aria-labelledby="how-a-pilot-works-h">
+  <h2 id="how-a-pilot-works-h">How a pilot works, in three plain steps</h2>
+  <ol class="steps">
+    <li>
+      <h3>Pick one job</h3>
+      <p>
+        Choose one piece of real work the business already does by hand: a month's bank
+        reconciliation, one GST month, invoice capture, or a WhatsApp order thread. One job,
+        one owner, one yes.
+      </p>
+    </li>
+    <li>
+      <h3>Run it side by side</h3>
+      <p>
+        Office works on the business's own exports and notes, next to whatever is used today.
+        Nothing is posted, filed or sent. Every suggestion lands as a check for the owner to
+        approve or refuse, and the refusals are kept too.
+      </p>
+    </li>
+    <li>
+      <h3>Decide on the record</h3>
+      <p>
+        The owner looks at what waits, what was approved, what was refused, and what the model
+        spend was. If Office is ahead of the current way of working, the pilot continues; if it
+        is not, it stops there.
+      </p>
+    </li>
+  </ol>
+  <p class="note">
+    Pilot price: <span class="placeholder">[PRICE]</span>. Aryan fills this in before the page
+    is shared.
+  </p>
+</section>
+
+<section id="get-in-touch" aria-labelledby="get-in-touch-h">
+  <h2 id="get-in-touch-h">Get in touch</h2>
+  <p>
+    Write to <span class="placeholder">[CONTACT]</span> with the one job you want to try and the
+    business it belongs to. There is no form here and nothing on this page collects data.
+  </p>
+  <p class="note">
+    Office is open source. Read the code, run the suite, and keep what is useful.
+  </p>
+</section>
+
+<footer>
+  <p>Draft only. This page is not published anywhere and is not linked from the app.</p>
+</footer>
+
+</div>
+</body>
+</html>

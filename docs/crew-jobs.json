@@ -109,6 +109,62 @@
       "goal": "Add office_os/agency/fix_advisor.py, the server part of a fixer. advise(job, ask) reads a repair job's error, the end of its log and the files it names, asks an injected free model for the likely cause and one recommended action with its risk (low, medium, high), and returns {cause, action, risk, steps}. It never runs a command, edits a file or restarts anything: any action becomes an Approvals-tab request. A reply that can't be read gives 'needs a person'. Tests with a fake model. Never weaken or skip a test, use only the free NVIDIA models, and delete nothing. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
     },
     {
+      "key": "agency-landing-page",
+      "version": "v1",
+      "title": "A one-page site for the Office offer to small automation agencies",
+      "write": [
+        "docs/site/agency.html",
+        "tests/test_docs_agency_page.py"
+      ],
+      "show": [
+        "docs/AGENCY.md"
+      ],
+      "goal": "Write docs/site/agency.html, one self-contained page (inline CSS, no scripts, no outside fonts or images) for the Office offer to small automation agencies. Sections: what Office does (built from docs/AGENCY.md: accounting and GST automations, connectors, WhatsApp orders, agent pipelines, free open models, nothing runs without the owner's yes), how a pilot works in three plain steps, and how to get in touch. Leave the price and the contact details as visible placeholders [PRICE] and [CONTACT] for Aryan to fill in. No invented clients, logos, reviews, quotes, figures or results, and no form that collects data. Readable at 380 px wide and on a laptop, contrast at least 4.5:1, light and dark. It is a draft file only and is not published anywhere. Tests: the page parses as HTML, has the three sections, keeps [PRICE] and [CONTACT], has no <form>, <script> or <input>, no http or https links to other sites, and no words like testimonial, review or client names.",
+      "first": true
+    },
+    {
+      "key": "demo-stories",
+      "version": "v1",
+      "title": "Plain demo stories from builds that really passed their tests",
+      "write": [
+        "office_os/agency/demo_stories.py",
+        "tests/test_agency_demo_stories.py"
+      ],
+      "show": [
+        "office_os/agency/orchestra.py"
+      ],
+      "goal": "Write office_os/agency/demo_stories.py. story(job) takes one finished build job record from Office's job store (title, inputs.goal, inputs.write, status, output, partial.files, pr) and returns a dict with title, does, not_yet, checked and markdown, or None when the job did not pass its tests (status not done, or output does not say the tests pass). does: the job's own title and the first two sentences of its goal, nothing added. not_yet: every goal sentence that says it is switched off, never does something, only drafts, or waits for the owner's yes, plus 'Not merged into Office's main version yet' unless the record shows a merge, and 'Tested on made-up data, not on a real business yet'. checked: how many test functions its test file holds (count 'def test_' in partial.files) and their names turned into plain words. markdown: '## <title>', then 'What it does', 'What it does not do yet' and 'How it was checked' sections. stories(jobs) runs story over many records and keeps only the passed ones, newest first. Make no claim that is not in the record: no speed, money, time saved or user counts. Marketing drafts only: nothing is posted, sent, published or paid for, no ads and no paid tools. Never invent customers, reviews, quotes, logos, figures or results, and name no agency, prospect or person. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "linkedin-drafts",
+      "version": "v1",
+      "title": "LinkedIn post drafts from the demo stories, for Aryan to post himself",
+      "write": [
+        "office_os/agency/linkedin_drafts.py",
+        "tests/test_agency_linkedin_drafts.py"
+      ],
+      "show": [
+        "office_os/agency/demo_stories.py"
+      ],
+      "goal": "Write office_os/agency/linkedin_drafts.py. drafts(story, count=3) takes one dict from demo_stories.story (title, does, not_yet, checked) and returns up to count post drafts, each a dict with text and a 'DRAFT: not posted' label. Each draft is plain text under 1,300 characters, written in the first person as Aryan building Office in the open: one short opening line, what the build does in plain words, one honest line on what it does not do yet, and one line on how it was tested. Vary the three angles (the problem it solves, how Office's free workers built it, what is still missing). At most two hashtags, no emoji runs, no links, no @-mentions, and no number except the count of tests from the story. Refuse (return []) a story that has no not_yet line. Also check(text) returns the problems found in a hand-edited draft: too long, a link, an @-mention, a number not from the story, or words like 'guaranteed', 'testimonial', 'clients love' or 'revolutionary'. Marketing drafts only: nothing is posted, sent, published or paid for, no ads and no paid tools. Never invent customers, reviews, quotes, logos, figures or results, and name no agency, prospect or person. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "offer-sheet",
+      "version": "v1",
+      "title": "A one-page offer sheet for small automation agencies",
+      "write": [
+        "docs/site/offer.html",
+        "tests/test_docs_offer_sheet.py"
+      ],
+      "show": [
+        "docs/AGENCY.md"
+      ],
+      "goal": "Write docs/site/offer.html, one self-contained printable page (inline CSS, no scripts, no outside fonts or images, fits on one A4 page when printed) offering Office to small automation agencies. Sections: who it is for, what an agency gets (taken only from docs/AGENCY.md: accounting and GST automations, connectors, WhatsApp orders, agent pipelines on free open models, nothing runs without the owner's yes), what a first pilot looks like in three plain steps, what Office does not do (it never files, pays or sends without a person's yes), and how to start. Leave the price and contact as visible placeholders [PRICE] and [CONTACT] for Aryan. Readable in light and dark, contrast at least 4.5:1. Tests: the page parses as HTML, has those five sections, keeps [PRICE] and [CONTACT], has no <form>, <script> or <input>, no links to other sites, and no words like testimonial, review, guarantee or a client's name. Marketing drafts only: nothing is posted, sent, published or paid for, no ads and no paid tools. Never invent customers, reviews, quotes, logos, figures or results, and name no agency, prospect or person. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
       "key": "lint-step",
       "version": "v1",
       "title": "Builds: tidy and lint files before the tests run",
@@ -591,19 +647,6 @@
         "office_os/agency/connectors/__init__.py"
       ],
       "goal": "Add office_os/agency/connectors/sap_b1.py, a Connector subclass named SapB1 (name 'sap_b1', label 'SAP Business One', map_env 'SAP_B1_ACCOUNT_MAP', strict_accounts True) for the SAP Business One Service Layer, modelled on xero.py and using only helpers from base.py. Environment: SAP_B1_URL (https only, checked with require_url, such as https://sap.example.com:50000/b1s/v1), SAP_B1_COMPANY (CompanyDB), SAP_B1_USER, SAP_B1_PASSWORD. Sign in by POST {url}/Login with {CompanyDB, UserName, Password}; the answer holds SessionId; send it on later calls as the header Cookie: B1SESSION=<id>. Never put the password or the session id in an error, repr or log. fetch_invoices(since) reads GET /Invoices and fetch_bills(since) GET /PurchaseInvoices with $select=DocEntry,DocNum,CardName,DocDate,DocDueDate,DocTotal,VatSum,PaidToDate,Cancelled and $filter=DocDate ge 'YYYY-MM-DD' when since is given; follow odata.nextLink only on the same host (same_host), at most MAX_PAGES pages; skip Cancelled == 'tYES'; build each Document with make_doc (number DocNum, party CardName, total DocTotal, tax VatSum, paid PaidToDate, extra app/id). push_voucher(v) calls self.ready(v) then POST /JournalEntries with {ReferenceDate, Memo (narration, ref in brackets, 50 chars), JournalEntryLines: [{AccountCode, Debit, Credit, LineMemo}]} using money() and the mapped account codes, and returns {app, id: str(JdtNum)}. Do not edit connectors/__init__.py (the registry is added by hand after review). Tests use a fake transport (a callable taking method, url, headers, body) and no network: login then a journal, the cookie header, pages and the same-host rule, cancelled skipped, missing env named, http refused, and the password never in repr or errors."
-    },
-    {
-      "key": "agency-landing-page",
-      "version": "v1",
-      "title": "A one-page site for the Office offer to small automation agencies",
-      "write": [
-        "docs/site/agency.html",
-        "tests/test_docs_agency_page.py"
-      ],
-      "show": [
-        "docs/AGENCY.md"
-      ],
-      "goal": "Write docs/site/agency.html, one self-contained page (inline CSS, no scripts, no outside fonts or images) for the Office offer to small automation agencies. Sections: what Office does (built from docs/AGENCY.md: accounting and GST automations, connectors, WhatsApp orders, agent pipelines, free open models, nothing runs without the owner's yes), how a pilot works in three plain steps, and how to get in touch. Leave the price and the contact details as visible placeholders [PRICE] and [CONTACT] for Aryan to fill in. No invented clients, logos, reviews, quotes, figures or results, and no form that collects data. Readable at 380 px wide and on a laptop, contrast at least 4.5:1, light and dark. It is a draft file only and is not published anywhere. Tests: the page parses as HTML, has the three sections, keeps [PRICE] and [CONTACT], has no <form>, <script> or <input>, no http or https links to other sites, and no words like testimonial, review or client names."
     },
     {
       "key": "gepa-nightly",

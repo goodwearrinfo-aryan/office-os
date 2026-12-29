@@ -86,6 +86,18 @@
     background: var(--bg);
   }
   .note { color: var(--ink-soft); font-size: .95rem; }
+  .status { color: var(--ink-soft); }
+  .tag {
+    display: inline-block;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink-soft);
+    border-radius: .35rem;
+    padding: 0 .4rem;
+    font-size: .8rem;
+    font-weight: 600;
+    vertical-align: middle;
+  }
   footer { border-top: 1px solid var(--line); padding-top: 1rem; color: var(--ink-soft); font-size: .95rem; }
   @media (min-width: 40rem) {
     body { font-size: 18px; }
@@ -110,12 +122,17 @@
 
 <section id="what-office-does" aria-labelledby="what-office-does-h">
   <h2 id="what-office-does-h">What Office does</h2>
+  <p class="status">
+    Where it stands today: every part below is built and passes its tests, and is still being
+    checked. None of it is in Office's released version yet, so each part is marked
+    <strong>In progress</strong>.
+  </p>
   <p>
     Office is written from scratch for Indian small business work. It is Python 3.9 or newer,
     standard library only, and money is held as whole paise.
   </p>
 
-  <h3>Accounting and GST automations</h3>
+  <h3>Accounting and GST automations <span class="tag">In progress</span></h3>
   <ul>
     <li>Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts, then suggested journal entries for bank-only lines.</li>
     <li>Invoice and bill capture from PDF, text or a photo, with every figure the model reads re-checked by code: GSTIN check digit, GST maths, totals, duplicates.</li>
@@ -127,21 +144,21 @@
     <li>MSMED Act bill timing for micro and small suppliers: last day to pay, late or due soon, and a pay-first list.</li>
   </ul>
 
-  <h3>Connectors</h3>
+  <h3>Connectors <span class="tag">In progress</span></h3>
   <ul>
     <li>Tally (XML server, or an XML file to import by hand), Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext and Business Central: read invoices and bills, push approved journals as drafts where the app has them.</li>
     <li>SAP, NetSuite, Sage and anything else through an n8n, Zapier or Make webhook.</li>
     <li>Secrets come from environment variables only, https only, no redirects.</li>
   </ul>
 
-  <h3>WhatsApp orders</h3>
+  <h3>WhatsApp orders <span class="tag">In progress</span></h3>
   <ul>
     <li>A WhatsApp Cloud API agent: signed webhooks only, Meta's retries skipped, STOP opts out, numbers masked everywhere.</li>
     <li>It answers only from the business's own notes, refuses free text outside the 24-hour window, and every reply waits for a yes.</li>
     <li>The owner can let named low-risk intents go out alone.</li>
   </ul>
 
-  <h3>Agent pipelines</h3>
+  <h3>Agent pipelines <span class="tag">In progress</span></h3>
   <ul>
     <li>Every action that reaches a person, books money or changes a record waits as a check. Deciding needs the person's own words, which are kept and audited.</li>
     <li>An approved check runs once; an old one expires after a day.</li>
@@ -149,7 +166,7 @@
     <li>A dashboard at <code>/agency</code> shows what waits on you, each release with its tests and its comparison, and today's model spend.</li>
   </ul>
 
-  <h3>Free open models</h3>
+  <h3>Free open models <span class="tag">In progress</span></h3>
   <ul>
     <li>Document capture and build jobs run on free open models, and the accounting pieces work with no model at all, by rules.</li>
     <li>Code re-checks whatever a model reads, so a wrong figure never reaches the books on its own.</li>
@@ -191,8 +208,8 @@
     </li>
   </ol>
   <p class="note">
-    Pilot price: <span class="placeholder">[PRICE]</span>. Aryan fills this in before the page
-    is shared.
+    Pilot price: the first agency gets a free two-week pilot. After that, Office is
+    &#8377;15,000 a month.
   </p>
 </section>
 

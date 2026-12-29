@@ -78,9 +78,9 @@ def test_page_has_three_sections():
 
 
 def test_page_keeps_placeholders():
-    """[PRICE] and [CONTACT] are still visible placeholders."""
+    """The pilot price is filled in, and [CONTACT] is still a visible placeholder."""
     text = _read()
-    assert "[PRICE]" in text
+    assert "[PRICE]" not in text and "15,000 a month" in text and "free two-week pilot" in text
     assert "[CONTACT]" in text
 
 
@@ -88,7 +88,7 @@ def test_placeholders_are_visible_text():
     """The placeholders sit in visible text, not in a tag or comment."""
     collector = _parse()
     body = " ".join(collector.text)
-    assert "[PRICE]" in body
+    assert "[PRICE]" not in body and "15,000 a month" in body
     assert "[CONTACT]" in body
 
 
@@ -152,3 +152,11 @@ def test_page_path_is_under_docs_site(tmp_path):
     assert PAGE.parent.parent.name == "docs"
     assert PAGE.name == "agency.html"
     assert not (tmp_path / "agency.html").exists()
+
+
+def test_every_feature_group_says_it_is_in_progress():
+    """Nothing on this page is in Office's released version yet, and the page says so."""
+    text = _read()
+    assert "None of it is in Office's released version yet" in text
+    assert text.count('<span class="tag">In progress</span>') == 5
+    assert "Ready</span>" not in text

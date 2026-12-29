@@ -373,7 +373,7 @@ def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float 
         lambda j: dict(j, status="running", started_at=time.time(), worker=worker,
                        tries=int(j.get("tries", 0)) + 1),
         order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, FIRST.get(j.get("kind"), 9),
-                         j.get("id", 0)))
+                         0 if j.get("first") else 1, j.get("id", 0)))  # jobs the owner put first
 
 
 def run_next(settings, brain, worker: str = "") -> Optional[Dict[str, Any]]:

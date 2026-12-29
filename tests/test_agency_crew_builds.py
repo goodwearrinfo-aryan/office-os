@@ -280,3 +280,17 @@ def test_builds_that_passed_before_the_token_go_back_to_open_their_pr(office):
     assert [b["id"] for b in back] == [j["id"]] and back[0]["status"] == "queued"
     assert store.get(opened["id"])["status"] == "done"
     assert builder.requeue_waiting_for_token(office) == []  # it is queued now, so not picked twice
+
+
+def test_jobs_marked_first_in_the_job_file_jump_the_queue(office):
+    plan = [{"key": f"k{i}", "title": f"Job {i}", "goal": "g", "write": [f"office_os/agency/k{i}.py"]} for i in range(3)]
+    builder.seed(office, plan)
+    builder.seed(office, [dict(plan[0]), dict(plan[2], first=True)])  # k2 already queued: now marked first
+    builder.seed(office, [{"key": "new", "title": "New", "goal": "g", "write": ["office_os/agency/new.py"], "first": True}])
+    order = []
+    while True:
+        j = orchestra.claim(office, "w", lanes=("hard", "fast"))
+        if j is None:
+            break
+        order.append(j["inputs"]["branch"])
+    assert order == ["k2", "new", "k0", "k1"]

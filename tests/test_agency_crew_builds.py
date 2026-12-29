@@ -95,8 +95,9 @@ def test_failing_tests_go_back_to_the_model_then_to_the_next_worker_with_partial
     assert "assert 1 == 2" in brain.asked[2][0][-1]["content"]          # the test output went back
     assert set(again["partial"]["files"]) == {"office_os/agency/board.py", "tests/test_agency_board.py"}
     nxt = orchestra.claim(office, "w2", lanes=("hard",))
-    brain2 = Brainy([GOOD])
-    done = builder.run_build(office, brain2, nxt, "w2", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
+    brain2 = Brainy([GOOD, GOOD])
+    # the kept files are tested first; they still fail, so the next worker builds on them
+    done = builder.run_build(office, brain2, nxt, "w2", env={}, get=lambda url: tarball(SOURCE), run=Run(1, 0))
     assert "A worker before you got this far" in brain2.asked[0][0][0]["content"]
     assert done["status"] == "done" and "OFFICE_BUILD_TOKEN" in done["output"]   # no token: files kept, no PR
 
@@ -245,3 +246,22 @@ def test_fetched_scripts_stay_runnable(tmp_path):
     import os
     assert os.access(root / "deploy/install.sh", os.X_OK)
     assert not os.access(root / "office_os/x.py", os.X_OK)
+
+
+def test_a_failed_build_goes_back_with_its_files_and_is_tested_before_any_model_call(office):
+    j = _job(office)
+    kept = {"office_os/agency/board.py": "def post():\n    return 1\n",
+            "tests/test_agency_board.py": "def test_post():\n    assert True\n"}
+    store = orchestra._jobs(office)
+    store.update(j["id"], lambda x: dict(x, status="failed", tries=3, error="tests fail",
+                                         partial={"files": kept, "tail": "FAILED test_install_scripts_are_posix_sh"}))
+    other = orchestra.add(office, "build", "Other", {"goal": "g", "write": ["office_os/agency/o.py"]}, ref="build:o:t")
+    store.update(other["id"], lambda x: dict(x, status="failed", partial={"files": {}, "tail": "assert 1 == 2"}))
+    assert builder.requeue_failed(office, "") == []
+    back = builder.requeue_failed(office, "test_install_scripts_are_posix_sh")
+    assert [b["id"] for b in back] == [j["id"]] and back[0]["status"] == "queued" and back[0]["tries"] == 0
+    assert store.get(other["id"])["status"] == "failed"
+    job = orchestra.claim(office, "w2", lanes=("hard",))
+    brain = Brainy([])
+    done = builder.run_build(office, brain, job, "w2", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
+    assert done["status"] == "done" and brain.asked == []  # passed on the kept files, no model call

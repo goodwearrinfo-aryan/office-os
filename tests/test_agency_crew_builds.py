@@ -265,3 +265,18 @@ def test_a_failed_build_goes_back_with_its_files_and_is_tested_before_any_model_
     brain = Brainy([])
     done = builder.run_build(office, brain, job, "w2", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
     assert done["status"] == "done" and brain.asked == []  # passed on the kept files, no model call
+
+
+def test_builds_that_passed_before_the_token_go_back_to_open_their_pr(office):
+    j = _job(office)
+    kept = {"office_os/agency/board.py": "def post():\n    return 1\n",
+            "tests/test_agency_board.py": "def test_post():\n    assert True\n"}
+    store = orchestra._jobs(office)
+    store.update(j["id"], lambda x: dict(x, status="done", partial={"files": kept, "tail": ""},
+                                         output="Tests pass (2 files). Add OFFICE_BUILD_TOKEN so Office can open the draft PR."))
+    opened = orchestra.add(office, "build", "Had PR", {"goal": "g", "write": ["office_os/agency/o.py"]}, ref="build:o:t")
+    store.update(opened["id"], lambda x: dict(x, status="done", pr={"number": 5}, output="Draft PR #5 opened"))
+    back = builder.requeue_waiting_for_token(office)
+    assert [b["id"] for b in back] == [j["id"]] and back[0]["status"] == "queued"
+    assert store.get(opened["id"])["status"] == "done"
+    assert builder.requeue_waiting_for_token(office) == []  # it is queued now, so not picked twice

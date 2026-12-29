@@ -239,6 +239,8 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
             retry = str(e.get("OFFICE_RETRY_FAILED") or "").strip()
             if retry:  # failed builds whose test output names this go back with their kept files
                 builder.requeue_failed(settings, retry)
+            if "".join(str(e.get("OFFICE_BUILD_TOKEN") or "").split()):
+                builder.requeue_waiting_for_token(settings)  # passed builds that waited for the token
 
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy

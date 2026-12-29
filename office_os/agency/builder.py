@@ -659,3 +659,20 @@ def requeue_failed(settings, contains: str) -> List[Dict[str, Any]]:
             orchestra.log(settings, j, "queued", "back in the queue with its kept files")
     return out
 
+
+def requeue_waiting_for_token(settings) -> List[Dict[str, Any]]:
+    """Builds that passed while no GitHub token was set ended 'done' with their files kept and no PR.
+    Once the token is there, send them back so the kept-files path tests them again and opens the PR."""
+    from . import orchestra
+    store, out = orchestra._jobs(settings), []
+    for j in store.all():
+        p = j.get("partial") or {}
+        write = (j.get("inputs") or {}).get("write") or []
+        if (j.get("kind") == "build" and j.get("status") == "done" and not j.get("pr")
+                and "OFFICE_BUILD_TOKEN" in str(j.get("output", ""))
+                and write and all(w in (p.get("files") or {}) for w in write)):
+            out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", error="", tries=0,
+                                                            finished_at=None)))
+            orchestra.log(settings, j, "queued", "tests passed before the GitHub token was set; opening its PR now")
+    return out
+

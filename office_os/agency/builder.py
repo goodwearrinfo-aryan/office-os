@@ -346,7 +346,14 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             brain.idle = dict(brain.idle, hard=BUILD_LIMIT)
         passed = False
         lane: Dict[str, bool] = {}
-        for attempt in range(MAX_FIX_TRIES + 1):
+        if write and all(p in files for p in write):  # files kept from an earlier try: test them first
+            for p, text in files.items():
+                if not allowed(p, write):
+                    (root / p).parent.mkdir(parents=True, exist_ok=True)
+                    (root / p).write_text(text, encoding="utf-8")
+            passed, tail = run_tests(root, run=run)
+            say("running", f"{worker or model}: the kept files {'pass' if passed else 'still fail'} the tests")
+        for attempt in range(0 if passed else MAX_FIX_TRIES + 1):
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
@@ -632,3 +639,23 @@ def seed_from_repo(settings, env: Optional[Dict[str, str]] = None, get=None) -> 
     except Exception:  # nosec B110: no file, no network or bad JSON: nothing new to queue
         return []
     return seed(settings, [j for j in jobs if isinstance(j, dict)])
+
+
+def requeue_failed(settings, contains: str) -> List[Dict[str, Any]]:
+    """Send failed builds back to the queue with their kept files, when their last test output
+    contains `contains` (such as a test that failed for a reason now fixed). The next worker tests
+    the kept files first and asks a model only if they still fail."""
+    from . import orchestra
+    if not str(contains or "").strip():
+        return []
+    store, out = orchestra._jobs(settings), []
+    for j in store.all():
+        p = j.get("partial") or {}
+        write = (j.get("inputs") or {}).get("write") or []
+        if (j.get("kind") == "build" and j.get("status") == "failed" and contains in str(p.get("tail", ""))
+                and write and all(w in (p.get("files") or {}) for w in write)):
+            out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", error="", tries=0,
+                                                            finished_at=None)))
+            orchestra.log(settings, j, "queued", "back in the queue with its kept files")
+    return out
+

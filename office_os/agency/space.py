@@ -236,6 +236,9 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         if builds:
             from . import builder
             builder.seed(settings)  # the build plan, once: code, tests and a draft PR per job
+            retry = str(e.get("OFFICE_RETRY_FAILED") or "").strip()
+            if retry:  # failed builds whose test output names this go back with their kept files
+                builder.requeue_failed(settings, retry)
 
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy

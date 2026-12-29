@@ -128,6 +128,8 @@ def fetch_source(repo: str, ref: str, dest: Path, get=None) -> Path:
             fh = tar.extractfile(m)
             if fh is not None:
                 target.write_bytes(fh.read())
+                if m.mode & 0o100:  # keep scripts runnable: the repo's own tests check this
+                    target.chmod(0o755)
     return root
 
 

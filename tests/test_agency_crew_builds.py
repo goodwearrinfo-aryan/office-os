@@ -232,3 +232,16 @@ def test_a_wrong_import_rewrites_only_the_test():
     tail = "ImportError: cannot import name '_Swarm' from 'office_os.agency.swarm'"
     assert builder._failing(write, tail) == ["tests/test_agency_swarm.py"]
     assert builder._failing(write, "assert 1 == 2\n1 failed") == write
+
+
+def test_fetched_scripts_stay_runnable(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, mode in (("deploy/install.sh", 0o755), ("office_os/x.py", 0o644)):
+            info = tarfile.TarInfo(f"office-os-abc123/{name}")
+            info.size, info.mode = 3, mode
+            tar.addfile(info, io.BytesIO(b"x=1"))
+    root = builder.fetch_source("r/o", "main", tmp_path / "src", get=lambda url: buf.getvalue())
+    import os
+    assert os.access(root / "deploy/install.sh", os.X_OK)
+    assert not os.access(root / "office_os/x.py", os.X_OK)

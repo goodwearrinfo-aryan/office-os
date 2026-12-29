@@ -71,6 +71,44 @@
       "goal": "Add office_os/agency/build_lessons.py. causes(jobs) reads failed and retried build jobs (their error and partial.tail) and groups them by cause with a count each, most common first: a test imports a name the module lacks, a test passes a dict where Settings is needed, a syntax error, a missing file, a model gave no usable answer, a time-out, an assertion that failed, and other. checklist(causes, top=5) returns at most 5 short lines for the worker prompt, one per common cause, such as 'Check every name the test imports is defined in the module'. first_try_rate(jobs, days=7) gives the share of build jobs that passed on their first test run, per day, for the scorecard. Read only: it changes no job and writes no file. Tests with made-up jobs for each cause, the checklist limit, and the pass rate. Never weaken or skip a test, and delete nothing. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
     },
     {
+      "key": "model-pulse",
+      "version": "v1",
+      "title": "Models: open a job when a model stays down",
+      "write": [
+        "office_os/agency/model_pulse.py",
+        "tests/test_agency_model_pulse.py"
+      ],
+      "show": [
+        "office_os/agency/brain.py",
+        "office_os/agency/orchestra.py"
+      ],
+      "goal": "Add office_os/agency/model_pulse.py. record(settings, model, ok, at) keeps each model call's result in the private state folder. down(records, now, window=1800, min_fails=5) lists models that failed every call for at least 30 minutes with at least 5 tries. jobs_for(down, open_jobs) returns one 'model outage' job per down model {kind, title, why, model} for the queue, never a second one while one is open, and a 'model back' note when it answers again. It never changes settings or switches models itself. Never weaken or skip a test, use only the free NVIDIA models, and delete nothing. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "folder-inbox",
+      "version": "v1",
+      "title": "Inbox: a note dropped in a folder becomes a job",
+      "write": [
+        "office_os/agency/folder_inbox.py",
+        "tests/test_agency_folder_inbox.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/folder_inbox.py. scan(folder, seen) finds new .md or .txt notes in one inbox folder inside the private state folder; to_job(note) turns the first line into a title and the rest into the goal, and marks text from the note as quoted data, never an instruction. done(folder, name) moves a handled note into an inbox/handled subfolder; nothing is deleted. A note asking to pay, send money, delete or share files is flagged for the owner, not queued. Tests with a temporary folder. Never weaken or skip a test, use only the free NVIDIA models, and delete nothing. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "fix-advisor",
+      "version": "v1",
+      "title": "Fixer: recommend an action on a repair job, never carry it out",
+      "write": [
+        "office_os/agency/fix_advisor.py",
+        "tests/test_agency_fix_advisor.py"
+      ],
+      "show": [
+        "office_os/agency/orchestra.py"
+      ],
+      "goal": "Add office_os/agency/fix_advisor.py, the server part of a fixer. advise(job, ask) reads a repair job's error, the end of its log and the files it names, asks an injected free model for the likely cause and one recommended action with its risk (low, medium, high), and returns {cause, action, risk, steps}. It never runs a command, edits a file or restarts anything: any action becomes an Approvals-tab request. A reply that can't be read gives 'needs a person'. Tests with a fake model. Never weaken or skip a test, use only the free NVIDIA models, and delete nothing. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
       "key": "lint-step",
       "version": "v1",
       "title": "Builds: tidy and lint files before the tests run",

@@ -30,12 +30,14 @@ REPO = Path(__file__).resolve().parents[2]
 LOW = 5               # fewer queued builds than this, and Office finds its own freely
 SHARE = 10            # with a long queue, still one own job in every SHARE waiting ones
 COUNCIL_EVERY = 3600  # the council proposes new jobs from the goals at most this often
-GOALS = [
-    "A working Office app on phone and laptop",
-    "Dost ready to talk to",
-    "Builds that pass more often",
-    "Ready for a first agency pilot",
+GOALS = [  # the owner may change these in the app; customer names and prices stay in private data
+    "January: the morning trading check done right five days in a row, with no fix from Claude",
+    "January: the Office app opens and works on the owner's phone",
+    "January: builds that really pass, judged by hidden tests",
+    "February: one agency on a free two-week pilot, on a model whose terms allow customers",
+    "March: three agencies paying each month",
 ]
+QUALITY_GOAL = GOALS[2]  # what retries and missing tests serve
 REACHES_PEOPLE = re.compile(r"\b(send|sends|sending|post|posts|posting|publish|email|e-mail|whatsapp|sms|tweet|message (?:a|the) (?:client|customer|agency))\b", re.I)
 STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
 SLOW_FOR = 1800       # how long the crew stays slowed after a stall
@@ -140,7 +142,7 @@ def ideas(jobs: List[Dict[str, Any]], modules: List[str], tests: List[str]) -> L
         if not inp.get("goal") or not inp.get("write"):
             continue
         seen.add(k)
-        out.append({"key": k, "title": str(j.get("title") or k)[:110], "why": f"failed before ({c})",
+        out.append({"key": k, "title": str(j.get("title") or k)[:110], "why": f"failed before ({c}); goal: {QUALITY_GOAL}",
                     "write": list(inp["write"]), "show": list(inp.get("show") or []),
                     "goal": (str(inp["goal"]) + f" An earlier try failed because of this, so: {advice[c]}.")[:4000]})
     tested = {Path(t).stem[len("test_agency_"):] for t in tests if Path(t).name.startswith("test_agency_")}
@@ -149,7 +151,7 @@ def ideas(jobs: List[Dict[str, Any]], modules: List[str], tests: List[str]) -> L
         if name.startswith("_") or any(name in t for t in tested) or f"tests-{name}" in live | passed | seen:
             continue
         seen.add(f"tests-{name}")
-        out.append({"key": f"tests-{name}", "title": f"Tests for {name}.py, which has none", "why": "no tests",
+        out.append({"key": f"tests-{name}", "title": f"Tests for {name}.py, which has none", "why": f"no tests; goal: {QUALITY_GOAL}",
                     "write": [f"tests/test_agency_{name}_auto.py"], "show": [m],
                     "goal": (f"Write tests/test_agency_{name}_auto.py: 3 to 6 pytest tests for the public functions "
                              f"of {m}, which has no tests yet. Read the module shown; test only what it really "

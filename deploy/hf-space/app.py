@@ -441,4 +441,7 @@ if __name__ == "__main__":
     demo.launch(allowed_paths=[EDITOR], pwa=True, css=CSS, prevent_thread_lock=True)
     # Dost's chat page and API on the same server, at /dost; the owner's own while the Space is private
     space_dost.start(demo.app, S, after=lambda reason: SYNC.push(reason))
+    # The Office app at /app/, under the same rule
+    from office_os import space_app
+    space_app.start(demo.app, S)
     demo.block_thread()

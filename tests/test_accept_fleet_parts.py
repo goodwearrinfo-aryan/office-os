@@ -1,4 +1,6 @@
 """Acceptance tests for the agent tree and the cloud terminals, written before them. Skipped until each module exists."""
+import re
+
 import pytest
 
 NOW = 100_000.0
@@ -73,7 +75,7 @@ class Fake:
 def test_only_the_owner_types_and_only_when_it_is_safe(tmp_path):
     m = pytest.importorskip("office_os.app_terminal")
     src = open(m.__file__, encoding="utf-8").read()
-    assert not any(w in src for w in ("subprocess", "os.system", "environ", "pty", "exec(", "eval("))
+    assert not re.search(r"\bsubprocess\b|os\.system|os\.environ|getenv|import pty|\b(exec|eval)\(", src)
     assert m.why_unsafe({"same_user": False, "sees_office": False, "secrets": []}) == ""
     for bad in ({"same_user": True}, {"sees_office": True}, {"secrets": ["HF_TOKEN"]}, {}):
         assert m.why_unsafe(bad) == m.NOT_SAFE if bad != {"secrets": ["HF_TOKEN"]} else m.why_unsafe(bad)

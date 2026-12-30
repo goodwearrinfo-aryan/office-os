@@ -145,6 +145,10 @@ def _why(jobs: Iterable[Dict[str, Any]], d: str, team: str) -> str:
     start, end = _span(d)
     ended = [j for j in jobs if j.get("kind") == "build" and start <= float(j.get("finished_at") or 0) < end]
     failed = [j for j in ended if j.get("status") == "failed"]
+    if team in ("Product", "Growth"):
+        mine = [j for j in ended if team_of(j) == team]
+        bad = [j for j in mine if j.get("status") == "failed"]
+        return f"{len(mine)} of its builds ended, {len(bad)} failed; {len(ended)} builds ended in all"
     if team in ("Quality", "Engineering") and failed:
         causes: Dict[str, int] = {}
         for j in failed:

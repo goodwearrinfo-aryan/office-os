@@ -1,4 +1,4 @@
-"""Mission control as a live map, and the Terminals screen: sample data, acts, words and lights. Fixed; skipped until written."""
+"""Mission control (its map and its bars) and the Terminals screen: sample data, acts, words and lights. Fixed; skipped until written."""
 import json
 import re
 import pytest
@@ -23,14 +23,18 @@ T1 = {"id": 4, "name": "Nemo 1", "title": "Match", "state": "running", "lines": 
 T2 = dict(T1, id=5, state="restarted", missed=0, cut=False)
 SHUT = {"terminals": [T1, T2], "why_not": "The free cloud machine can't keep a typed terminal apart from Office yet."}
 R = [  # screen, data, ui, acts offered, acts never offered, words, how many elements carry each class
-    ("control", D, U, "view|orbit view|list fit zoom|in zoom|out freeze team|Quality agent|agent:Nemo 1 agent|try:4:1 gate only|need find", "unfreeze open",
-     "2 workers, 1 working;Running tests;40 passed;On your Mac;Not connected;GST table;8:08 PM;1 waiting", {"fc": 3, "on": 2, "need": 1, "lead": 1, "fbox": 1}),
-    ("control", D, dict(U, picked="agent:Nemo 1"), "open|agent:Nemo 1 close", "", "Match <b>;1 min", {"sel": 1, "fpanel": 1}),
-    ("control", D, dict(U, find="glm"), "agent|agent:GLM 1", "", "", {"dim": 2}),
-    ("control", D, dict(U, only="need"), "only|all", "", "", {"dim": 2}),
-    ("control", QUIET, U, "agent|agent:Nemo 1", "gate", "Nothing is running right now.", {"on": 0, "need": 0, "gone": 1}),
-    ("control", dict(D, frozen=True), U, "unfreeze", "freeze", "Everyone has stopped. Nothing was lost.", {"on": 0}),
-    ("control", D, dict(U, view="list"), "view|tree agent|agent:Nemo 1", "zoom fit", "Quality;Nemo 1;Match <b>;Not connected", {"fc": 0}),
+    ("map", D, U, "team|Quality agent|agent:Nemo 1 agent|try:4:1 agent|mac gate", "view freeze open",
+     "2 workers, 1 working;Running tests;40 passed;On your Mac;Not connected;1 waiting", {"fc": 3, "on": 2, "need": 1, "lead": 1, "fbox": 1}),
+    ("map", D, dict(U, picked="agent:Nemo 1"), "", "", "Match <b>", {"sel": 1}),
+    ("map", D, dict(U, find="glm"), "agent|agent:GLM 1", "", "", {"dim": 2}),
+    ("map", D, dict(U, only="need"), "", "", "", {"dim": 2}),
+    ("map", QUIET, U, "agent|agent:Nemo 1", "gate", "", {"on": 0, "need": 0, "gone": 1}),
+    ("map", dict(D, frozen=True), U, "", "", "", {"on": 0}),
+    ("control", D, U, "view|orbit view|list fit zoom|in zoom|out freeze only|need find", "unfreeze open agent", "GST table;8:08 PM", {"fc": 0}),
+    ("control", D, dict(U, picked="agent:Nemo 1"), "open|agent:Nemo 1 close", "", "Match <b>;1 min", {"fpanel": 1}),
+    ("control", QUIET, U, "only|all", "", "Nothing is running right now.", {}),
+    ("control", dict(D, frozen=True), U, "unfreeze", "freeze", "Everyone has stopped. Nothing was lost.", {}),
+    ("control", D, dict(U, view="list"), "view|tree agent|agent:Nemo 1", "zoom fit", "Quality;Nemo 1;Match <b>;Not connected", {}),
     ("terminals", SHUT, {"open": None}, "open|4 open|5 stop|4 pause|4", "new type take stop|5", "$ pytest <i>;2 new lines;" + SHUT["why_not"]
      + ";The cloud machine restarted, so this one ended. Its log is kept.", {"term": 2, "cursor": 1}),
     ("terminals", SHUT, {"open": 4}, "close tell|4 stop|4 pause|4", "type take open|5", "Older lines are in the job's log;40 passed", {"term": 1}),

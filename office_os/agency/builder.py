@@ -110,6 +110,7 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
     text = got.get(path) or _only_code(answer)
     if not text:
         return {"ok": None, "note": "no hidden tests written"}
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
     (root / path).write_text(text, encoding="utf-8")
     try:
         ok, tail = run_tests(root, run=run)

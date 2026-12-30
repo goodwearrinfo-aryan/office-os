@@ -95,6 +95,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("approvers"); p.add_argument("--port", type=int, default=4791)
     p.add_argument("--host", default="127.0.0.1")
     sub.add_parser("notify")
+    p = sub.add_parser("build-rates", help="how many build jobs passed, and how many on the first try")
+    p.add_argument("--hours", type=float, default=0, help="only jobs that finished in the last N hours")
     p = sub.add_parser("calls-webhook", help="answer phone calls from Twilio (needs its env vars)")
     p.add_argument("--port", type=int, default=4792); p.add_argument("--host", default="127.0.0.1")
     p = sub.add_parser("compare-all", help="score every piece and re-read the agencies' pages")
@@ -117,7 +119,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     s = config.load()
     who = os.environ.get("USER", "owner") + "@cli"
     try:
-        if args.cmd == "checks":
+        if args.cmd == "build-rates":
+            import time as _time
+            from . import orchestra, smart
+            since = _time.time() - args.hours * 3600 if args.hours else 0.0
+            _print(smart.pass_rates(orchestra._jobs(s).all(), since=since))
+        elif args.cmd == "checks":
             _print(checks.listing(s, args.status))
         elif args.cmd == "decide":
             _print(checks.decide(s, args.id, args.verb == "approve", args.said, who))

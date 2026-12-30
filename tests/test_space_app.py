@@ -167,3 +167,23 @@ def test_terminals_show_what_workers_write_and_nothing_secret(office, monkeypatc
     got = space_app.terminals(office, now=now)
     assert [(t["id"], t["state"]) for t in got["terminals"]] == [(4, "running"), (3, "restarted"), (2, "finished")]
     assert "nvapi" not in str(got) and "secret goal" not in str(got) and "isn't open yet" in got["why_not"]
+
+
+def test_a_press_is_saved_after_the_answer_and_a_look_is_not(office):
+    pytest.importorskip("httpx")
+    applications = pytest.importorskip("starlette.applications")
+    from starlette.testclient import TestClient
+    saved = []
+    app = applications.Starlette()
+    space_app.start(app, office, privacy(), after=saved.append)
+    page = TestClient(app)
+    assert page.get("/app/api/app/settings").status_code == 200 and saved == []
+    assert page.post("/app/api/app/do", json={"act": "freeze"}).status_code == 200
+    assert saved == ["app"]
+    assert page.post("/app/api/app/do", json={"act": "nonsense"}).status_code == 404
+    assert saved == ["app"]
+
+
+def test_the_install_file_is_fetched_with_the_owners_sign_in(office):
+    page = call(office, "GET", "")[1].decode()
+    assert '<link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">' in page

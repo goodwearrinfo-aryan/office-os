@@ -443,5 +443,5 @@ if __name__ == "__main__":
     space_dost.start(demo.app, S, after=lambda reason: SYNC.push(reason))
     # The Office app at /app/, under the same rule
     from office_os import space_app
-    space_app.start(demo.app, S)
+    space_app.start(demo.app, S, after=lambda reason: SYNC.push(reason))
     demo.block_thread()

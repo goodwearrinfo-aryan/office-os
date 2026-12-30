@@ -35,7 +35,7 @@ def _head(title: str) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
         f"<title>{title}</title>",
         '<link rel="stylesheet" href="layout.css">',
-        '<link rel="manifest" href="app.webmanifest">',
+        '<link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">',
         '<link rel="icon" href="icon.svg">',
         "</head>",
     ])

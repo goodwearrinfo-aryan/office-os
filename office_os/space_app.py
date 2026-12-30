@@ -376,8 +376,18 @@ def handle(settings: Settings, method: str, path: str, raw: bytes, headers: Dict
         return 409, JSON, json.dumps({"error": words}).encode(), {"Cache-Control": "no-store"}
 
 
-def add_routes(app: Any, settings: Settings, privacy: Optional[space_dost.Privacy] = None) -> None:
+def keep(settings: Settings, after: Callable[[str], Any]) -> None:
+    """Save what was just pressed: a free Space forgets its disk when it restarts."""
+    try:
+        space_dost.snapshot(settings)
+    finally:
+        after("app")
+
+
+def add_routes(app: Any, settings: Settings, privacy: Optional[space_dost.Privacy] = None,
+               after: Optional[Callable[[str], Any]] = None) -> None:
     """Put the app's routes first on the Gradio app's own server."""
+    from starlette.background import BackgroundTask
     from starlette.concurrency import run_in_threadpool
     from starlette.requests import Request
     from starlette.responses import Response
@@ -388,13 +398,16 @@ def add_routes(app: Any, settings: Settings, privacy: Optional[space_dost.Privac
         raw = await request.body() if request.method == "POST" else b""
         status, kind, data, extra = await run_in_threadpool(
             handle, settings, request.method, request.url.path, raw, {k.lower(): v for k, v in request.headers.items()}, priv)
-        return Response(data, status_code=status, headers=dict(extra, **{"Content-Type": kind}))
+        # saved once the answer has gone out, so a press never waits for the upload
+        later = BackgroundTask(keep, settings, after) if after and request.method == "POST" and status == 200 else None
+        return Response(data, status_code=status, headers=dict(extra, **{"Content-Type": kind}), background=later)
 
     for r in reversed([Route("/app", endpoint, methods=["GET"]), Route("/app/", endpoint, methods=["GET"]),
                        Route("/app/{rest:path}", endpoint, methods=["GET", "POST"])]):
         app.router.routes.insert(0, r)
 
 
-def start(app: Any, settings: Settings, privacy: Optional[space_dost.Privacy] = None) -> None:
-    """Everything the app needs on the Space: its routes. Freeze is kept by Office itself."""
-    add_routes(app, settings, privacy)
+def start(app: Any, settings: Settings, privacy: Optional[space_dost.Privacy] = None,
+          after: Optional[Callable[[str], Any]] = None) -> None:
+    """Everything the app needs on the Space: its routes, and "after" to save each press."""
+    add_routes(app, settings, privacy, after)

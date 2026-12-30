@@ -290,7 +290,14 @@ class Loop:
                 self.pipelines()
             except Exception as exc:  # a broken pipeline never stops the crew
                 orchestra.log(self.s, {"kind": "pipeline"}, "failed", f"Scheduled pipelines: {type(exc).__name__}")
-        self.last = run(self.s, env=self.env)
+        from . import autonomy
+        if autonomy.frozen(self.s):  # Freeze: no new work of any kind starts
+            self.last = {"ran": 0, "frozen": True, "note": "Office is frozen."}
+            return self.last
+        if autonomy.slowed(self.s):  # the watchdog slowed things down after a stall
+            self.last = run(self.s, env=self.env, fast=1, hard=1)
+        else:
+            self.last = run(self.s, env=self.env)
         if self.after and self.last.get("ran"):
             try:
                 self.after(self.last)  # e.g. save the Space's state after work was done

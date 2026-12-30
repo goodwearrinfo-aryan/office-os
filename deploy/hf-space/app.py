@@ -438,7 +438,7 @@ with gr.Blocks(title="Office") as demo:
     gr.Button("Run due jobs", visible=False).click(run_jobs, None, jobs, api_name="run_jobs")
 
 if __name__ == "__main__":
-    demo.launch(allowed_paths=[EDITOR], pwa=True, css=CSS, prevent_thread_lock=True)
+    demo.launch(allowed_paths=[EDITOR], pwa=True, css=CSS, prevent_thread_lock=True, ssr_mode=False)
     # Dost's chat page and API on the same server, at /dost; the owner's own while the Space is private
     space_dost.start(demo.app, S, after=lambda reason: SYNC.push(reason))
     demo.block_thread()

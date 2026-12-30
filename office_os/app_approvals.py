@@ -1,4 +1,5 @@
 """Office approvals: cards, fingerprint, problem, and undo timing."""
+from __future__ import annotations
 import hashlib
 import json
 from typing import Any

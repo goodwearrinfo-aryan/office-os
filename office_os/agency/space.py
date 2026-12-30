@@ -262,6 +262,7 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
                 company.tick(settings, orchestra._jobs(settings).all(), autonomy.goals(settings),
                              practice=_practice_numbers(pstate))
                 start_practice(settings, dict(e))
+                start_repo_check(settings, dict(e))
             except Exception:  # nosec B110: a failed round of this never stops planning
                 pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds
@@ -336,6 +337,58 @@ def start_practice(settings, env: Optional[Dict[str, str]] = None, now: Optional
     _CREW["practice"] = t
     t.start()
     return t
+
+
+def start_repo_check(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None):
+    """From 6 am India time, once a day: the morning check of the public trading repos, in its
+    own thread so the build loop never waits on it. Off with OFFICE_REPO_CHECK=off."""
+    import os
+    import threading
+    import time as _time
+    from . import builder, repo_check
+    e = dict(os.environ if env is None else env)
+    if str(e.get("OFFICE_REPO_CHECK", "on")).strip().lower() in ("off", "0", "false", "no"):
+        return None
+    now = _time.time() if now is None else now
+    running = _CREW.get("repo_check")
+    if (running is not None and running.is_alive()) or repo_check.hour(now) < repo_check.START_H:
+        return None
+    if repo_check.day(now) in repo_check._load(settings):
+        return None
+    info: Dict[str, Dict[str, Any]] = {}
+
+    def about(repo: str) -> Dict[str, Any]:  # public repos: read without the token
+        if repo not in info:
+            info[repo] = builder.http("GET", f"{builder.API}/repos/{repo_check.OWNER}/{repo}") or {}
+        return info[repo]
+
+    def fetch(repo, dest):
+        return builder.fetch_source(f"{repo_check.OWNER}/{repo}", about(repo).get("default_branch") or "main", dest)
+
+    def last_commit(repo):
+        at = about(repo).get("pushed_at")
+        return _time.mktime(_time.strptime(at, "%Y-%m-%dT%H:%M:%SZ")) - _time.timezone if at else None
+
+    def go():
+        try:
+            entry = repo_check.run_morning(settings, fetch, lambda r: builder.run_tests(r, limit=repo_check.TEST_LIMIT),
+                                           last_commit)
+            if entry:
+                from . import orchestra
+                orchestra.log(settings, {"id": 0, "title": "morning check", "kind": "repo-check"}, "done",
+                              repo_check.text(entry, repo_check.streak(settings)), "", "repo-check")
+        except Exception:  # nosec B110: the check never stops the build loop
+            pass
+    t = threading.Thread(target=go, name="office-repo-check", daemon=True)
+    _CREW["repo_check"] = t
+    t.start()
+    return t
+
+
+def repo_check_status(settings) -> Dict[str, Any]:
+    """For the app and Dost: the newest morning check of the trading repos, and the streak."""
+    from . import repo_check
+    return repo_check.latest(settings)
 
 
 def company_status(settings) -> Dict[str, Any]:

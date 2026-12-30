@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import hashlib
 import io
 import json
@@ -27,12 +28,16 @@ def make_release(folder: Path, version: str, extra: dict | None = None) -> Path:
     out = folder / f"office-{version}.tar.gz"
     files = {f"office-{version}/VERSION": version, f"office-{version}/brain/run.py": "print(1)\n"}
     files.update(extra or {})
-    with tarfile.open(out, "w:gz") as tar:
+    # the same release always gives the same bytes: a gzip header records the time it was
+    # written, so a release written again a second later would fail its own checksum
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
         for name, text in files.items():
             data = text.encode()
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
+    out.write_bytes(gzip.compress(raw.getvalue(), mtime=0))
     return out
 
 

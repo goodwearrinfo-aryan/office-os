@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dost</title>
+<meta name="theme-color" content="#2f6fd1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dost">
+<link rel="manifest" id="app-manifest" href="/dost/app.webmanifest">
+<link rel="apple-touch-icon" id="app-icon" href="/dost/icon-180.png">
+<style>
+  :root { color-scheme: light dark; --muted: #888; --line: #8884; --me: #2f6fd122; --dost: #8881; --ask: #d0912a33; }
+  body { font: 15px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 720px; padding: 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  #log { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 90px; }
+  .msg { padding: 8px 12px; border-radius: 14px; max-width: 85%; white-space: pre-wrap; }
+  .me { align-self: flex-end; background: var(--me); }
+  .dost { align-self: flex-start; background: var(--dost); }
+  .note { align-self: flex-start; background: var(--ask); }
+  .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .buttons button { border-radius: 12px; border: 1px solid var(--line); padding: 3px 10px; background: none; }
+  form#say { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); display: flex; gap: 8px;
+             max-width: 720px; margin: 0 auto; background: Canvas; border-top: 1px solid var(--line); }
+  #drafts-box { margin-top: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  .card .title { font-weight: 600; }
+  .card textarea { width: 100%; box-sizing: border-box; min-height: 120px; font: inherit; margin-top: 6px;
+                   padding: 6px; border-radius: 8px; border: 1px solid var(--line); }
+  .card button.primary { font-weight: 600; }
+  #tasks-box details { margin: 6px 0; }
+  #tasks-box summary { font-weight: 600; cursor: pointer; }
+  .task { border-top: 1px solid var(--line); padding: 6px 0; }
+  .task:first-of-type { border-top: none; }
+  .line { border-top: 1px solid var(--line); padding: 6px 0; }
+  #memory-box input.fix { width: 100%; box-sizing: border-box; font: inherit; padding: 4px; margin-top: 4px; }
+  code.fix { display: block; white-space: pre-wrap; word-break: break-all; font: 12px ui-monospace, monospace;
+             background: var(--dost); padding: 6px 8px; border-radius: 8px; margin-top: 4px; }
+  #doc-view { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  #doc-view h3 { margin: 10px 0 4px; font-size: 15px; }
+  #doc-view table { border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
+  #doc-view td, #doc-view th { border: 1px solid var(--line); padding: 3px 6px; text-align: left; }
+  #text { flex: 1; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<h1>Dost</h1>
+<div class="muted" id="stamp">loading…</div>
+<form id="token-form" hidden style="margin-top:10px">
+  <span class="muted">Talking to Dost needs a token with the approve scope, because your messages are your own words.</span>
+  <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:240px"> <button>Use token</button>
+</form>
+<section id="today-box" hidden>
+  <details id="today-details" open>
+    <summary style="font-weight:600;cursor:pointer" id="today-summary">Today</summary>
+    <div class="msg note" id="today" style="max-width:100%;margin-top:6px"></div>
+  </details>
+</section>
+<section id="week-box">
+  <details id="week-details">
+    <summary style="font-weight:600;cursor:pointer" id="week-summary">Your week</summary>
+    <div class="buttons">
+      <button type="button" data-days="7" disabled>Last 7 days</button>
+      <button type="button" data-days="30">Last 30 days</button>
+    </div>
+    <div class="msg note" id="week" style="max-width:100%;margin-top:6px"></div>
+  </details>
+</section>
+<form id="search-form" class="buttons" style="margin-top:10px">
+  <input id="search-q" placeholder="Search tasks, drafts, memory and chat" maxlength="200" style="flex:1;min-width:180px">
+  <button>Search</button>
+</form>
+<div id="search-results"></div>
+<section id="tasks-box" hidden>
+  <h2 style="font-size:16px;margin:12px 0 0">Your tasks</h2>
+  <div id="tasks"></div>
+</section>
+<section id="drafts-box" hidden>
+  <h2 style="font-size:16px;margin:0">Waiting for your yes</h2>
+  <div class="muted">Approving records your yes on exactly these words. Nothing is sent from this page.</div>
+  <div id="drafts"></div>
+</section>
+<section id="docs-box" hidden>
+  <details>
+    <summary style="font-weight:600;cursor:pointer" id="docs-summary">Pages and tables Dost wrote</summary>
+    <div id="docs"></div>
+    <div id="doc-view" hidden></div>
+  </details>
+</section>
+<section id="sched-box">
+  <details id="sched-details">
+    <summary style="font-weight:600;cursor:pointer" id="sched-summary">Reminders and scheduled tasks</summary>
+    <form id="remind-form" class="buttons">
+      <input id="remind-text" placeholder="Remind me to…" maxlength="1000" style="flex:2;min-width:160px">
+      <input id="remind-when" placeholder="in 2h, 09:00, 2026-12-26 09:00" maxlength="40" style="flex:1;min-width:120px">
+      <button>Add reminder</button>
+    </form>
+    <div class="muted" id="remind-note"></div>
+    <div id="sched"></div>
+  </details>
+</section>
+<section id="handoff-box">
+  <details>
+    <summary style="font-weight:600;cursor:pointer">How much Dost takes on</summary>
+    <div class="muted">For each kind of task: you keep it, Dost drafts it for you, or Dost just does it. At every
+      level a message in your name still waits for your yes, and paying, signing, accepting terms and deleting stay yours.</div>
+    <div id="handoff"></div>
+    <form id="handoff-form" class="buttons">
+      <input id="handoff-kind" placeholder="A kind of task, like calendar or invoices" maxlength="40" style="flex:1;min-width:160px">
+      <button type="button" data-level="keep">Keep it</button>
+      <button type="button" data-level="draft">Draft it for me</button>
+      <button type="button" data-level="do">Just do it</button>
+    </form>
+    <div class="muted" id="handoff-note"></div>
+  </details>
+</section>
+<section id="setup-box" hidden>
+  <details id="setup-details">
+    <summary style="font-weight:600;cursor:pointer" id="setup-summary">Setup</summary>
+    <div class="muted">What Dost needs on the Mac mini to run fully. Each step runs on your Mac, not from this page.</div>
+    <div id="setup"></div>
+  </details>
+</section>
+<section id="memory-box" hidden>
+  <details id="memory-details">
+    <summary style="font-weight:600;cursor:pointer">What Dost knows about you</summary>
+    <div class="muted">Each line says whether you told Dost or it guessed, and why. Rules only ever come from you.</div>
+    <div id="memory"></div>
+  </details>
+</section>
+<div class="muted" id="voice-row" hidden style="margin-top:10px">
+  <label><input type="checkbox" id="speak"> Read Dost's replies aloud</label>
+  <span id="voice-note"></span>
+</div>
+<div id="log"></div>
+<form id="say"><button type="button" id="mic" hidden title="Talk to Dost">🎤</button><input id="text" placeholder="Message Dost" autocomplete="off" maxlength="2000"><button>Send</button></form>
+
+<script>
+"use strict";
+// Text only: nothing from Dost or the office is ever put on the page as markup.
+const $ = (id) => document.getElementById(id);
+const BASE = (location.pathname.match(/^\/t\/[a-z0-9-]+/) || [""])[0];
+// On a tenant's page the app's manifest and icon live under its own prefix, so it installs as its own app.
+if (BASE) { $("app-manifest").href = BASE + "/dost/app.webmanifest"; $("app-icon").href = BASE + "/dost/icon-180.png"; }
+function headers() { const t = sessionStorage.getItem("oos-token" + BASE); return t ? { Authorization: "Bearer " + t } : {}; }
+async function call(method, path, body) {
+  const opts = { method, cache: "no-store", headers: Object.assign({ "Content-Type": "application/json" }, headers()) };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const r = await fetch(BASE + path, opts);
+  if (r.status === 401 || r.status === 403) { $("token-form").hidden = false; throw new Error("needs a token"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || (path + " " + r.status));
+  return data;
+}
+function bubble(cls, text, buttons) {
+  const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text;
+  if (buttons && buttons.length) {
+    const row = document.createElement("div"); row.className = "buttons";
+    buttons.forEach((b) => { const x = document.createElement("button"); x.type = "button"; x.textContent = b;
+      x.addEventListener("click", () => send(b)); row.appendChild(x); });
+    d.appendChild(row);
+  }
+  $("log").appendChild(d); window.scrollTo(0, document.body.scrollHeight);
+}
+let shown = 0;
+async function history() {
+  const h = await call("GET", "/api/dost/chat?limit=40");
+  $("log").replaceChildren(); h.forEach((m) => bubble(m.role === "owner" ? "me" : "dost", m.text)); shown = h.length;
+}
+// Messages Dost queued for you (questions, drafts, reminders, the brief) show here, then count as delivered.
+async function inbox() {
+  const msgs = await call("GET", "/api/dost/outbox");
+  if (!msgs.length) return;
+  let ready = [];
+  try { ready = (await call("GET", "/api/dost/board?done_limit=0")).ready || []; } catch (e) {}
+  msgs.forEach((m) => {
+    const t = ready.find((x) => x.id === m.task_id && x.options && x.options.length);
+    bubble("note", m.text, ready.length === 1 && t ? t.options : []);
+  });
+  await call("POST", "/api/dost/outbox/ack", { ids: msgs.map((m) => m.id) });
+}
+// Drafts that wait for your yes: read them in full, change them, approve or decline.
+function div(cls, text) { const d = document.createElement("div"); if (cls) d.className = cls; if (text !== undefined) d.textContent = text; return d; }
+function draftCard(d) {
+  const card = div("card"); card.dataset.id = d.id;
+  card.appendChild(div("title", (d.task_title || d.task_id) + " · draft #" + d.id + " (" + d.kind + ")"));
+  card.appendChild(div("muted", "To: " + d.to_addr + (d.cc ? "   Cc: " + d.cc : "")));
+  if (d.subject) card.appendChild(div("muted", "Subject: " + d.subject));
+  const body = document.createElement("textarea"); body.value = d.body; body.maxLength = 20000; card.appendChild(body);
+  const note = div("muted"); const row = div("buttons");
+  const mk = (label, cls) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (cls) b.className = cls; row.appendChild(b); return b; };
+  const approve = mk("Approve", "primary"), save = mk("Save changes"), decline = mk("Decline");
+  save.disabled = true;
+  body.addEventListener("input", () => {
+    const changed = body.value !== d.body; card.dataset.dirty = changed ? "1" : "";
+    save.disabled = !changed; approve.disabled = changed;
+    note.textContent = changed ? "Save your changes first, then approve the new words." : "";
+  });
+  const act = async (fn) => {
+    [approve, save, decline].forEach((b) => (b.disabled = true));
+    try { note.textContent = await fn(); card.dataset.dirty = ""; setTimeout(drafts, 1500); }
+    catch (e) { note.textContent = "Not done: " + e.message; [approve, decline].forEach((b) => (b.disabled = false)); }
+  };
+  approve.addEventListener("click", () => act(async () => {
+    await call("POST", "/api/dost/drafts/" + d.id + "/approve", { owner_said: "Approved on the Dost page", revision: d.revision });
+    return "Approved. It goes out only through the office's own sender.";
+  }));
+  save.addEventListener("click", () => act(async () => {
+    await call("POST", "/api/dost/drafts/" + d.id + "/edit", { body: body.value });
+    return "Saved. Look it over once more, then approve.";
+  }));
+  decline.addEventListener("click", () => act(async () => {
+    await call("POST", "/api/dost/drafts/" + d.id + "/decline", { owner_said: "Declined on the Dost page" });
+    return "Declined. The text is kept on the task.";
+  }));
+  card.appendChild(row); card.appendChild(note);
+  return card;
+}
+async function drafts() {
+  if (document.querySelector('#drafts .card[data-dirty="1"]')) return;   // never throw away words being edited
+  const list = await call("GET", "/api/dost/drafts?status=waiting");
+  $("drafts").replaceChildren(...list.map(draftCard)); $("drafts-box").hidden = !list.length;
+}
+// The Tasks page: what needs you first, then the rest. A press is your own word on that task.
+const GROUPS = [["ready", "Ready for you", true], ["working", "Working", true], ["waiting", "Waiting on someone", false],
+  ["stopped", "Stopped", true], ["suggested", "Up next (suggested)", false], ["done", "Done", false]];
+function taskLine(t) {
+  if (t.state === "ready" && t.question) return t.question;
+  if (t.state === "ready" && t.proposed_done) return "Finished: " + (t.done_note || "ready to mark done");
+  if (t.state === "ready") return "Ready for you to look over";
+  if (t.state === "waiting") return "Waiting on " + (t.waiting_on || "someone") + (t.waiting_for ? " for " + t.waiting_for : "");
+  if (t.state === "stopped") return "Stopped: " + (t.blocked_reason || "no reason given");
+  if (t.state === "done") return t.done_note || "Done";
+  return t.next_step ? "Next: " + t.next_step : (t.description || "");
+}
+function taskRow(t) {
+  const row = div("task"); row.appendChild(div("title", t.title + (t.due_on ? "  · due " + t.due_on : "")));
+  row.appendChild(div("muted", taskLine(t)));
+  const note = div("muted"), btns = div("buttons");
+  const press = (label, path, body, after) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    b.addEventListener("click", async () => {
+      btns.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      try { await call("POST", "/api/dost/tasks/" + encodeURIComponent(t.id) + "/" + path, body); note.textContent = after; setTimeout(tasks, 1200); }
+      catch (e) { note.textContent = "Not done: " + e.message; btns.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+    });
+    btns.appendChild(b);
+  };
+  if (t.state === "ready" && t.question) (t.options || []).forEach((o) => press(o, "answer", { answer: o, owner_said: o }, "Got it: " + o));
+  if (t.state === "ready" && t.proposed_done) press("Mark done", "close", { owner_said: "Marked done on the Dost page" }, "Marked done.");
+  if (t.state === "suggested") press("Start", "resume", { what: "You added it on the Dost page" }, "Started.");
+  if (t.state === "done") press("Reopen", "reopen", { owner_said: "Reopened on the Dost page" }, "Reopened.");
+  if (btns.childNodes.length) row.appendChild(btns);
+  row.appendChild(note); return row;
+}
+async function tasks() {
+  const b = await call("GET", "/api/dost/board?done_limit=5");
+  const box = $("tasks"); const open = {};
+  box.querySelectorAll("details").forEach((d) => (open[d.dataset.state] = d.open));
+  const parts = GROUPS.filter(([k]) => (b[k] || []).length).map(([k, label, dflt]) => {
+    const d = document.createElement("details"); d.dataset.state = k; d.open = k in open ? open[k] : dflt;
+    const s = document.createElement("summary"); s.textContent = label + " (" + b[k].length + ")"; d.appendChild(s);
+    b[k].forEach((t) => d.appendChild(taskRow(t))); return d;
+  });
+  box.replaceChildren(...parts); $("tasks-box").hidden = !parts.length;
+}
+// Memory: what Dost knows, told or guessed. You confirm a guess, correct a line in your words, or forget it.
+const SECTION_NAMES = { rules: "Rules you gave", goals: "Goals", people: "People", projects: "Projects",
+  preferences: "How you like things", open_loops: "Open loops", notes: "Notes" };
+let memoryBusy = false;
+function memoryLine(m) {
+  const row = div("line"); row.appendChild(div("", m.text));
+  row.appendChild(div("muted", m.source === "told" ? "You told me" : "My guess" + (m.evidence ? ": " + m.evidence : "")));
+  const note = div("muted"), btns = div("buttons");
+  const post = async (path, body, after) => {
+    btns.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    try { await call("POST", "/api/dost/memory/" + m.id + "/" + path, body); note.textContent = after; memoryBusy = false; setTimeout(memory, 1200); }
+    catch (e) { note.textContent = "Not done: " + e.message; btns.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+  };
+  const mk = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", () => fn(b)); btns.appendChild(b); return b; };
+  if (m.source !== "told") mk("That's right", () => post("confirm", { owner_said: "That's right (on the Dost page)" }, "Thanks, now it's something you told me."));
+  mk("Correct", () => {
+    if (row.querySelector("input.fix")) return;
+    memoryBusy = true;
+    const fix = document.createElement("input"); fix.className = "fix"; fix.value = m.text; fix.maxLength = 1000;
+    const save = document.createElement("button"); save.type = "button"; save.textContent = "Save in my words";
+    save.addEventListener("click", () => { const t = fix.value.trim(); if (t.length < 2) return; post("correct", { text: t, owner_said: t }, "Got it: " + t); });
+    row.insertBefore(fix, btns); btns.appendChild(save); fix.focus();
+  });
+  mk("Forget", (b) => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Press again to forget for good"; return; }
+    post("forget", { owner_said: "Forget it (on the Dost page)" }, "Forgotten. Its words are gone.");
+  });
+  row.appendChild(btns); row.appendChild(note); return row;
+}
+async function memory() {
+  if (memoryBusy) return;                      // never throw away a correction being typed
+  const list = await call("GET", "/api/dost/memory");
+  const parts = [];
+  Object.keys(SECTION_NAMES).forEach((sec) => {
+    const mine = list.filter((m) => m.section === sec); if (!mine.length) return;
+    const h = div("title", SECTION_NAMES[sec]); h.style.marginTop = "8px"; parts.push(h);
+    mine.forEach((m) => parts.push(memoryLine(m)));
+  });
+  $("memory").replaceChildren(...parts); $("memory-box").hidden = !list.length;
+}
+// Reminders, scheduled tasks and watches: what's coming, with pause, resume, end and call off.
+function twoPress(b, label, fn) {
+  b.addEventListener("click", () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = label; return; }
+    fn();
+  });
+}
+function schedRow(title, line, actions) {
+  const row = div("line"); row.appendChild(div("", title)); row.appendChild(div("muted", line));
+  const btns = div("buttons"), note = div("muted");
+  actions.forEach(([label, sure, path]) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+    const go = async () => {
+      btns.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      try { await call("POST", path, {}); note.textContent = "Done."; setTimeout(schedules, 1000); }
+      catch (e) { note.textContent = "Not done: " + e.message; btns.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+    };
+    if (sure) twoPress(b, sure, go); else b.addEventListener("click", go);
+    btns.appendChild(b);
+  });
+  row.appendChild(btns); row.appendChild(note); return row;
+}
+async function schedules() {
+  const r = await call("GET", "/api/dost/routines");
+  const parts = [];
+  const head = (t) => { const h = div("title", t); h.style.marginTop = "8px"; parts.push(h); };
+  if (r.reminders.length) head("Reminders");
+  r.reminders.forEach((m) => parts.push(schedRow(m.text, "At " + (m.when || ""),
+    [["Call off", "Press again to call it off", "/api/dost/reminders/" + m.id + "/end"]])));
+  const routine = (x) => {
+    const when = x.state === "active" ? "Next: " + (x.next || "") : "Paused";
+    const what = x.kind === "watch" ? "Watching " + (x.watch_target || "") + " every " + x.schedule : x.schedule;
+    const acts = [x.state === "active" ? ["Pause", null, "/api/dost/routines/" + x.id + "/pause"]
+                                       : ["Resume", null, "/api/dost/routines/" + x.id + "/resume"],
+                  ["End", "Press again to end it for good", "/api/dost/routines/" + x.id + "/end"]];
+    parts.push(schedRow(x.name, what + " · " + when + (x.last_result ? " · Last: " + x.last_result : ""), acts));
+  };
+  if (r.scheduled.length) head("Scheduled tasks"); r.scheduled.forEach(routine);
+  if (r.watches.length) head("Watches"); r.watches.forEach(routine);
+  const n = r.reminders.length + r.scheduled.length + r.watches.length;
+  $("sched-summary").textContent = "Reminders and scheduled tasks" + (n ? " (" + n + ")" : "");
+  $("sched").replaceChildren(...parts);
+}
+$("remind-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("remind-text").value.trim(), when = $("remind-when").value.trim();
+  if (!text || !when) { $("remind-note").textContent = "Say what and when."; return; }
+  try {
+    const m = await call("POST", "/api/dost/reminders", { text, when });
+    $("remind-text").value = ""; $("remind-when").value = "";
+    $("remind-note").textContent = "I'll remind you " + (m.when ? "at " + m.when : "then") + ".";
+    schedules();
+  } catch (e) { $("remind-note").textContent = "Not added: " + e.message; }
+});
+// Today: the brief, written by code from what's on the board, the same one the morning message carries.
+async function today() {
+  const b = await call("GET", "/api/dost/brief");
+  $("today").textContent = b.text || "Nothing to report.";
+  $("today-summary").textContent = "Today" + (b.asks ? " · " + b.asks + (b.asks === 1 ? " thing needs" : " things need") + " you" : "");
+  $("today-box").hidden = false;
+}
+// Search across tasks, their timelines, drafts, memory and chat, newest first.
+const WHERE = { task: "Task", timeline: "On a task", draft: "Draft", memory: "Memory", chat: "Chat" };
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return new Date(ts * 1000).toLocaleDateString();
+}
+$("search-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const q = $("search-q").value.trim(), box = $("search-results");
+  if (q.length < 2) { box.replaceChildren(div("muted", "Type at least 2 letters.")); return; }
+  try {
+    const hits = await call("GET", "/api/dost/search?q=" + encodeURIComponent(q));
+    if (!hits.length) { box.replaceChildren(div("muted", "Nothing found for " + q + ".")); return; }
+    box.replaceChildren(...hits.map((h) => {
+      const row = div("line");
+      row.appendChild(div("title", (WHERE[h.where] || h.where) + ": " + (h.title || "")));
+      row.appendChild(div("", h.text || ""));
+      if (h.ts) row.appendChild(div("muted", ago(h.ts)));
+      return row;
+    }));
+  } catch (e) { box.replaceChildren(div("muted", "Search didn't work: " + e.message)); }
+});
+// Trust in stages: per kind of task, keep / draft / do. Each press is his own word for that kind.
+const LEVEL_WORDS = { keep: "Keep it", draft: "Draft it for me", do: "Just do it" };
+async function setLevel(kind, level, note) {
+  const r = await call("POST", "/api/dost/handoff",
+    { kind, level, owner_said: LEVEL_WORDS[level] + " (on the Dost page)" });
+  note.textContent = r.kind + ": " + r.means + ".";
+  handoff();
+}
+async function handoff() {
+  const rows = await call("GET", "/api/dost/handoff");
+  $("handoff").replaceChildren(...rows.map((h) => {
+    const row = div("line"); row.appendChild(div("title", h.kind));
+    const btns = div("buttons"), note = div("muted");
+    Object.keys(LEVEL_WORDS).forEach((lv) => {
+      const b = document.createElement("button"); b.type = "button";
+      b.textContent = (lv === h.level ? "✓ " : "") + LEVEL_WORDS[lv]; b.disabled = lv === h.level;
+      b.addEventListener("click", () => setLevel(h.kind, lv, note).catch((e) => (note.textContent = "Not changed: " + e.message)));
+      btns.appendChild(b);
+    });
+    row.appendChild(btns); row.appendChild(note); return row;
+  }));
+}
+$("handoff-form").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+  const kind = $("handoff-kind").value.trim();
+  if (kind.length < 2) { $("handoff-note").textContent = "Name the kind of task first."; return; }
+  setLevel(kind, b.dataset.level, $("handoff-note")).then(() => ($("handoff-kind").value = ""))
+    .catch((e) => ($("handoff-note").textContent = "Not changed: " + e.message));
+}));
+// Setup: Dost's own checks (NIM key, time zone, timer, browser...), each with the step that fixes it.
+let setupOpened = false;
+async function setup() {
+  const r = await call("GET", "/api/dost/doctor");
+  const todo = r.checks.filter((c) => c.level !== "ok");
+  $("setup-summary").textContent = todo.length ? "Setup: " + todo.length + (todo.length === 1 ? " thing" : " things") + " to finish" : "Setup: all set";
+  if (todo.length && !setupOpened) { $("setup-details").open = true; setupOpened = true; }
+  $("setup").replaceChildren(...r.checks.map((c) => {
+    const row = div("line");
+    row.appendChild(div("title", (c.level === "ok" ? "✓ " : c.level === "fail" ? "✗ " : "! ") + c.name.replace(/_/g, " ")));
+    row.appendChild(div("muted", c.detail));
+    if (c.fix) {
+      const code = document.createElement("code"); code.className = "fix"; code.textContent = c.fix; row.appendChild(code);
+      if (navigator.clipboard) {
+        const b = document.createElement("button"); b.type = "button"; b.textContent = "Copy";
+        b.addEventListener("click", () => navigator.clipboard.writeText(c.fix).then(() => (b.textContent = "Copied")));
+        const btns = div("buttons"); btns.appendChild(b); row.appendChild(btns);
+      }
+    }
+    return row;
+  }));
+  $("setup-box").hidden = false;
+}
+// Documents: pages (markdown) and tables (csv) Dost wrote on tasks, read on the page as text.
+function el(tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
+function csvRows(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function renderDoc(name, text) {
+  const box = $("doc-view"); const parts = [div("title", name)];
+  if (name.endsWith(".csv")) {
+    const rows = csvRows(text), table = el("table");
+    rows.forEach((r, i) => { const tr = el("tr"); r.forEach((c) => tr.appendChild(el(i ? "td" : "th", c))); table.appendChild(tr); });
+    parts.push(table);
+  } else {
+    let list = null;
+    text.split("\n").forEach((line) => {
+      const t = line.trim();
+      if (/^[-*] /.test(t)) { if (!list) { list = el("ul"); parts.push(list); } list.appendChild(el("li", t.slice(2))); return; }
+      list = null;
+      if (!t) return;
+      if (/^#{1,6} /.test(t)) parts.push(el("h3", t.replace(/^#+ /, "")));
+      else parts.push(el("p", t));
+    });
+  }
+  const close = el("button", "Close"); close.type = "button";
+  close.addEventListener("click", () => { box.hidden = true; box.replaceChildren(); });
+  parts.push(close);
+  box.replaceChildren(...parts); box.hidden = false;
+}
+async function docs() {
+  const list = await call("GET", "/api/dost/docs");
+  $("docs-summary").textContent = "Pages and tables Dost wrote" + (list.length ? " (" + list.length + ")" : "");
+  $("docs").replaceChildren(...list.slice(0, 30).map((d) => {
+    const row = div("line"); row.appendChild(div("", d.name));
+    row.appendChild(div("muted", (d.name.endsWith(".csv") ? "Table" : "Page") + " · " + Math.max(1, Math.round(d.bytes / 1024)) + " KB"));
+    const b = el("button", "Read"); b.type = "button";
+    b.addEventListener("click", async () => {
+      try { const r = await call("GET", "/api/dost/docs/" + encodeURIComponent(d.name)); renderDoc(r.name, r.text); }
+      catch (e) { b.textContent = "Couldn't open: " + e.message; }
+    });
+    const btns = div("buttons"); btns.appendChild(b); row.appendChild(btns); return row;
+  }));
+  $("docs-box").hidden = !list.length;
+}
+// Your week: the weekly review, written by code (what got done, what still needs you, what stalled,
+// drafts decided, schedules and model use). Reading it here queues nothing.
+let weekDays = 7;
+async function week() {
+  const r = await call("GET", "/api/dost/review?days=" + weekDays);
+  $("week").textContent = r.text;
+  $("week-summary").textContent = "Your " + (weekDays === 7 ? "week" : "last 30 days") + " · " + r.done + " done" +
+    (r.need_you ? ", " + r.need_you + " need you" : "");
+}
+$("week-box").querySelectorAll("button[data-days]").forEach((b) => b.addEventListener("click", () => {
+  weekDays = Number(b.dataset.days);
+  $("week-box").querySelectorAll("button[data-days]").forEach((x) => (x.disabled = x === b));
+  week().catch((e) => ($("week").textContent = "Couldn't load: " + e.message));
+}));
+// Voice: talk to Dost with the mic, and have its replies read aloud. Both use the browser's own speech
+// features and are off until pressed; what's heard is put in the box to check before it's sent.
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+if (Rec) {
+  $("mic").hidden = false;
+  $("mic").addEventListener("click", () => {
+    if (listening) { rec.stop(); return; }
+    rec = new Rec(); rec.lang = localStorage.getItem("dost-voice-lang") || "en-IN"; rec.interimResults = true;
+    rec.onresult = (ev) => { $("text").value = Array.from(ev.results).map((r) => r[0].transcript).join(" "); };
+    rec.onerror = (ev) => { $("voice-note").textContent = "Mic: " + ev.error; };
+    rec.onend = () => { listening = false; $("mic").textContent = "🎤"; $("text").focus(); };
+    listening = true; $("mic").textContent = "■"; $("voice-note").textContent = "Listening… check the words, then Send.";
+    rec.start();
+  });
+}
+if (window.speechSynthesis) {
+  $("voice-row").hidden = false;
+  $("speak").checked = localStorage.getItem("dost-speak") === "1";
+  $("speak").addEventListener("change", () => {
+    localStorage.setItem("dost-speak", $("speak").checked ? "1" : "0");
+    if (!$("speak").checked) speechSynthesis.cancel();
+  });
+}
+function speak(text) {
+  if (!window.speechSynthesis || !$("speak").checked || !text) return;
+  const u = new SpeechSynthesisUtterance(String(text).slice(0, 1500)); u.lang = "en-IN";
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+async function send(text) {
+  text = String(text || "").trim(); if (!text) return;
+  bubble("me", text); $("text").value = "";
+  try { const r = await call("POST", "/api/dost/say", { text }); bubble("dost", r.reply); speak(r.reply); }
+  catch (e) { bubble("dost", "Not sent: " + e.message); }
+}
+async function refresh() {
+  try { if (!shown) await history(); await inbox(); await today(); await week(); await tasks(); await drafts(); await memory(); await schedules(); await handoff(); await setup(); await docs(); $("stamp").textContent = "Up to date · " + new Date().toLocaleTimeString(); }
+  catch (e) { $("stamp").textContent = e.message; }
+}
+$("say").addEventListener("submit", (ev) => { ev.preventDefault(); send($("text").value); });
+$("token-form").addEventListener("submit", (ev) => {
+  ev.preventDefault(); const t = $("token").value.trim(); if (!t) return;
+  sessionStorage.setItem("oos-token" + BASE, t); $("token").value = ""; $("token-form").hidden = true; shown = 0; refresh();
+});
+refresh(); setInterval(refresh, 30000);
+</script>
+</body>
+</html>

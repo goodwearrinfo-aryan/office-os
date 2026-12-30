@@ -66,7 +66,8 @@ def test_no_personal_paths_in_the_repo():
 
 
 def test_package_and_image_leave_owner_helpers_out():
-    assert 'packages = ["office_os"]' in (ROOT / "pyproject.toml").read_text()
+    line = [ln for ln in (ROOT / "pyproject.toml").read_text().splitlines() if ln.startswith("packages =")][0]
+    assert '"office_os"' in line and "services" not in line
     ignore = (ROOT / ".dockerignore").read_text().split()
     assert ignore[ignore.index("*")] == "*" and "!office_os/" in ignore and "!services/" not in ignore
 

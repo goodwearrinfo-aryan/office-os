@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Office: approvals and deploys</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--muted:#6b6b66;--line:#e3e3de;--ok:#1f7a4d;--bad:#b3261e;--warn:#9a6700;--accent:#2a5bd7}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecece8;--muted:#9a9a94;--line:#33332f;--ok:#5cc08a;--bad:#f2867e;--warn:#e0b44c;--accent:#8fb0ff}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:18px 22px;border-bottom:1px solid var(--line)}h1{font-size:19px;margin:0}main{padding:18px 22px;max-width:1100px}
+h2{font-size:15px;margin:22px 0 8px}.muted{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0}
+.row{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}.tag{font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line)}
+.pending,.verified{color:var(--warn)}.approved,.done,.deployed{color:var(--ok)}.declined,.failed,.expired{color:var(--bad)}
+input[type=text],input[type=password]{padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);min-width:240px}
+button{padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}button.yes{border-color:var(--ok)}button.no{border-color:var(--bad)}
+ul{margin:4px 0 0 18px;padding:0}.err{color:var(--bad)}
+</style></head><body>
+<header><h1>Approvals and deploys</h1><div class="muted">Nothing runs, sends or goes live until you say yes here, in your own words.</div></header>
+<main>
+<form id="token-form" class="card" hidden><span class="muted">Deciding needs a token with the approve scope.</span>
+ <input id="token" type="password" placeholder="oos_…" autocomplete="off"> <button>Use token</button></form>
+<div id="msg" class="err"></div>
+<h2>Waiting on you</h2><div id="checks"><span class="muted">Loading…</span></div>
+<h2>Releases</h2><div id="releases"><span class="muted">Loading…</span></div>
+<h2>Pipelines</h2><div class="card"><a href="agency/editor/">Open the pipeline editor</a></div>
+<h2>Brain spend today</h2><div id="brain" class="card muted">…</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const BASE = location.pathname.replace(/\/agency\/?$/, "");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function headers(extra) { const t = sessionStorage.getItem("oos-token" + BASE); return Object.assign(t ? {Authorization: "Bearer " + t} : {}, extra || {}); }
+async function get(p) { const r = await fetch(BASE + p, {cache: "no-store", headers: headers()}); if (r.status === 401) { $("token-form").hidden = false; throw new Error("needs a token"); } return r.json(); }
+async function post(p, body) {
+  const r = await fetch(BASE + p, {method: "POST", headers: headers({"Content-Type": "application/json"}), body: JSON.stringify(body)});
+  if (r.status === 401) { $("token-form").hidden = false; }
+  const out = await r.json().catch(() => ({})); if (!r.ok) throw new Error(out.error || r.status); return out;
+}
+function decider(kind, id, extra) {
+  return `<div class="row" style="margin-top:8px"><input type="text" id="said-${kind}-${id}" placeholder="Your words, e.g. yes, send it">
+  ${extra || ""}<span><button class="yes" data-k="${kind}" data-id="${id}" data-v="approve">Approve</button>
+  <button class="no" data-k="${kind}" data-id="${id}" data-v="decline">Decline</button></span></div>`;
+}
+function checkCard(c) {
+  const open = c.status === "pending";
+  return `<div class="card"><div class="row"><b>#${c.id} ${esc(c.summary)}</b><span class="tag ${c.status}">${c.status}</span></div>
+  <div class="muted">${esc(c.source)} · ${esc(c.action)} · risk ${esc(c.risk)}${c.owner_said ? " · said: " + esc(c.owner_said) : ""}</div>
+  ${open ? decider("checks", c.id) : (c.result ? `<div class="muted">result: ${esc(typeof c.result === "string" ? c.result : JSON.stringify(c.result))}</div>` : "")}</div>`;
+}
+function releaseCard(r) {
+  const comp = r.comparison || {};
+  const gaps = (comp.gaps || []).map((g) => `<li>${esc(g.what)} <span class="muted">(${esc(g.who)})</span></li>`).join("");
+  const extras = (comp.extras || []).map((g) => `<li>${esc(g.what)}</li>`).join("");
+  const tests = r.tests ? `${r.tests.passed} passed, ${r.tests.failed} failed` : "not run";
+  const open = r.status === "verified" || r.status === "built";
+  const override = comp.ahead ? "" : `<label class="muted"><input type="checkbox" id="ovr-${r.id}"> approve though it isn't ahead</label>`;
+  return `<div class="card"><div class="row"><b>#${r.id} ${esc(r.piece)} at ${esc(String(r.commit).slice(0, 8))}</b><span class="tag ${r.status}">${r.status}</span></div>
+  <div class="muted">tests: ${tests} · ${esc(comp.verdict || "no comparison yet")}</div>
+  ${gaps ? `<div>Still missing:</div><ul>${gaps}</ul>` : ""}${extras ? `<div>Ours adds:</div><ul>${extras}</ul>` : ""}
+  ${open ? decider("releases", r.id, override) : ""}</div>`;
+}
+async function refresh() {
+  $("msg").textContent = "";
+  try {
+    const cs = await get("/api/agency/checks");
+    const waiting = cs.filter((c) => c.status === "pending"), rest = cs.filter((c) => c.status !== "pending").slice(-10).reverse();
+    $("checks").innerHTML = (waiting.length ? waiting.map(checkCard).join("") : `<div class="card muted">Nothing is waiting on you.</div>`) +
+      (rest.length ? `<details><summary class="muted">Recent decisions</summary>${rest.map(checkCard).join("")}</details>` : "");
+    const rs = await get("/api/agency/releases");
+    $("releases").innerHTML = rs.length ? rs.slice().reverse().map(releaseCard).join("") : `<div class="card muted">No releases yet.</div>`;
+    const b = await get("/api/agency/brain");
+    $("brain").textContent = `${b.calls} of ${b.cap} NIM calls, ${b.tokens} tokens`;
+  } catch (e) { $("msg").textContent = e.message; }
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-k]"); if (!b) return;
+  const {k, id, v} = b.dataset; const said = $(`said-${k}-${id}`).value.trim();
+  if (said.length < 2) { $("msg").textContent = "Write a few words of your own to decide this."; return; }
+  const body = {owner_said: said}; const o = $(`ovr-${id}`); if (k === "releases" && o && o.checked) body.override = true;
+  try { await post(`/api/agency/${k}/${id}/${v}`, body); refresh(); } catch (e) { $("msg").textContent = e.message; }
+});
+$("token-form").addEventListener("submit", (ev) => { ev.preventDefault(); const t = $("token").value.trim(); if (!t) return;
+  sessionStorage.setItem("oos-token" + BASE, t); $("token").value = ""; $("token-form").hidden = true; refresh(); });
+refresh(); setInterval(refresh, 15000);
+</script></body></html>

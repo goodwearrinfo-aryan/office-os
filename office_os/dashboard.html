@@ -31,6 +31,7 @@
 </form>
 
 <div class="grid">
+  <section style="grid-column: 1 / -1"><h2>Dost: ready for you</h2><div class="counts" id="dost-counts"></div><table id="dost-ready"></table><table id="dost-drafts" style="margin-top:8px"></table></section>
   <section><h2>Health</h2><table id="checks"></table></section>
   <section><h2>Brain tasks</h2><div class="counts" id="counts"></div></section>
   <section><h2>Needs you</h2><table id="needs"></table></section>
@@ -40,6 +41,9 @@
   <section><h2>Duet requests</h2><table id="approvals"></table><table id="decided" style="margin-top:8px"></table></section>
   <section><h2>Your rules</h2><table id="rules"></table></section>
   <section style="grid-column: 1 / -1"><h2>Recent tasks</h2><table id="tasks"></table></section>
+  <section><h2>Dost tasks</h2><table id="dost-tasks"></table></section>
+  <section><h2>Dost scheduled tasks and watches</h2><table id="dost-routines"></table></section>
+  <section style="grid-column: 1 / -1"><h2>Dost's brief</h2><pre id="dost-brief"></pre></section>
   <section style="grid-column: 1 / -1"><h2>Latest brief</h2><pre id="brief"></pre></section>
   <section style="grid-column: 1 / -1"><h2>Office OS activity</h2><table id="audit"></table></section>
 </div>
@@ -117,6 +121,28 @@ async function refresh() {
     rows($("audit"), ["When", "Who", "Via", "Tool", "Result"], au, (tr, x) => { cell(tr, when(x.ts)); cell(tr, x.who); cell(tr, x.via); cell(tr, x.tool); cell(tr, x.ok ? "ok" : (x.error || "failed"), x.ok ? "ok" : "bad"); });
   } catch (e) {}
   try { const b = await get("/api/brief"); $("brief").textContent = b.text; } catch (e) { $("brief").textContent = "No brief yet."; }
+  // Dost's Tasks page. Read-only here: answers and approvals go through Dost, with the owner's words.
+  try {
+    const d = await get("/api/dost/board?done_limit=5");
+    const dc = $("dost-counts"); dc.replaceChildren();
+    [["ready", "ready for you"], ["working", "working"], ["waiting", "waiting"], ["stopped", "stopped"], ["done", "done lately"]].forEach(([k, label]) => {
+      const div = document.createElement("div"); const b = document.createElement("b"); b.textContent = (d.counts || {})[k] || 0; div.appendChild(b); div.append(label); dc.appendChild(div); });
+    rows($("dost-ready"), ["Task", "Question", "Answers", "Since"], d.ready, (tr, t) => { cell(tr, t.title); cell(tr, t.question); cell(tr, (t.options || []).join(" / ")); cell(tr, ago(t.updated_at)); });
+    const rest = [].concat(d.working, d.waiting, d.stopped);
+    rows($("dost-tasks"), ["Task", "State", "Next or why"], rest, (tr, t) => {
+      cell(tr, t.title); cell(tr, t.state, t.state === "stopped" ? "bad" : "");
+      cell(tr, t.state === "stopped" ? t.blocked_reason : t.state === "waiting" ? ("on " + t.waiting_on + " for " + t.waiting_for) : t.next_step); });
+  } catch (e) { rows($("dost-ready"), ["Dost"], [], () => {}); }
+  try {
+    const dr = await get("/api/dost/drafts?status=waiting&limit=10");
+    rows($("dost-drafts"), ["Draft waiting for your yes", "To", "Text"], dr, (tr, x) => { cell(tr, "#" + x.id + " " + x.kind + (x.subject ? ": " + x.subject : "")); cell(tr, x.to_addr); cell(tr, x.body.length > 160 ? x.body.slice(0, 159) + "…" : x.body); });
+  } catch (e) {}
+  try {
+    const ro = await get("/api/dost/routines");
+    const items = [].concat(ro.scheduled, ro.watches, ro.reminders.map((r) => ({ kind: "reminder", name: r.text, schedule: r.when, next: r.when })));
+    rows($("dost-routines"), ["What", "Kind", "When", "Next"], items, (tr, x) => { cell(tr, x.name); cell(tr, x.kind); cell(tr, x.schedule); cell(tr, x.next); });
+  } catch (e) {}
+  try { const db = await get("/api/dost/brief"); $("dost-brief").textContent = db.text; } catch (e) { $("dost-brief").textContent = "No brief yet."; }
 }
 $("search-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();

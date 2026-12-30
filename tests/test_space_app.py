@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from office_os import auth, dost, dost_routines, space_app, space_dost
-from office_os.agency import checks, orchestra
+from office_os.agency import checks, crew, orchestra
 
 HEAD = {"content-type": "application/json", "sec-fetch-site": "same-origin", "user-agent": "Mozilla/5.0 (iPhone)"}
 
@@ -27,7 +27,8 @@ def draft(office):
     return dost.add_draft(office, t["id"], "email", "sample@example.com", "A gentle reminder.", subject="Reminder")
 
 
-def test_work_shows_real_jobs_and_no_inputs(office):
+def test_work_shows_real_jobs_and_no_inputs(office, monkeypatch):
+    monkeypatch.setattr(crew, "_ROSTER", [])  # another test may have left its workers there
     orchestra.add(office, "changelog", "Write one line", {"goal": "secret goal"}, "r1")
     orchestra.claim(office, "Nemotron #1")
     status, data, extra = call(office, "GET", "api/app/work")

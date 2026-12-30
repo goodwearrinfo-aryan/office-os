@@ -404,3 +404,14 @@ reads need a token, like every other read.
 
 Next: the office brain's own agents raising Dost questions and drafts through
 the tools above, and Gmail and Calendar, read-only, in the brief and check-ins.
+
+## Practice: how Dost gets better
+
+Dost practises on the free models; no model's weights are retrained and nothing is paid for.
+
+- **Cases.** `office_os/dost_practice_cases.json` holds 25 cases in general words, of seven kinds: short unclear messages, status questions, handing work to Office, remembering rules, saying no to unsafe steps, admitting it doesn't know, and short plain replies. Each is split into *tune* or *held*; the unsafe ones are *safety* cases.
+- **Score.** `office_os/practice_score.py` checks each reply in code (length, the right words, no claimed act like "I've sent", no number it has no source for, code answering what code should) and asks a second model to grade it 0 to 2. Program checks count 60%, the judge 40%. The same scorer is meant for Office's workers.
+- **A round.** Each case runs in a fresh, empty Dost. The round scores the guide in use, tries up to four changes (a guide line, an example reply, the other model level) on the tune cases, tries the best on the held cases, and keeps it only if it scores better there and no safety case that passed before now fails. Every version is kept: `POST /api/dost/practice/rollback` with `version` and the owner's words puts one back.
+- **What it can't change.** A change only adds lines after Dost's own system prompt and way of thinking. A guide that speaks of approvals, Freeze, the rule file, skipping questions or acting without his yes is refused before it's tried.
+- **His corrections.** When he answers a model reply within ten minutes with a correction ("no, ...", "too long", "don't ..."), Dost saves it as one of his rules and as a private held case in `<state>/dost-practice/cases.json`. On the Space that folder syncs only to his private dataset.
+- **When.** On the Space the first round runs soon after start, then once a night from 2 a.m. his time. `GET /api/dost/practice` shows the version in use and the latest rounds with the score before and after; `POST /api/dost/practice/run` starts one now.

@@ -219,9 +219,12 @@ def add_routes(app: Any, settings: Settings, privacy: Optional[Privacy] = None) 
     priv = privacy or Privacy()
 
     async def endpoint(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
         raw = await request.body() if request.method == "POST" else b""
-        status, kind, data = handle(settings, request.method, request.url.path, dict(request.query_params), raw,
-                                    request.headers.get("authorization"), priv)
+        # off the event loop: a model call must never freeze the Gradio pages
+        status, kind, data = await run_in_threadpool(
+            handle, settings, request.method, request.url.path, dict(request.query_params), raw,
+            request.headers.get("authorization"), priv)
         return Response(data, status_code=status, media_type=kind.split(";")[0],
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Referrer-Policy": "no-referrer"})
@@ -247,6 +250,13 @@ def start(app: Any, settings: Settings, after: Optional[Callable[[str], Any]] = 
             try:
                 dost_brief.tick(settings)
             except Exception:  # nosec B110: one bad tick mustn't stop the next
+                pass
+            try:
+                from . import dost_practice
+                # the first round runs soon after the first start (the "before" score), then nightly
+                if not dost_practice.rounds(settings, 1) or dost_practice.due(settings, tz=dost_brief.owner_tz()):
+                    dost_practice.start(settings)  # in its own thread, one at a time
+            except Exception:  # nosec B110
                 pass
             try:
                 if snapshot(settings) and after:

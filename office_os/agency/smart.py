@@ -62,6 +62,14 @@ CAUSES: List[Tuple[str, str, str]] = [
      "answer with the file block only, starting with === FILE: and ending with === END FILE ==="),
     ("scripts", r"posix_sh|install scripts",
      "leave deploy/ and its scripts alone"),
+    ("fresh-copy", r"fresh copy of the code",
+     "use only files and names that exist on the base branch; never rely on files from an earlier try"),
+    # model and service causes: counted so the scorecard can say why, with no advice for the builder
+    ("refused", r"answered 400|HTTP Error 400|status 400", ""),
+    ("model-time", r"still thinking|timed out|time limit|took too long|ran out of time", ""),
+    ("gateway", r"\b50[234]\b|Bad Gateway|Service Unavailable", ""),
+    ("github", r"\b422\b|Unprocessable", ""),
+    ("quota", r"quota|credits", ""),
 ]
 
 
@@ -185,7 +193,7 @@ def lessons_part(root: Path) -> str:
     if not top:
         return ""
     advice = {name: tip for name, _, tip in CAUSES}
-    lines = "".join(f"- {advice[c]}\n" for c, _ in top if c in advice)
+    lines = "".join(f"- {advice[c]}\n" for c, _ in top if advice.get(c))
     return f"Builds here failed most often for these reasons, so:\n{lines}\n" if lines else ""
 
 

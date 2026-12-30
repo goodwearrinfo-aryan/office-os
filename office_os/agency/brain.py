@@ -70,7 +70,7 @@ HARD_PREFERENCES = ("glm", "nemotron-3-ultra", "nemotron-3-super", "deepseek", "
                     "llama-4", "nemotron-super", "llama-3.3")
 FAST_PREFERENCES = ("nemotron-3.5", "nemotron-3-nano", "nemotron-nano", "qwen3", "llama-3.1-8b", "gemma")
 SKIP_KINDS = ("embed", "rerank", "vision", "-vl", "guard", "safety", "reward", "parse", "ocr", "retriever",
-              "clip", "whisper", "tts", "asr", "nv-embed", "detector", "translate")
+              "clip", "whisper", "tts", "asr", "nv-embed", "detector", "translate", "calibration", "ising")
 MODELS_TTL = 12 * 3600
 NAMES = {"z-ai/glm-5.3-flash": "GLM Flash", "zai-org/glm-5.3-flash": "GLM Flash",
          "moonshotai/kimi-k3.1-pro": "Kimi", "nvidia/nemotron-3-ultra-550b-a55b": "Nemotron Ultra"}
@@ -355,6 +355,7 @@ class Brain:
     # in a day sits out the rest of it. That keeps workers off models that only waste minutes.
     BENCH_404 = 24 * 3600
     BENCH_SLOW_AFTER = 4  # time-outs in a row, with no answer in between, before a model sits out the day
+    BENCH_REFUSED_AFTER = 3  # plain chat calls a model answers 400 to in a day before it sits out the day
 
     def _benched_read(self) -> Dict[str, Any]:
         try:
@@ -371,6 +372,8 @@ class Brain:
                 out.append(m)
             elif row.get("slow_day") == today and int(row.get("slow", 0)) >= self.BENCH_SLOW_AFTER:
                 out.append(m)
+            elif row.get("refused_day") == today and int(row.get("refused", 0)) >= self.BENCH_REFUSED_AFTER:
+                out.append(m)  # it isn't a chat model, or won't take a plain chat call
         return sorted(out)
 
     def _answered(self, model: str) -> None:
@@ -393,6 +396,9 @@ class Brain:
         elif code == TIMED_OUT:
             row["slow"] = (int(row.get("slow", 0)) if row.get("slow_day") == today else 0) + 1
             row["slow_day"] = today
+        elif code == 400:  # asked plainly and still refused: count it, and bench it after a few
+            row["refused"] = (int(row.get("refused", 0)) if row.get("refused_day") == today else 0) + 1
+            row["refused_day"] = today
         else:
             return
         data[model] = row

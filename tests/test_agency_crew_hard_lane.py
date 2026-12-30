@@ -75,3 +75,21 @@ def test_a_404_model_never_comes_back_when_the_rest_are_slow(office):
     assert b.ready("hard") is False and b.ready("fast") is True
     b.benched_file.write_text(json.dumps({}))
     assert b.ready("hard") is True
+
+
+def test_a_model_that_refuses_plain_chat_sits_out_the_day(office):
+    b = _brain(office, {})
+    b.bench_in_tests = True
+    for _ in range(Brain.BENCH_REFUSED_AFTER - 1):
+        b._bench("nvidia/some-new-31b", 400)
+    assert "nvidia/some-new-31b" not in b.benched()
+    b._bench("nvidia/some-new-31b", 400)
+    assert "nvidia/some-new-31b" in b.benched()
+
+
+def test_calibration_models_never_get_a_worker(office):
+    b = _brain(office, {})
+    b.models_file.parent.mkdir(parents=True, exist_ok=True)
+    b.models_file.write_text(json.dumps({"models": ["nvidia/ising-calibration-1.5-31b", "nvidia/nemotron-3-nano-30b"],
+                                         "at": time.time()}))
+    assert not any("ising" in m for m in b.worker_models("fast"))

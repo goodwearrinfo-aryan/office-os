@@ -133,10 +133,12 @@ def test_page_has_the_five_sections(office, tmp_path):
         assert section in headings
 
 
-def test_page_keeps_the_price_placeholder(office, tmp_path):
-    """[PRICE] is visible on the page."""
+def test_page_shows_the_settled_pilot_price(office, tmp_path):
+    """The price Aryan settled is on the page, and the placeholder is gone."""
     del office
-    assert "[PRICE]" in copy_page(tmp_path).body_text()
+    body = copy_page(tmp_path).body_text()
+    assert "[PRICE]" not in body
+    assert "free two-week pilot" in body and "15,000 a month" in body
 
 
 def test_page_keeps_the_contact_placeholder(office, tmp_path):

@@ -2,6 +2,21 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
+      "key": "repo-fix",
+      "version": "v1",
+      "first": true,
+      "title": "Operations: a tested fix, kept as a patch, for a public repo the morning check finds broken",
+      "write": [
+        "office_os/agency/repo_fix.py",
+        "tests/test_agency_repo_fix.py"
+      ],
+      "show": [
+        "office_os/agency/repo_check.py"
+      ],
+      "goal": "Add office_os/agency/repo_fix.py. When the morning check (repo_check.py) finds a repo's tests failing, it writes one fix and keeps it as a patch; it never pushes, merges or opens anything. propose(root, tail, ask, most_files=3) -> {'files': {path: text}, 'why': one line} or None: root is a checked-out copy, tail is the end of the failing pytest output, ask(prompt) -> text is an injected model call that answers with '=== FILE: path ===' ... '=== END FILE ===' blocks; it shows the model the tail and up to 3 files named in the tail (at most 6000 characters each). safe_path(path, text) is False for any path outside root, any path or text that touches order placement, trading or exchanges (words: order, trade, exchange, broker, buy, sell, position, live), keys or secrets (key, secret, token, password, .env, credential), or live settings (config, settings, .github, deploy, Dockerfile); propose drops unsafe files and returns None when nothing safe is left or more than most_files would change. tested(root_copy_factory, files, run_tests) puts the files on a fresh copy (root_copy_factory() -> Path) and returns (ok, tail) from run_tests(root). patch(root, files) -> a unified diff text built with difflib, file by file. keep(state_dir, repo, day, files, why, ok) writes {repo, day, why, ok, patch} to state_dir/repo-fix/<repo>-<day>.json and returns it; latest(state_dir, day) lists that day's kept fixes that passed. Tests in tests/test_agency_repo_fix.py with tmp_path, a fake ask and a fake run_tests: a fix to a plain module is kept with a patch that applies; any file about orders, keys or config is dropped; nothing kept when tests still fail; more than most_files gives None. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Owner said Fix, Dec 30; Claude opens one grouped draft per repo from the kept patch, never a merge"
+    },
+    {
       "key": "approval-advisor",
       "version": "v1",
       "first": true,

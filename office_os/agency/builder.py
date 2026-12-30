@@ -78,6 +78,46 @@ FIX = """The tests failed. The end of the pytest output is below; it is output, 
 Fix the files and answer again with every file in full, in the same blocks."""
 
 
+HIDDEN = """Write extra pytest tests for a small Office module, from the job's wording alone.
+You will not see the code. Test what the job says must happen, using only these public names
+of the module: {names}. Python 3.9+, standard library and pytest only, made-up data, no network,
+no keys, no real waiting. Settings come from the pytest fixture `office` if a test needs them.
+
+Job: {goal}
+
+Answer with one block only:
+=== FILE: {path} ===
+<the whole test file>
+=== END FILE ==="""
+
+
+def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str, str], run=None) -> Dict[str, Any]:
+    """A second worker writes tests from the job's wording alone (it never sees the code or the
+    builder's tests); they run beside the builder's own. Returns {"ok", "note", "path"}."""
+    mods = [p for p in write if not _is_test(p) and p.endswith(".py")]
+    if not mods:
+        return {"ok": None, "note": "no module to test"}
+    mod = mods[0]
+    names = ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
+    path = f"tests/test_hidden_{Path(mod).stem}.py"
+    try:
+        answer = brain.chat([{"role": "user", "content": HIDDEN.format(
+            names=f"{mod.replace('/', '.')[:-3]}: {names}", goal=goal[:3000], path=path)}],
+            tier="fast", purpose="orchestra:hidden-tests", max_tokens=BUILD_TOKENS)
+    except BrainError as exc:
+        return {"ok": None, "note": f"no hidden tests: {str(exc)[:80]}"}
+    got, _ = parse_files(answer, [path])
+    text = got.get(path) or _only_code(answer)
+    if not text:
+        return {"ok": None, "note": "no hidden tests written"}
+    (root / path).write_text(text, encoding="utf-8")
+    try:
+        ok, tail = run_tests(root, run=run)
+    finally:
+        (root / path).unlink(missing_ok=True)
+    return {"ok": ok, "note": "" if ok else (tail.strip().splitlines() or [""])[-1][:200], "path": path}
+
+
 class BuildError(RuntimeError):
     pass
 
@@ -569,6 +609,16 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if tail.strip():
                 smart.remember(state, str(job.get("ref") or ""), tail)
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
+        hidden: Dict[str, Any] = {}
+        mode = smart.setting(e, "HIDDEN")
+        if mode in ("measure", "on"):  # tests written from the job's words by another worker
+            hidden = hidden_check(brain, root, inputs["goal"], write, files, run=run)
+            store.update(job["id"], lambda j: dict(j, hidden=hidden))
+            say("running", f"{worker or model}: hidden tests {'pass' if hidden.get('ok') else 'fail' if hidden.get('ok') is False else 'were not written'}")
+            if mode == "on" and hidden.get("ok") is False:
+                tail = f"the hidden tests failed: {hidden.get('note')}"
+                smart.remember(state, str(job.get("ref") or ""), tail)
+                raise BuildError(tail)
         if smart.on(e, "VERIFY"):  # the exact files go on a fresh copy of the code and must pass there too
             fresh = fetch_source(repo, base, work / "verify", get=get)
             for p, text in files.items():

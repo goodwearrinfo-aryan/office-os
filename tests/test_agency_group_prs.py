@@ -76,3 +76,24 @@ def test_held_builds_go_back_on_a_new_day(office):
     assert builder.requeue_held(office, now=1000.0) == []
     back = builder.requeue_held(office, now=1000.0 + 2 * 86400)
     assert back[0]["status"] == "queued" and back[0]["held"] is False
+
+
+def test_hidden_tests_are_written_from_the_words_alone_and_run_beside_the_builders(tmp_path):
+    from office_os.agency.brain import ScriptedBrain
+    path = "tests/test_hidden_m.py"
+    brain = ScriptedBrain([f"=== FILE: {path} ===\nfrom office_os.agency.m import f\n\n\ndef test_f():\n    assert f() == 1\n=== END FILE ==="])
+    seen = []
+
+    def run(cmd, **kw):
+        raise AssertionError("not used")
+    import office_os.agency.builder as b
+    real = b.run_tests
+    b.run_tests = lambda root, run=None: (seen.append((root / path).read_text()) or (True, "2 passed"))
+    try:
+        out = b.hidden_check(brain, tmp_path, "f returns 1", ["office_os/agency/m.py", "tests/test_agency_m.py"],
+                             {"office_os/agency/m.py": "def f():\n    return 1\n"})
+    finally:
+        b.run_tests = real
+    assert out["ok"] is True and "assert f() == 1" in seen[0] and not (tmp_path / path).exists()
+    prompt = brain.calls[0]["messages"][0]["content"]
+    assert "return 1" not in prompt and "f" in prompt

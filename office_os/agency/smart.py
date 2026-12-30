@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-DEFAULTS = {"PLAN": "on", "SKILLS": "on", "VERIFY": "on", "SWARM": "2", "SWARM_THREADS": "on", "GROUPS": "on"}
+DEFAULTS = {"PLAN": "on", "SKILLS": "on", "VERIFY": "on", "SWARM": "2", "SWARM_THREADS": "on", "GROUPS": "on", "HIDDEN": "measure"}
 PLAN_CHARS = 1500
 SKILL_CHARS = 1800
 LESSON_FILE = "build-lessons.jsonl"

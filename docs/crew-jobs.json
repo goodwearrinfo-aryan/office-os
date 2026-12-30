@@ -1184,6 +1184,175 @@
       ],
       "show": [],
       "goal": "Add office_os/agency/docs_report.py, a script the owner runs on his own Mac (python -m office_os.agency.docs_report ~/Documents). scan(root, walk) uses an injected os.walk-like callable and lists the 20 biggest folders, files that are exact copies of each other (same size, then same SHA-256), and old build leftovers (node_modules, .venv, __pycache__, dist, build, .next, *.dmg installers) not touched for 30 days, with sizes in GB. report(scan) gives a short Markdown report with a suggested move or removal for each item and the space it would free. It never moves, renames or deletes anything: there is no function that could, and the report says the owner decides. It skips hidden system folders and follows no links. Tests use a fake walk and made-up files. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "app-work-feed",
+      "version": "v1",
+      "title": "Office app: what each worker is doing right now, as one safe summary",
+      "write": [
+        "office_os/app_work.py"
+      ],
+      "show": [
+        "tests/test_accept_app_work.py"
+      ],
+      "goal": "Add office_os/app_work.py for the Office app's Work screen. snapshot(jobs, log, workers, now, frozen=False) takes the job records and activity rows that office_os/agency/orchestra.py keeps, and the list of worker names. It returns {workers, at_work, frozen, jobs}. workers: one dict per name, in the given order, with name, busy, job, title, step, seconds. A worker is busy when a job with status 'running' has its name; step is the newest log note for that job; seconds is now minus started_at. jobs groups them as working (running), waiting (queued), failed and finished (done); failed and finished only from the last 24 hours; each job is a dict with exactly id, title, worker, why, when. why is the last line of the error with an error-class prefix like 'ValueError: ' removed, at most 140 characters, never a traceback. Copy only these fields, so inputs, keys, model ids and outputs never reach a phone. When frozen, no worker is busy and at_work is 0, but the running jobs stay under working. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-live-updates",
+      "version": "v1",
+      "title": "Office app: live updates that cost almost nothing",
+      "write": [
+        "office_os/app_live.py"
+      ],
+      "show": [
+        "tests/test_accept_app_live.py"
+      ],
+      "goal": "Add office_os/app_live.py so a phone can follow Office without a permanent connection (open connections used up the server's threads before, so the app asks again every few seconds). tag(data) returns a quoted 16-character sha256 tag of the data as JSON with sorted keys, leaving out every key named 'seconds' at any depth. reply(data, if_none_match) returns (status, body, headers): 304 with body None when the tag matches, else 200 with the data; headers hold ETag and Cache-Control: no-store. wait_seconds(visible, busy, errors) is how long to wait before asking again: 4 when visible and busy, 15 when visible and quiet, 60 when hidden, doubled for each error in a row, at most 120. news(old, new) compares two Work summaries, where jobs is a dict of lists of {id, title}, and returns plain lines in this order: 'Finished: title', 'Failed: title', 'Started: title', only for jobs whose id wasn't in that list before. Missing keys count as empty. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-approvals-list",
+      "version": "v1",
+      "title": "Office app: everything that waits for a yes, in one list",
+      "write": [
+        "office_os/app_approvals.py"
+      ],
+      "show": [
+        "tests/test_accept_app_approvals.py"
+      ],
+      "goal": "Add office_os/app_approvals.py. cards(checks, drafts, questions) joins three lists into one, newest created_at first: checks with status 'pending' (ref 'check:<id>'), drafts with status 'waiting' (ref 'draft:<id>') and questions with state 'ready' and a question (ref 'question:<id>'). Each card has exactly ref, kind, title, from, to, text, revision, warning, can_edit, options. For a draft: kind 'message', title task_title, from 'Dost', to is to_addr plus ', cc <cc>' when there is one, text body, its revision, can_edit True. For a check: title summary, from source, to and text from its args ('' when missing), revision is fingerprint(check), can_edit False. warning is 'Goes to someone outside' for every draft and for every check whose action isn't in this list of inside steps: accounting.apar, accounting.close, accounting.journal, accounting.lock_period, accounting.purchase_invoice, booking.request, close.lock, ledger.post, order.book, reminder.draft, whatsapp.handoff; else ''. A question has kind 'question', its question as text, its options, revision None and no warning. fingerprint(check) is a short sha256 of its action, summary and args only. problem(card, choice, revision) returns '' or the plain reason a decision can't count, with the exact texts in the test. HOLD is 10: may_undo(decided_at, now) is true for less than 10 seconds and ready_to_run(decided_at, now) is its opposite. This module only reads and compares; it decides and sends nothing. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-approval-guard",
+      "version": "v1",
+      "title": "Office app: who may press Allow, and nobody else",
+      "write": [
+        "office_os/app_guard.py"
+      ],
+      "show": [
+        "tests/test_accept_app_guard.py"
+      ],
+      "goal": "Add office_os/app_guard.py, the last check before a yes counts. why_not(person, card, now, only_approver=False) returns '' when this person may decide this card, else one plain sentence, checked in this order: person['via'] must be exactly 'session' (a person signed in to the app; tokens, MCP clients and workers never count); person['office'] must be set and equal card['office']; person['role'] must be exactly 'approver' or 'admin'; card['asked_by'] must not be the same person, ignoring upper and lower case, unless only_approver is True; and when card['warning'] isn't empty, signed_in_at must be at most 12 hours ago. Use the exact sentences in the test. Missing or None values always mean no. record(person, card, decision, device, revision, now) returns the audit line in the test and raises ValueError unless decision is 'allow' or 'decline'. Never return '' by default at the end of an except; if something is odd, the answer is no. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-sessions",
+      "version": "v1",
+      "title": "Office app: stay signed in safely on each device",
+      "write": [
+        "office_os/app_sessions.py"
+      ],
+      "show": [
+        "tests/test_accept_app_sessions.py"
+      ],
+      "goal": "Add office_os/app_sessions.py. Sessions(path, clock=time.time) keeps sign-ins in one JSON file, written with mode 0600 through a temporary file and os.replace. create(person, device) makes a secret with secrets.token_urlsafe(32), stores only its sha256 with an id, person, device, created and seen times, and returns the secret. verify(secret) returns the record without the hash and updates seen, or None when the secret is empty or unknown, not seen for more than 30 days, or created more than 90 days ago; compare with hmac.compare_digest. devices(person) lists that person's records, oldest first, without hashes. end(person, id) signs out one device, only if it is that person's, and returns True or False; end_all(person) signs out all of them. A missing or broken file means nobody is signed in. cookie(secret, path) returns the Set-Cookie value: office_session=<secret>; HttpOnly; Secure; SameSite=Strict; Path=<path>; Max-Age=2592000, or Max-Age=0 when the secret is empty. from_header(text) reads the secret from a Cookie header, or ''. Use a lock around each read and write. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-invites",
+      "version": "v1",
+      "title": "Office app: invite someone with a code that works once",
+      "write": [
+        "office_os/app_invites.py"
+      ],
+      "show": [
+        "tests/test_accept_app_invites.py"
+      ],
+      "goal": "Add office_os/app_invites.py. Invites(path, clock=time.time) keeps invites in one JSON file, written with mode 0600 through a temporary file and os.replace. create(person, role, by) checks that person looks like an email address and role is viewer, operator or approver (never admin or owner; raise ValueError), drops any earlier invite for that person, stores only the sha256 of a secrets.token_urlsafe(18) code with an id, person, role, by and at, and returns the code. use(code) returns {person, role} once and removes the invite, or None when the code is wrong or older than 48 hours. After 10 wrong codes in a row every code is refused for 15 minutes; a right code sets the count back to 0. waiting() lists the live invites without hashes; cancel(id) removes one and returns True or False. Compare with hmac.compare_digest, use a lock, and treat a missing or broken file as no invites. It sends nothing: the owner passes the code on. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-office-walls",
+      "version": "v1",
+      "title": "Office app: each office's files stay in its own folder",
+      "write": [
+        "office_os/app_walls.py"
+      ],
+      "show": [
+        "tests/test_accept_app_walls.py"
+      ],
+      "goal": "Add office_os/app_walls.py, the one place the app gets its file paths from. folder(settings) returns settings.state / 'app', made with mode 0700. file(settings, name) returns a path in that folder only for a plain name of small letters, digits, - and _ that ends in .json or .jsonl, at most 64 characters; anything else raises ValueError. same_office(settings, office) is True only when office is a non-empty string exactly equal to settings.tenant. shared_paths(a, b) returns the names of the fields among state, office_tree, brain_db, brain_inbox and reports that are the same path in both settings, so a check at start can refuse two offices that share data. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-results-list",
+      "version": "v1",
+      "title": "Office app: everything Office finished, in one list",
+      "write": [
+        "office_os/app_results.py"
+      ],
+      "show": [
+        "tests/test_accept_app_results.py"
+      ],
+      "goal": "Add office_os/app_results.py. listing(jobs, docs) returns finished work, newest first, as dicts with exactly ref, type, title, by, at, link. A job counts when its status is 'done': ref 'job:<id>', type 'Code' for kind 'build' and 'Note' for any other, by is its worker, at is finished_at, and link is pr['url'] only when it starts with https://github.com/ , else ''. A doc has ref 'doc:<name>', type 'Table' when the name ends in .csv and 'Page' otherwise, by 'Dost', at created_at and link ''. detail(ref, jobs, docs) returns the same row plus head, rows and text: a table is parsed with the csv module into head and rows with text ''; a page or a job gives its text (the job's output) with empty head and rows. A ref that isn't in the listing returns None. Never open a file from a ref: only look it up in the lists you were given. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-notices",
+      "version": "v1",
+      "title": "Office app: which news is worth a buzz on the phone",
+      "write": [
+        "office_os/app_notices.py"
+      ],
+      "show": [
+        "tests/test_accept_app_notices.py"
+      ],
+      "goal": "Add office_os/app_notices.py. pick(events, seen, hour, wants) chooses what to tell a phone and sends nothing itself. events are dicts {kind, ref, title} with kind yes, failed or finished; wants says which kinds the person asked for; seen is a set of keys already told; hour is the person's local hour. From 22 to 7 it returns []. Each notice is {key: 'kind:ref', title, body, open}. Titles: 'Office needs your yes' (opens #approvals), 'A job failed' (#work), 'A job finished' (#results). A key in seen or repeated is left out. When one kind has more than 3, return one notice for that kind instead, with title '5 things need your yes', '5 jobs failed' or '5 jobs finished', a body, open, a key and keys, the list of the keys it covers. body is the title with email addresses replaced by 'someone' and phone numbers (8 or more digits, with or without spaces or +) by 'a number', cut to 80 characters, because a lock screen can be read by anyone. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-shell",
+      "version": "v1",
+      "title": "Office app: one page that joins Chat, Work, Approvals, Results, Schedules and Settings",
+      "write": [
+        "office_os/app_shell.py"
+      ],
+      "show": [
+        "tests/test_accept_app_shell.py"
+      ],
+      "goal": "Add office_os/app_shell.py, the page that replaces Office's four separate pages. SCREENS is the tuple in the test. page(office, role, current='chat', waiting=0) returns one HTML document: a head with charset, the viewport meta exactly as in the test, a title, <link rel=\"stylesheet\" href=\"layout.css\">, <link rel=\"manifest\" href=\"app.webmanifest\"> and an icon link; a header with the office's name and role; <nav id=\"nav\" aria-label=\"Main\"> with one link per screen (href=\"#work\"), aria-current=\"page\" on the current one only, and <span id=\"waiting\">2</span> inside the Approvals link; <main> with one <section id=\"work\" aria-labelledby=...> per screen, each with a heading and an empty <div> that the script fills; a polite aria-live region; and <script src=\"client.js\" defer></script>. Escape every value with html.escape(quote=True). Every address is relative, because the app also runs under /t/<office>/app/. No inline script, style or on... attribute, and nothing from another site. An unknown screen name opens chat. headers() returns the security headers in the test. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-install",
+      "version": "v1",
+      "title": "Office app: install it on a phone or a laptop from the web",
+      "write": [
+        "office_os/app_install.py"
+      ],
+      "show": [
+        "tests/test_accept_app_install.py"
+      ],
+      "goal": "Add office_os/app_install.py. manifest(office) returns the web app manifest as JSON text: name (the office's name, cut to 45 characters), short_name 'Office', id, start_url and scope './', display 'standalone', icons icon-192.png and icon-512.png with sizes and type image/png and purpose 'any maskable', and shortcuts to ./#approvals and ./#work in that order. service_worker(files, version) returns JavaScript that keeps only the listed shell files in a cache named office-shell-<version>, so the app opens without a signal: on install it caches them; on activate it removes other office-shell- caches with caches.delete; on fetch it leaves alone every request where request.method !== \"GET\" and every address containing /api/ (office data is never kept on the device), and answers shell files from the network first, then the cache. Write the names with json.dumps, and raise ValueError unless every file is './' or a plain file name of letters, digits, dot, - and _, and version is letters, digits, dot and - only. device(user_agent) returns 'iphone', 'android' or 'laptop'. steps(device) returns one or two plain sentences: iPhone: open it in Safari, tap Share, then Add to Home Screen; Android and laptop: open it in Chrome, open the menu, choose Install. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-layout",
+      "version": "v1",
+      "title": "Office app: phone and laptop layouts",
+      "write": [
+        "office_os/webapp/layout.css"
+      ],
+      "show": [
+        "tests/test_accept_app_css.py"
+      ],
+      "goal": "Write office_os/webapp/layout.css, at most 220 lines, for the page made by the app shell: a header, <nav id=\"nav\"> with six links, <main> with one <section> per screen, buttons, inputs, lists and cards. Phone first: body is 100dvh tall, main scrolls, and #nav is a bar along the bottom (position: fixed or a grid row) with room for env(safe-area-inset-bottom). From @media (min-width: 820px), written exactly so and only once, body is a grid with grid-template-columns: 244px minmax(0, 1fr) and #nav is a column on the left. Put every colour in :root as --bg, --ink, --mute, --line, --brand (#2138d6), --on-brand (#ffffff), --lit (#ffd23f) and --bad, with dark values under @media (prefers-color-scheme: dark), and use only var(...) in every other rule; text needs a contrast of at least 4.5 to 1. * has box-sizing: border-box and min-width: 0. button and #nav a have min-height: 44px; input has font-size: 16px; no text under 13px; long words wrap with overflow-wrap: anywhere; no fixed width over 340px. Show :focus-visible clearly, and stop movement under prefers-reduced-motion: reduce. No @import and no url(). Answer with the file block, in full. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-client",
+      "version": "v1",
+      "title": "Office app: the script that talks to Office in the cloud",
+      "write": [
+        "office_os/webapp/client.js"
+      ],
+      "show": [
+        "tests/test_accept_app_client.py"
+      ],
+      "goal": "Write office_os/webapp/client.js, plain JavaScript, at most 200 lines, starting with \"use strict\", that sets window.Office with five calls. getWork() and getApprovals() GET api/app/work and api/app/approvals; they remember each address's ETag, send it as the If-None-Match header next time, and on 304 return the last data. decide(ref, choice, revision) POSTs {ref, choice, revision} in that order as JSON to api/app/decide. say(text) POSTs {text} to api/app/say. One helper does every call with fetch(path, ...), credentials: \"same-origin\", and an AbortController that gives up after 15 seconds; clear the timer afterwards. Errors are Error objects with a code: signed-out for 401, failed for any other bad status, offline when fetch throws. poll(onWork, onError) calls getWork again and again with setTimeout: 4 seconds when at_work is over 0, 15 when it is 0, 60 while document.visibilityState is hidden, doubled after each error up to 120, and asks at once when the page is visible again; it returns a function that stops it. Addresses are relative, never starting with /, so the app also runs under /t/<office>/app/. Never use innerHTML or any HTML string, eval, localStorage, cookies or another site's address. Answer with the file block, in full. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
     }
   ]
 }

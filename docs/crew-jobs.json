@@ -1353,6 +1353,116 @@
       ],
       "goal": "Write office_os/webapp/client.js, plain JavaScript, at most 200 lines, starting with \"use strict\", that sets window.Office with five calls. getWork() and getApprovals() GET api/app/work and api/app/approvals; they remember each address's ETag, send it as the If-None-Match header next time, and on 304 return the last data. decide(ref, choice, revision) POSTs {ref, choice, revision} in that order as JSON to api/app/decide. say(text) POSTs {text} to api/app/say. One helper does every call with fetch(path, ...), credentials: \"same-origin\", and an AbortController that gives up after 15 seconds; clear the timer afterwards. Errors are Error objects with a code: signed-out for 401, failed for any other bad status, offline when fetch throws. poll(onWork, onError) calls getWork again and again with setTimeout: 4 seconds when at_work is over 0, 15 when it is 0, 60 while document.visibilityState is hidden, doubled after each error up to 120, and asks at once when the page is visible again; it returns a function that stops it. Addresses are relative, never starting with /, so the app also runs under /t/<office>/app/. Never use innerHTML or any HTML string, eval, localStorage, cookies or another site's address. Answer with the file block, in full. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no print, no keys or personal data, and say Office, never crew, in any text a person reads.",
       "first": true
+    },
+    {
+      "key": "app-screen-work",
+      "version": "v1",
+      "title": "Office app: the Work screen, Office as a building with lit windows",
+      "write": [
+        "office_os/webapp/screen_work.js"
+      ],
+      "show": [
+        "tests/test_accept_screen_work.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_work.js, window.OfficeScreens.work = (data, ui) => tree. data is the Work summary (frozen, at_work, workers, jobs) and ui.picked is the name of the worker the person tapped, or null. Return a div.col with an h1 'Work', then the building: div.building holding div.sign (a b 'Office' and a span '1 of 2 at work', or 'Frozen'), div.floors with one button.win per worker (act 'desk', ref and visible text the worker's name, pressed true only for the picked one, label 'NAME, working on TITLE' or 'NAME, free') and div.street (a p with one line, and an empty div.door). Inside each window put span.glass with an svg, viewBox '0 0 60 44': a busy window has a #ffd23f background path, a paler #ffe68c slant of light, and a dark #12142a person (a circle head and a rounded body path) at a desk with a small #2138d6 screen; a free window has a #16259a background, a #3a4fdc blind over the top half and no yellow at all. The street line: when frozen 'Everyone has stopped. Nothing was lost.'; with nobody picked 'Tap a window to see what that worker is doing.'; a busy one gives the name, the title, the step and the time as '2 min' (under a minute: 'just now'); a free one 'NAME is free and takes the next job that fits.'. Then one group per non-empty list, in this order: working 'Working now', waiting 'Waiting', failed 'Failed', finished 'Finished today', each an h2 and a ul.list whose li holds button.grow (act 'job', ref the job id) with the title in b and why, or the worker, in small, and a span.state (add class bad for failed). With no jobs at all show the sentence in the test. Write plain JavaScript, at most 170 lines, starting with \"use strict\" and window.OfficeScreens = window.OfficeScreens || {}. The screen is a pure function: it returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). The acceptance test shown is already in the repo and can't be edited: use exactly its act names, ids, classes and sentences. Text from data is always a plain string child, so <b> stays as written. Use curly quotes only where asked. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-chat",
+      "version": "v1",
+      "title": "Office app: the Chat screen, talk to Dost",
+      "write": [
+        "office_os/webapp/screen_chat.js"
+      ],
+      "show": [
+        "tests/test_accept_screen_chat.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_chat.js, window.OfficeScreens.chat = (data, ui) => tree. data has messages ({role: 'owner' or 'dost', text}), waiting (how many things wait for a yes) and can (may this person ask for work); ui has draft and busy. Return a div.chat with div.log (role 'log', label 'Chat with Dost') that holds each message in order: the owner's as div.me with only the text, Dost's as div.dost with a b 'Dost' and then the text. With no messages show the first-words sentence in the test; while busy add a p.s 'Dost is thinking' at the end. When waiting is over 0, add a link with href '#approvals': '1 thing waits for your yes' or '2 things wait for your yes'. When can is true, add form.ask (id 'ask', act 'say') with div.chips of exactly three buttons (type 'button', act 'ask', ref and text the same: 'What needs me?', 'What did Office finish today?', 'Draft a payment reminder') and div.box with a textarea (id 'text', rows 1, maxlength 2000, label and placeholder 'Message Dost', value ui.draft) and button.ico.send (type 'submit', label 'Send', disabled while busy) with an up-arrow svg. When can is false there is no form, only the sentence in the test. Write plain JavaScript, at most 170 lines, starting with \"use strict\" and window.OfficeScreens = window.OfficeScreens || {}. The screen is a pure function: it returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). The acceptance test shown is already in the repo and can't be edited: use exactly its act names, ids, classes and sentences. Text from data is always a plain string child, so <b> stays as written. Use curly quotes only where asked. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-approvals",
+      "version": "v1",
+      "title": "Office app: the Approvals screen, with Allow, Decline and a stamp",
+      "write": [
+        "office_os/webapp/screen_approvals.js"
+      ],
+      "show": [
+        "tests/test_accept_screen_approvals.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_approvals.js, window.OfficeScreens.approvals = (data, ui) => tree. data has cards (from the approvals list), can (may this person decide) and decided ({ref, title, choice, when, device, undo}); ui.editing is the ref of the message whose words are being changed. Return a div.col with an h1 'Approvals' and a p: '2 things wait for your yes. Nothing goes out before that.' (one: '1 thing waits'), or 'Nothing waits for you.'. Each card is an article.card: h3 title; dl.meta with dt and dd pairs 'From', 'Goes to' and 'Know this' (the warning), leaving out a pair whose value is empty; then the exact text in div.paper; then buttons in div.row: button.btn.go act 'allow' 'Allow', button.btn act 'decline' 'Decline', and only when can_edit button.btn act 'edit' 'Change words', all with ref the card's ref. While ui.editing is that card's ref, show a label 'Your words' for a textarea with id 'edit-text' and value the text, with buttons act 'save' 'Save the words' and act 'unedit' 'Cancel' in place of the others. A card of kind 'question' gets one button per option instead (act 'answer', value and text the option). When can is false show no buttons and no textarea at all, only the sentence in the test. After the cards list decided: the title, a div.stamp 'Allowed' (or div.stamp.no 'Declined') and a button act 'undo' only while undo is true, and always a small line 'Allowed by you on your phone, 3:12 PM'. Write plain JavaScript, at most 170 lines, starting with \"use strict\" and window.OfficeScreens = window.OfficeScreens || {}. The screen is a pure function: it returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). The acceptance test shown is already in the repo and can't be edited: use exactly its act names, ids, classes and sentences. Text from data is always a plain string child, so <b> stays as written. Use curly quotes only where asked. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-results",
+      "version": "v1",
+      "title": "Office app: the Results screen, open a table, a page or a note",
+      "write": [
+        "office_os/webapp/screen_results.js"
+      ],
+      "show": [
+        "tests/test_accept_screen_results.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_results.js, window.OfficeScreens.results = (data, ui) => tree. data has rows ({ref, type, title, by, when, link}) and open (null, or one row with head, rows and text). Return a div.col with an h1 'Results' and a ul.list: each li holds button.grow (act 'open', ref) with the title in b and 'Code by Nemotron #2, 3:12 PM' in small. With no rows show the sentence in the test. When open is set, add div.veil holding div.sheet (role 'dialog', label the title): an h2, a close button (act 'close', label 'Close'), then, when head isn't empty, div.scroll with a table (thead with th, tbody with td; a cell that is only a number, with an optional ₹, minus, commas or decimals, has class 'n'); then the text turned into blocks by a small function: a line starting with one or more # and a space is an h3 without the marks, lines starting with '- ' become one ul of li, and other lines become p; blank lines are dropped; then, when link isn't empty, an a with that href and the words 'Open on GitHub'; then buttons act 'copy' 'Copy' and act 'change' 'Ask for a change', both with ref. Write plain JavaScript, at most 170 lines, starting with \"use strict\" and window.OfficeScreens = window.OfficeScreens || {}. The screen is a pure function: it returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). The acceptance test shown is already in the repo and can't be edited: use exactly its act names, ids, classes and sentences. Text from data is always a plain string child, so <b> stays as written. Use curly quotes only where asked. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-schedules",
+      "version": "v1",
+      "title": "Office app: the Schedules screen",
+      "write": [
+        "office_os/webapp/screen_schedules.js"
+      ],
+      "show": [
+        "tests/test_accept_screen_schedules.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_schedules.js, window.OfficeScreens.schedules = (data, ui) => tree. data has can, scheduled and watches ({id, name, schedule, state, next}) and reminders ({id, text, when}). Return a div.col with an h1 'Schedules', then a ul.list of scheduled right under it with no heading, then an h2 'Watches' and an h2 'Reminders' with their lists, leaving out empty groups; when all three are empty show 'Nothing is scheduled yet.'. Each scheduled task or watch is an li with div.grow (name in b, a line in small) and, when can is true, a button with class 'switch', role 'switch', checked true when state is 'active', label the name, ref the id, and act 'pause' when it is on or 'resume' when it is off. The line is the schedule in plain words, a dot, and 'Next: ...' when active or 'Off' when not: 'daily 09:00' is 'Every day at 9:00 AM', 'weekdays 18:30' is 'Every weekday at 6:30 PM', 'mon 10:00' is 'Every Monday at 10:00 AM', 'every 2h' is 'Every 2 hours', 'every 30m' is 'Every 30 minutes'. A reminder shows its text and when, and when can is true a button act 'end-reminder' 'Remove' with its ref. When can is true end with form.card (id 'newsched', act 'add-schedule'): h2 'Add a schedule'; when ui.error isn't empty a p with role 'alert' and that text; an input id 'sc-name' with value ui.name; a select id 'sc-rule' with options daily, weekdays and mon in plain words; an input id 'sc-time' of type 'time' with value '09:00'; each with a label; and button.btn.go 'Add schedule'. Write plain JavaScript, at most 170 lines, starting with \"use strict\" and window.OfficeScreens = window.OfficeScreens || {}. The screen is a pure function: it returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). The acceptance test shown is already in the repo and can't be edited: use exactly its act names, ids, classes and sentences. Text from data is always a plain string child, so <b> stays as written. Use curly quotes only where asked. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-settings",
+      "version": "v1",
+      "title": "Office app: the Settings screen: people, cost, safety and devices",
+      "write": [
+        "office_os/webapp/screen_settings.js"
+      ],
+      "show": [
+        "tests/test_accept_screen_settings.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_settings.js, window.OfficeScreens.settings = (data, ui) => tree. data has can, you, frozen, calls, install, people ({person, role}), invites ({id, person, role}), devices ({id, device, here, when}) and handoff ({kind, level}). Return a div.col with an h1 'Settings' and six section.set blocks with the h2 texts in the test, in that order. 1: the install sentence, and that it's one app from the web with no store fee. 2: a ul.list of people; each has their name and, when can is true and it isn't you, a select (act 'role', ref the person, a label) with options viewer 'Can look', operator 'Can ask for work', approver 'Can approve', the present one selected; else the role in words (admin is 'Owner'); invites that wait, with a button act 'cancel-invite' 'Take back' when can; when can, a form act 'invite' with an email input, a role select and button.btn 'Invite'; and 'Each office keeps its own chats, jobs, files and people. Nobody sees another office.'. 3: when can, one div.hand per kind with div.seg of three buttons (act 'handoff', ref the kind, value keep, draft or do, pressed on the present one: 'I do it', 'Draft it for me', 'Just do it'), then the limits sentence in the test. 4: '₹0 spent.' and 'Office made 214 calls today, all to free models.'. 5: when can, a button act 'freeze' 'Freeze Office' (or act 'unfreeze' 'Unfreeze Office' when frozen) and one line on what it does: every worker stops, and no work is lost. 6: a ul.list of devices with when, a button act 'end-device' 'Sign out' for each device that isn't here, and one button act 'sign-out' 'Sign out of this device'. Write plain JavaScript, at most 170 lines, starting with \"use strict\" and window.OfficeScreens = window.OfficeScreens || {}. The screen is a pure function: it returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). The acceptance test shown is already in the repo and can't be edited: use exactly its act names, ids, classes and sentences. Text from data is always a plain string child, so <b> stays as written. Use curly quotes only where asked. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-signin-page",
+      "version": "v1",
+      "title": "Office app: the sign-in page",
+      "write": [
+        "office_os/app_signin.py"
+      ],
+      "show": [
+        "tests/test_accept_app_signin.py"
+      ],
+      "goal": "Add office_os/app_signin.py. ERRORS is the dict in the test, and message(kind) returns its text, or the passkey text for any other kind. page(office, error='') returns one HTML document: html lang en, the viewport meta, a title, links to layout.css and look.css, <script src=\"signin.js\" defer></script>, then main with class sign-in: h1 with the office's name, a p with role alert only when error isn't empty, <button type=\"button\" class=\"btn go\" id=\"passkey\">Sign in with a passkey</button>, the passkey sentence in the test, and a form (method post, action join) with <label for=\"code\">Invite code</label>, the input in the test and a button 'Join'. Below it draw Office as a building: a div with class building and aria-hidden true, holding div.floors with 12 divs of class win, each with span.glass and an svg, viewBox 0 0 60 44, aria-hidden true; at least 4 windows are lit (#ffd23f) and the rest dark (#16259a). Escape every value with html.escape(quote=True). Every address is relative; no inline script, no style and nothing from another site. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
+    },
+    {
+      "key": "app-icon",
+      "version": "v1",
+      "title": "Office app: the icon, a building with five lit windows",
+      "write": [
+        "office_os/app_icon.py"
+      ],
+      "show": [
+        "tests/test_accept_app_icon.py"
+      ],
+      "goal": "Add office_os/app_icon.py. icon(size) returns the bytes of an 8-bit RGB PNG, written with struct and zlib only (filter 0 on every row), for sizes 180, 192 and 512; any other size raises ValueError; keep each drawn icon with functools.lru_cache. The background is #2138d6 to every edge, because phones cut the corners. In the middle is a white building, wholly inside a circle of radius 0.4 times the size around the centre, for example from 28% to 72% across and from 24% to 76% down, with a grid of 3 by 3 windows that don't touch each other or the building's edge: 5 are lit, #ffd23f, and 4 are dark, #16259a, the module constant DARK = (0x16, 0x25, 0x9A). Use only these four colours, with no smoothing. Work out each pixel from its centre, (x + 0.5) / size, so all three sizes look the same. The acceptance test shown is already in the repo and can't be edited: your module passes when that whole file passes. Read it first and use exactly its names, arguments and texts. Standard library only, Python 3.9, short functions with a one-line docstring, no network, no keys or personal data, and say Office, never crew, in any text a person reads.",
+      "first": true
     }
   ]
 }

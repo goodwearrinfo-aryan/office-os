@@ -42,7 +42,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .config import Settings
 
@@ -206,6 +206,16 @@ def _post(cfg: ThinkConfig, path: str, body: Dict[str, Any], opener: Opener) -> 
         raise ThinkError("NIM sent back something that isn't JSON") from None
 
 
+_BACKEND: Optional[Callable[[List[Dict[str, str]], str, int], Tuple[str, str]]] = None
+
+
+def use_backend(fn: Optional[Callable[[List[Dict[str, str]], str, int], Tuple[str, str]]]) -> None:
+    """Let another NIM client make the calls: fn(messages, level, max_tokens) -> (text, model).
+    It raises ThinkError when the call fails. None goes back to this module's own client."""
+    global _BACKEND
+    _BACKEND = fn
+
+
 def think(settings: Settings, prompt: str, level: str = "fast", system: str = "",
           max_tokens: Optional[int] = None, caller: str = "office-os",
           cfg: Optional[ThinkConfig] = None,
@@ -219,7 +229,7 @@ def think(settings: Settings, prompt: str, level: str = "fast", system: str = ""
     cfg = cfg or load_config()
     if level not in LEVELS:
         raise ThinkError(f"level must be one of {', '.join(LEVELS)}")
-    if not cfg.enabled:
+    if not cfg.enabled and _BACKEND is None:
         raise ThinkError("no NIM key: set NVIDIA_API_KEY or OFFICE_NIM_KEY_FILE")
     text = (prompt or "").strip()
     if not text:
@@ -244,6 +254,17 @@ def think(settings: Settings, prompt: str, level: str = "fast", system: str = ""
     row: Dict[str, Any] = {"ts": round(started, 3), "day": _today(started), "level": level,
                            "model": cfg.models[level], "caller": caller[:40]}
     try:
+        if _BACKEND is not None:
+            # another client makes the call (on the Space: the workers' own NIM client, with its
+            # model fallbacks and rate limit); caps, the prompt limit and the log still apply here
+            answer, model = _BACKEND(messages, level, limit)
+            answer = (answer or "").strip()
+            row.update(model=model, ok=bool(answer), tokens_in=0, tokens_out=0, finish="stop")
+            if not answer:
+                row["error"] = "empty answer"
+                raise ThinkError("the model sent back an empty answer")
+            return {"text": answer, "level": level, "model": model, "tokens_in": 0, "tokens_out": 0,
+                    "finish": "stop"}
         data = _post(cfg, "/chat/completions", body, opener)
         choice = (data.get("choices") or [{}])[0]
         answer = ((choice.get("message") or {}).get("content") or "").strip()

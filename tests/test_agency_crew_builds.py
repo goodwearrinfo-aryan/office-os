@@ -176,7 +176,7 @@ def test_more_jobs_come_from_the_repo_file_without_a_redeploy(office):
         return json.dumps({"content": base64.b64encode(text).decode()}).encode()
     made = builder.seed_from_repo(office, env={}, get=get)
     keys = {j["inputs"]["branch"] for j in made}
-    assert {"skills-library", "skills-check", "board-backup", "swarm", "priority-lanes", "dress-rehearsal"} <= keys
+    assert {"skills-library", "skills-check", "board-backup", "swarm", "priority-lanes", "dress-rehearsal", "security-guard", "worker-tools", "upgrade-council", "kill-switch", "audit-log", "second-review", "watchdog", "bot-scorecard", "rollback-advice"} <= keys
     assert seen[0].endswith("/contents/docs/crew-jobs.json?ref=claude/crew-builds")
     assert builder.seed_from_repo(office, env={}, get=get) == []          # once only
     bad = [{"key": "x", "title": "t", "goal": "g", "write": [".github/workflows/x.yml"]}]

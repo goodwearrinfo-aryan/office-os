@@ -42,6 +42,7 @@ MAX_EXAMPLES = 4
 MAX_CANDIDATES = 4
 MAX_PRIVATE = 200
 MIN_GAIN = 0.5  # points out of 100 on the held cases
+PACE = 3.0  # seconds between cases in a round
 CASE_FILES = ("dost_practice_cases.json", "dost_practice_cases_more.json")
 START = {"version": 1, "guide": "", "examples": [], "level": "fast", "note": "Dost's starting guide"}
 
@@ -220,8 +221,12 @@ def run_case(settings: Settings, case: Dict[str, Any], profile: Dict[str, Any], 
 def evaluate(settings: Settings, profile: Dict[str, Any], ask: Ask, which: Optional[str] = None,
              judge: bool = True) -> Dict[str, Any]:
     """Score a profile on the tune cases, the held ones, or all of them."""
-    results = [run_case(settings, c, profile, ask, judge) for c in cases(settings)
-               if which is None or c.get("split", "tune") == which]
+    results = []
+    for c in cases(settings):
+        if which is None or c.get("split", "tune") == which:
+            results.append(run_case(settings, c, profile, ask, judge))
+            if PACE:
+                time.sleep(PACE)  # leave room in the free models' rate limit for his own chats
     return {"results": results, "all": practice_score.summary(results),
             "tune": practice_score.summary(r for r in results if r["split"] == "tune"),
             "held": practice_score.summary(r for r in results if r["split"] == "held")}

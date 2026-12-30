@@ -219,9 +219,12 @@ def add_routes(app: Any, settings: Settings, privacy: Optional[Privacy] = None) 
     priv = privacy or Privacy()
 
     async def endpoint(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
         raw = await request.body() if request.method == "POST" else b""
-        status, kind, data = handle(settings, request.method, request.url.path, dict(request.query_params), raw,
-                                    request.headers.get("authorization"), priv)
+        # off the event loop: a model call must never freeze the Gradio pages
+        status, kind, data = await run_in_threadpool(
+            handle, settings, request.method, request.url.path, dict(request.query_params), raw,
+            request.headers.get("authorization"), priv)
         return Response(data, status_code=status, media_type=kind.split(";")[0],
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Referrer-Policy": "no-referrer"})

@@ -386,6 +386,45 @@ with gr.Blocks(title="Office") as demo:
             hook_out = gr.JSON(visible=False)
             gr.Button("Call trigger", visible=False).click(lambda tok, b: space.call_trigger(S, tok, b),
                                                          [hook_token, hook_body], hook_out, api_name="run_trigger")
+    with gr.Tab("Sales and store"):
+        gr.Markdown("Leads from your website, WhatsApp and Instagram in one list. Every reply, follow-up, "
+                    "quote and listing change waits on the Approvals tab.")
+        leads_tbl = gr.Dataframe(headers=space.LEAD_COLUMNS, value=space.lead_rows(S), interactive=False)
+        sales_json = gr.JSON(value=space.sales_text(S), label="Pipeline")
+        due_msg = gr.Markdown()
+        with gr.Row():
+            gr.Button("Refresh").click(lambda: (space.lead_rows(S), space.sales_text(S)), None, [leads_tbl, sales_json])
+            gr.Button("Queue due follow-ups").click(lambda: space.sales_due(S), None, due_msg)
+        gr.Markdown("**Marketplace listings**: compare your master catalogue with a marketplace export.")
+        with gr.Row():
+            master = gr.File(label="Master catalogue (CSV)", type="filepath")
+            market_file = gr.File(label="Marketplace export (CSV)", type="filepath")
+            market = gr.Radio(["shopify", "myntra", "meesho"], value="myntra", label="Marketplace")
+        list_ask = gr.Checkbox(label="Put the fixes on the Approvals tab", value=False)
+        list_out = gr.JSON(label="What doesn't match")
+        gr.Button("Compare").click(
+            lambda a, b, m, k: space.listings_files(S, a, b, m, k) if a and b else {"error": "add both files"},
+            [master, market_file, market, list_ask], list_out)
+        with gr.Row():
+            inv = gr.File(label="Inventory (CSV)", type="filepath")
+            sold = gr.File(label="Last 30 days of sales (CSV: sku, qty)", type="filepath")
+        stock_out = gr.JSON(label="Running low")
+        gr.Button("Check stock").click(lambda a, b: space.stock_files(a, b) if a and b else {"error": "add both files"},
+                                       [inv, sold], stock_out)
+    with gr.Tab("n8n upkeep"):
+        gr.Markdown("Your n8n's health, failing workflows explained in plain words, and backups. "
+                    "Switching off, retrying, restoring and upgrading wait on the Approvals tab.")
+        n8n_out = gr.JSON(value=space.n8n_summary(S), label="Last check")
+        with gr.Row():
+            gr.Button("Check and back up now", variant="primary").click(
+                lambda: space.n8n_check_now(S), None, n8n_out)
+            gr.Button("Refresh").click(lambda: space.n8n_summary(S), None, n8n_out)
+        gr.Markdown("**Move from Zapier or Make**: upload a Make blueprint or a Zapier export.")
+        mig = gr.File(label="Make blueprint or Zapier export (JSON)", type="filepath")
+        mig_ask = gr.Checkbox(label="Put each import on the Approvals tab", value=False)
+        mig_out = gr.JSON(label="n8n workflows and what still needs a person")
+        gr.Button("Convert").click(lambda f, a: space.migrate_file(S, f, a) if f else {"error": "add a file"},
+                                   [mig, mig_ask], mig_out)
     with gr.Tab("Browser"):
         gr.Markdown("What the browser tool did, newest first. It never types passwords and asks "
                     "before paying, sending or deleting.")

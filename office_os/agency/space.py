@@ -433,3 +433,87 @@ def run_models(settings, n: int = 1, env: Optional[Dict[str, str]] = None, trans
         if job["status"] == "failed" and "cap" in job.get("error", ""):
             break
     return f"Ran {done} job(s). " + orchestra.now_line(settings)
+# --- n8n upkeep and moving from Zapier or Make ---
+def n8n_summary(settings) -> Dict[str, Any]:
+    """The last n8n check, the backups on disk, and what waits on a yes."""
+    from . import n8n
+    rep = n8n.latest_report(settings) or {}
+    waiting = [c for c in checks.listing(settings, checks.PENDING) if c["source"] == n8n.SOURCE]
+    return {"last_check": rep.get("at"), "up": (rep.get("health") or {}).get("ok"),
+            "workflows": rep.get("workflows"), "active": rep.get("active"),
+            "failing": [{"workflow": f["workflow"], "failed_runs": f["count"], "last_error": f["last_error"],
+                         "cause": f.get("cause", ""), "fix": f.get("fix", "")} for f in rep.get("failures", [])],
+            "stopped_succeeding": [s["workflow"] for s in rep.get("stale", [])],
+            "notes": rep.get("notes", []), "backups": n8n.backups(settings)[-5:],
+            "waiting_on_you": [c["summary"] for c in waiting]}
+
+
+def n8n_check_now(settings) -> Dict[str, Any]:
+    from . import n8n
+    try:
+        client = n8n.client_from_env()
+    except n8n.N8nError as exc:
+        return {"error": f"{exc}: add N8N_URL and N8N_API_KEY to the Space's secrets"}
+    try:
+        brain = Brain(settings) if os.environ.get("NVIDIA_API_KEY") else None
+        n8n.check(settings, client, brain)
+        n8n.backup(settings, client)
+    except n8n.N8nError as exc:
+        return {"error": str(exc)}
+    return n8n_summary(settings)
+
+
+def migrate_file(settings, path: str, ask: bool = False) -> Dict[str, Any]:
+    """Convert a Make blueprint or Zapier export; optionally put each import on the Approvals tab."""
+    import json
+    from . import migrate
+    try:
+        data = json.loads(Path(path).read_text())
+        if not isinstance(data, dict):
+            raise migrate.MigrateError("expected a JSON object")
+        out = []
+        for wf, rep in migrate.convert(data):
+            item = {"report": rep, "workflow": wf}
+            if ask:
+                item["check"] = migrate.ask_import(settings, wf, rep)["id"]
+            out.append(item)
+        return {"workflows": out}
+    except (ValueError, OSError) as exc:
+        return {"error": str(exc)}
+
+
+# --- sales and leads, and the D2C store pack ---
+LEAD_COLUMNS = ["#", "Name", "Band", "Score", "Stage", "From", "Why"]
+
+
+def lead_rows(settings) -> List[List[Any]]:
+    from . import sales
+    return [[l["id"], l.get("name") or "", l.get("band", ""), l.get("score", ""), l.get("stage", ""),
+             ", ".join(l.get("sources", [])), "; ".join(l.get("why", []))[:120]]
+            for l in reversed(sales.leads(settings))]
+
+
+def sales_text(settings) -> Dict[str, Any]:
+    from . import sales
+    return sales.summary(settings)
+
+
+def sales_due(settings) -> str:
+    from . import sales
+    asked = sales.due(settings)
+    return f"{len(asked)} follow-up(s) or nudge(s) now wait on the Approvals tab."
+
+
+def listings_files(settings, master_path: str, market_path: str, market: str, ask: bool = False) -> Dict[str, Any]:
+    from . import d2c
+    diff = d2c.compare_listings(d2c.read_rows(Path(master_path).read_text()),
+                                d2c.read_rows(Path(market_path).read_text()), market)
+    if ask:
+        diff["checks"] = [c["id"] for c in d2c.ask_listing_fixes(settings, diff)]
+    return diff
+
+
+def stock_files(inventory_path: str, sales_path: str) -> List[Dict[str, Any]]:
+    from . import d2c
+    return d2c.stock_cover(d2c.read_rows(Path(inventory_path).read_text()),
+                           d2c.read_rows(Path(sales_path).read_text()))

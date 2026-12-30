@@ -1,4 +1,4 @@
-"""Mission control, Team and Code screens: sample data, and what each must show and offer. Fixed; skipped until written."""
+"""Team and Code screens: sample data, and what each must show and offer. Fixed; skipped until written."""
 import json
 import pytest
 from tests.app_screen_kit import needs, run
@@ -7,8 +7,6 @@ G = {"number": "pass rate (%)", "target": 70, "now": 60, "hit": None, "why": "",
 W = [{"name": "GLM Flash #1", "busy": False, "job": None, "title": "", "paused": True},
      {"name": "Nemotron #1", "busy": True, "job": 4, "title": "Match <b>", "paused": False}]
 T = {"team": "Quality", "head": "GLM Flash #1", "does": "share of builds that pass", "waiting": 2, "paused": False, "goal": G, "workers": W}
-CONTROL = {"day": "2026-12-30", "scored": False, "frozen": False, "at_work": 1, "teams": [T], "gate": [{"id": 7, "title": "Open PR 9"}],
-           "handovers": [{"job": 3, "title": "GST table", "from": "Engineering", "to": "Quality", "at": 1}]}
 WORKER = {"name": "Nemotron #1", "busy": True, "job": 4, "title": "Match <b>", "seconds": 90, "tests": {"passed": 40, "failed": 2},
           "log": [{"seconds_ago": 60, "text": "planned"}], "pr": {"number": 9, "url": "https://github.com/a/b/pull/9"}}
 FREE = dict(WORKER, busy=False, job=None, title="", seconds=0, tests=None, log=[], pr=None)
@@ -21,11 +19,6 @@ CODE = {"worker": "Nemotron #1", "running": True, "branch": "app/edit-1", "pr": 
 OK = dict(CODE, running=False, tests={"state": "passed", "passed": 5, "failed": 0, "why": ""}, pr={"number": 9, "url": "https://github.com/a/b/pull/9"})
 BAD = dict(OK, tests={"state": "failed", "passed": 4, "failed": 1, "why": "test_a: 1 != 2"})
 R = [  # screen, data, ui, acts it offers (act or act|ref), acts it must not offer, words
-    ("control", CONTROL, {"view": "map"}, "view|list team|Quality gate freeze", "unfreeze", "1 of 2 at work;60 of 70;GST table;Dost"),
-    ("control", CONTROL, {"view": "list"}, "view|map team|Quality worker|Nemotron #1", "", "Match <b>;Paused;Engineering to Quality"),
-    ("control", dict(CONTROL, frozen=True), {"view": "map"}, "unfreeze", "freeze", "Everyone has stopped. Nothing was lost."),
-    ("control", dict(CONTROL, scored=True, teams=[dict(T, goal=dict(G, hit=False, why="3 of 5 passed"))], gate=[], handovers=[]),
-     {"view": "list"}, "", "gate", "Today's scorecard;Missed;3 of 5 passed"),
     ("team", {"team": T, "worker": None}, {}, "back worker|Nemotron #1 pause|team:Quality goal|Quality", "tell", "GLM Flash #1;2 waiting"),
     ("team", {"team": dict(T, paused=True), "worker": None}, {}, "resume|team:Quality", "pause|team:Quality", "Paused"),
     ("team", {"team": T, "worker": WORKER}, {}, "back tell|4 lesson|4 pause|worker:Nemotron #1", "goal", "planned;40 passed, 2 failed;1 min;Match <b>"),

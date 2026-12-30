@@ -150,6 +150,72 @@ def open_draft_pr(repo: str, base: str, branch: str, files: Dict[str, str], titl
     return {"number": pr.get("number"), "url": pr.get("html_url", ""), "branch": branch, "commit": commit}
 
 
+GROUPS_PER_DAY = 6  # new pull requests Office may open in a day; every later build joins an open one
+
+
+def group_branch(team: str, day: str, n: int = 1) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", team.lower()).strip("-") or "engineering"
+    return f"crew/group-{slug}-{day}" + (f"-{n}" if n > 1 else "")
+
+
+def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str], title: str, token: str,
+                 opened_today: int, call=None) -> Dict[str, Any]:
+    """Add one passing build to its team's pull request for the day, as one commit.
+
+    The first build of a team's day opens that PR (a draft into `base`); later ones are new
+    commits on the same branch. A team's PR that was merged or closed starts a numbered next
+    one. Once GROUPS_PER_DAY PRs were opened today, a build joins any open group PR instead,
+    or waits (returns {"held": True}) when none is open. This keeps Office to a few PRs a day."""
+    call = call or (lambda m, path, b=None: http(m, f"{API}/repos/{repo}{path}", token, b))
+    owner = repo.split("/")[0]
+
+    def open_pr(branch: str) -> Optional[Dict[str, Any]]:
+        got = call("GET", f"/pulls?state=open&head={owner}:{branch}&per_page=5") or []
+        return got[0] if got else None
+
+    def commit_on(parent: str) -> str:
+        tree = call("GET", f"/git/commits/{parent}")["tree"]["sha"]
+        items = [{"path": p, "mode": "100644", "type": "blob",
+                  "sha": call("POST", "/git/blobs", {"content": text, "encoding": "utf-8"})["sha"]}
+                 for p, text in sorted(files.items())]
+        new_tree = call("POST", "/git/trees", {"base_tree": tree, "tree": items})["sha"]
+        return call("POST", "/git/commits", {"message": f"{title}\n\nWritten by Office's free NIM workers; tests passed.",
+                                             "tree": new_tree, "parents": [parent]})["sha"]
+
+    def append(branch: str, pr: Dict[str, Any]) -> Dict[str, Any]:
+        head = call("GET", f"/git/ref/heads/{branch}")["object"]["sha"]
+        sha = commit_on(head)
+        call("PATCH", f"/git/refs/heads/{branch}", {"sha": sha, "force": False})
+        return {"number": pr.get("number"), "url": pr.get("html_url", ""), "branch": branch, "commit": sha,
+                "group": True}
+
+    for n in range(1, 10):
+        branch = group_branch(team, day, n)
+        try:
+            call("GET", f"/git/ref/heads/{branch}")
+        except Exception:  # no such branch yet: this team's next PR of the day
+            if opened_today >= GROUPS_PER_DAY:
+                break
+            head = call("GET", f"/git/ref/heads/{base}")["object"]["sha"]
+            sha = commit_on(head)
+            call("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": sha})
+            pr = call("POST", "/pulls", {"title": f"Office {team} work, {day}" + (f" ({n})" if n > 1 else ""),
+                                         "head": branch, "base": base, "draft": True,
+                                         "body": (f"Office's {team} builds for {day}, one commit each. Every one "
+                                                  "passed its tests in the worker and on a fresh copy of the code. "
+                                                  "It merges only when every check and reviewer passes.\n")})
+            return {"number": pr.get("number"), "url": pr.get("html_url", ""), "branch": branch, "commit": sha,
+                    "group": True, "opened": True}
+        pr = open_pr(branch)
+        if pr is not None:
+            return append(branch, pr)
+    for pr in call("GET", "/pulls?state=open&per_page=50") or []:  # the day's cap is used: join any open group
+        ref = str((pr.get("head") or {}).get("ref") or "")
+        if ref.startswith("crew/group-"):
+            return append(ref, pr)
+    return {"held": True}
+
+
 # --- the model's answer ---
 BLOCK = re.compile(r"^=== FILE: (\S+) ===\n(.*?)\n=== END FILE ===", re.M | re.S)
 
@@ -530,6 +596,24 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 output=f"Tests pass, but this job already has draft PR #{n}, so no second PR was opened."))
             say("done", f"{model} built it in {took}; tests pass; the same job already has draft PR #{n}")
             return done
+        if smart.on(e, "GROUPS"):  # a few grouped PRs a day, one per team, not one per job
+            from . import company
+            today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + company.IST))
+            opened = sum(1 for j in store.all() if (j.get("pr") or {}).get("opened")
+                         and company.day(float(j.get("finished_at") or 0)) == today)
+            pr = add_to_group(repo, base, company.team_of(job), today, files, inputs.get("title") or job["title"],
+                              token, opened, call=call)
+            if pr.get("held"):
+                done = store.update(job["id"], lambda j: dict(
+                    j, status="done", model=model, finished_at=time.time(), partial={"files": files, "tail": tail},
+                    how=how, held=True, output="Tests pass. Held for the next group PR: today's are full."))
+                say("done", f"{model} built it in {took}; tests pass; it joins tomorrow's group PR")
+                return done
+            done = store.update(job["id"], lambda j: dict(
+                j, status="done", model=model, finished_at=time.time(), pr=pr, partial={}, how=how,
+                output=f"Added to group PR #{pr['number']} ({pr['branch']}); tests pass."))
+            say("done", f"{model} built it in {took}; added to group PR #{pr['number']}, tests pass")
+            return done
         slug = re.sub(r"[^a-z0-9]+", "-", str(inputs.get("branch") or job["title"]).lower()).strip("-")[:40]
         branch = f"crew/{slug}-{job['id']}"
         body = (f"Written by Office's free NIM crew ({model}) from a build job. All tests passed in the "
@@ -820,6 +904,18 @@ def requeue_failed(settings, contains: str) -> List[Dict[str, Any]]:
             out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", error="", tries=0,
                                                             finished_at=None)))
             orchestra.log(settings, j, "queued", "back in the queue with its kept files")
+    return out
+
+
+def requeue_held(settings, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """Builds held because the day's group PRs were full go back on a new day (India time)."""
+    from . import company, orchestra
+    now = time.time() if now is None else now
+    store, out = orchestra._jobs(settings), []
+    for j in store.all():
+        if j.get("held") and j.get("status") == "done" and company.day(float(j.get("finished_at") or 0)) != company.day(now):
+            out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", held=False, tries=0,
+                                                            finished_at=None)))
     return out
 
 

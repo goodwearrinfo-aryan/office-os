@@ -245,6 +245,7 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
                 builder.seed_from_repo(settings, env=dict(e))
+                builder.requeue_held(settings)  # builds held when a day's group PRs were full
             from . import autonomy
             try:  # Office works alone: finds its own next jobs, heals stalls, writes the day's summary
                 council = Brain(settings, env=dict(e))  # the council proposes on one tier, the other tier checks

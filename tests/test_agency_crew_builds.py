@@ -16,7 +16,7 @@ def plain_builds(monkeypatch):
     """These tests cover the plain build loop; the smart parts (plan, skills, swarm, fresh-copy check)
     are switched on one at a time in their own tests."""
     monkeypatch.setattr(smart, "DEFAULTS", {"PLAN": "off", "SKILLS": "off", "VERIFY": "off", "SWARM": "0",
-                                            "SWARM_THREADS": "off"})
+                                            "SWARM_THREADS": "off", "GROUPS": "off"})
 
 
 def tarball(files):

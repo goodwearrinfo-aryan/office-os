@@ -42,6 +42,7 @@ MAX_EXAMPLES = 4
 MAX_CANDIDATES = 4
 MAX_PRIVATE = 200
 MIN_GAIN = 0.5  # points out of 100 on the held cases
+CASE_FILES = ("dost_practice_cases.json", "dost_practice_cases_more.json")
 START = {"version": 1, "guide": "", "examples": [], "level": "fast", "note": "Dost's starting guide"}
 
 # a profile may shape how Dost answers, never what needs his yes
@@ -157,7 +158,14 @@ def system_text(base: str, profile: Optional[Dict[str, Any]]) -> str:
 
 def cases(settings: Optional[Settings] = None) -> List[Dict[str, Any]]:
     """The shipped cases, then his private ones (held, never tuned on)."""
-    shipped = json.loads(resources.files("office_os").joinpath("dost_practice_cases.json").read_text())["cases"]
+    shipped: List[Dict[str, Any]] = []
+    for name in CASE_FILES:  # the second file is written by Office's workers; it may not be there yet
+        f = resources.files("office_os").joinpath(name)
+        if f.is_file():
+            for c in json.loads(f.read_text()).get("cases", []):
+                if isinstance(c, dict) and c.get("id") and c.get("text") and \
+                        c.get("id") not in {x["id"] for x in shipped}:
+                    shipped.append(c)
     private = _read(_dir(settings) / "cases.json", []) if settings is not None else []
     return shipped + [dict(c, split="held", private=True) for c in private]
 

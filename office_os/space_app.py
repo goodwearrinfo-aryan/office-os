@@ -190,7 +190,7 @@ def settings_view(settings: Settings, can: bool, agent: str) -> Dict[str, Any]:
             "install": app_install.steps(app_install.device(agent)),
             "people": [{"person": "You", "role": "admin" if can else "viewer"}], "invites": [],
             "devices": [{"id": "this", "device": "This device", "here": True, "when": "now"}],
-            "handoff": [{"kind": k[:1].upper() + k[1:], "level": levels.get(k, dost_trust.DEFAULT)} for k in kinds]}
+            "handoff": [{"kind": (k[:1].upper() + k[1:]).replace(" gst", " GST"), "level": levels.get(k, dost_trust.DEFAULT)} for k in kinds]}
 
 
 # --- what a press does ----------------------------------------------------------------------

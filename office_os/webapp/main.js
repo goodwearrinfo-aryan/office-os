@@ -131,7 +131,7 @@
 
   const ACTS = {
     ask: ref => send(ref), desk: ref => { ui.picked = ui.picked === ref ? null : ref; show(); },
-    job: ref => { const j = data.work.jobs.working.find(x => String(x.id) === ref); if (j) { ui.picked = j.worker; show(); window.scrollTo(0, 0); } },
+    job: ref => { const j = data.work.jobs.working.find(x => String(x.id) === ref); if (j) { ui.picked = j.worker; show(); document.querySelector("main").scrollTop = 0; } },
     allow: ref => decide(ref, "allow"), decline: ref => decide(ref, "decline"), answer: (ref, value) => decide(ref, value), undo,
     edit: ref => { ui.editing = ref; show(); const t = $("edit-text"); if (t) t.focus(); }, unedit: () => { ui.editing = null; show(); },
     save: ref => { edited[ref] = $("edit-text").value; ui.editing = null; say("Your words are saved. Allow sends them."); show(); },
@@ -157,7 +157,7 @@
     if (e.target.id === "text" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(e.target.value); }
     if (e.key === "Escape" && data.results.open) ACTS.close();
   });
-  window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; ui.open = null; show(); load(current()); const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
+  window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; ui.open = null; show(); document.querySelector("main").scrollTop = 0; load(current()); const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
 
   if (!$("waiting")) {
     const badge = document.createElement("span"), link = document.querySelector('#nav a[href="#approvals"]');

@@ -246,14 +246,14 @@ def test_tools_need_the_right_scope(office):
     assert {"dost_board", "dost_task_add", "dost_draft_approve"} <= names
     for t in tools.TOOLS:
         if t.name in ("dost_task_answer", "dost_draft_approve", "dost_draft_decline",
-                      "dost_task_close", "dost_task_reopen", "dost_remember", "dost_memory_confirm",
+                      "dost_task_close", "dost_task_reopen", "dost_remember", "dost_memory_confirm", "dost_practice_rollback",
                       "dost_memory_correct", "dost_memory_forget", "dost_browse_answer", "dost_say", "dost_handoff_set"):
             assert t.scope == auth.APPROVE
             assert t.name == "dost_say" or "owner_said" in t.schema["required"]
         elif t.name in ("dost_board", "dost_task", "dost_drafts", "dost_outbox", "dost_brief", "dost_routines",
                         "dost_memory", "dost_memory_recall", "dost_memory_context",
                         "dost_review", "dost_search", "dost_chat_history", "dost_handoff", "dost_doctor", "dost_docs", "dost_doc",
-                        "dost_crew_jobs"):
+                        "dost_crew_jobs", "dost_practice"):
             assert t.scope == auth.READ
         elif t.name.startswith("dost_"):
             assert t.scope == auth.SUBMIT

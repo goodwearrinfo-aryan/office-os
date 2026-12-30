@@ -25,7 +25,7 @@ office-os = "office_os.__main__:main"
 packages = ["office_os", "office_os.agency"]
 
 [tool.setuptools.package-data]
-office_os = ["dashboard.html", "dost.html", "way_of_thinking.md", "webapp/*.css", "webapp/*.js"]
+office_os = ["dashboard.html", "dost.html", "way_of_thinking.md", "dost_practice_cases.json", "dost_practice_cases_more.json", "webapp/*.css", "webapp/*.js"]
 "office_os.agency" = ["autonomy_rules.json", "console.html", "editor/index.html", "editor/editor.js"]
 
 [tool.pytest.ini_options]

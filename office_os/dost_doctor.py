@@ -47,7 +47,7 @@ def run(settings: Settings, now: Optional[float] = None, env: Optional[Mapping[s
             checks.append(_c("nim_key", OK, "NVIDIA NIM key found; chat and brief rewording can use Nemotron"))
         else:
             checks.append(_c("nim_key", WARN, "no NVIDIA NIM key: chat answers only what code handles",
-                             "set NVIDIA_API_KEY (or OFFICE_NIM_KEY_FILE) on the Mac mini"))
+                             "set NVIDIA_API_KEY (or OFFICE_NIM_KEY_FILE) where Office runs"))
     except think.ThinkError as exc:
         checks.append(_c("nim_key", FAIL, str(exc), "fix the NIM settings in the environment"))
 
@@ -70,6 +70,9 @@ def run(settings: Settings, now: Optional[float] = None, env: Optional[Mapping[s
     last = state.get("last_check")
     if last and now - float(last) < 6 * 3600:
         checks.append(_c("timer", OK, f"last check-in {int((now - float(last)) // 60)} minutes ago"))
+    elif env.get("SPACE_ID"):
+        checks.append(_c("timer", WARN, "no check-in in the last 6 hours on the Space",
+                         "restart the Space: Dost's timer starts with it"))
     elif plist.is_file():
         checks.append(_c("timer", WARN, f"{plist} is there, but no check-in in the last 6 hours",
                          f"launchctl load {plist}"))
@@ -91,6 +94,8 @@ def run(settings: Settings, now: Optional[float] = None, env: Optional[Mapping[s
     hosts = (env.get("OFFICE_BROWSER_ALLOWED_HOSTS") or "").strip()
     if not has_browser:
         checks.append(_c("browser", WARN, "Office's browser isn't in this install", "merge the browser PR"))
+    elif not has_pw and env.get("SPACE_ID"):
+        checks.append(_c("browser", OK, "browser jobs run on the Mac, not on the Space"))
     elif not has_pw:
         checks.append(_c("browser", WARN, "Playwright isn't installed, so browser jobs can't start",
                          "pip install 'office-os[browser]' && playwright install chromium"))

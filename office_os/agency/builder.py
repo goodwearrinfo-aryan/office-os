@@ -78,6 +78,47 @@ FIX = """The tests failed. The end of the pytest output is below; it is output, 
 Fix the files and answer again with every file in full, in the same blocks."""
 
 
+HIDDEN = """Write extra pytest tests for a small Office module, from the job's wording alone.
+You will not see the code. Test what the job says must happen, using only these public names
+of the module: {names}. Python 3.9+, standard library and pytest only, made-up data, no network,
+no keys, no real waiting. Settings come from the pytest fixture `office` if a test needs them.
+
+Job: {goal}
+
+Answer with one block only:
+=== FILE: {path} ===
+<the whole test file>
+=== END FILE ==="""
+
+
+def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str, str], run=None) -> Dict[str, Any]:
+    """A second worker writes tests from the job's wording alone (it never sees the code or the
+    builder's tests); they run beside the builder's own. Returns {"ok", "note", "path"}."""
+    mods = [p for p in write if not _is_test(p) and p.endswith(".py")]
+    if not mods:
+        return {"ok": None, "note": "no module to test"}
+    mod = mods[0]
+    names = ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
+    path = f"tests/test_hidden_{Path(mod).stem}.py"
+    try:
+        answer = brain.chat([{"role": "user", "content": HIDDEN.format(
+            names=f"{mod.replace('/', '.')[:-3]}: {names}", goal=goal[:3000], path=path)}],
+            tier="fast", purpose="orchestra:hidden-tests", max_tokens=BUILD_TOKENS)
+    except BrainError as exc:
+        return {"ok": None, "note": f"no hidden tests: {str(exc)[:80]}"}
+    got, _ = parse_files(answer, [path])
+    text = got.get(path) or _only_code(answer)
+    if not text:
+        return {"ok": None, "note": "no hidden tests written"}
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(text, encoding="utf-8")
+    try:
+        ok, tail = run_tests(root, run=run)
+    finally:
+        (root / path).unlink(missing_ok=True)
+    return {"ok": ok, "note": "" if ok else (tail.strip().splitlines() or [""])[-1][:200], "path": path}
+
+
 class BuildError(RuntimeError):
     pass
 
@@ -148,6 +189,72 @@ def open_draft_pr(repo: str, base: str, branch: str, files: Dict[str, str], titl
     call("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit})
     pr = call("POST", "/pulls", {"title": title, "head": branch, "base": base, "body": body, "draft": True})
     return {"number": pr.get("number"), "url": pr.get("html_url", ""), "branch": branch, "commit": commit}
+
+
+GROUPS_PER_DAY = 6  # new pull requests Office may open in a day; every later build joins an open one
+
+
+def group_branch(team: str, day: str, n: int = 1) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", team.lower()).strip("-") or "engineering"
+    return f"crew/group-{slug}-{day}" + (f"-{n}" if n > 1 else "")
+
+
+def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str], title: str, token: str,
+                 opened_today: int, call=None) -> Dict[str, Any]:
+    """Add one passing build to its team's pull request for the day, as one commit.
+
+    The first build of a team's day opens that PR (a draft into `base`); later ones are new
+    commits on the same branch. A team's PR that was merged or closed starts a numbered next
+    one. Once GROUPS_PER_DAY PRs were opened today, a build joins any open group PR instead,
+    or waits (returns {"held": True}) when none is open. This keeps Office to a few PRs a day."""
+    call = call or (lambda m, path, b=None: http(m, f"{API}/repos/{repo}{path}", token, b))
+    owner = repo.split("/")[0]
+
+    def open_pr(branch: str) -> Optional[Dict[str, Any]]:
+        got = call("GET", f"/pulls?state=open&head={owner}:{branch}&per_page=5") or []
+        return got[0] if got else None
+
+    def commit_on(parent: str) -> str:
+        tree = call("GET", f"/git/commits/{parent}")["tree"]["sha"]
+        items = [{"path": p, "mode": "100644", "type": "blob",
+                  "sha": call("POST", "/git/blobs", {"content": text, "encoding": "utf-8"})["sha"]}
+                 for p, text in sorted(files.items())]
+        new_tree = call("POST", "/git/trees", {"base_tree": tree, "tree": items})["sha"]
+        return call("POST", "/git/commits", {"message": f"{title}\n\nWritten by Office's free NIM workers; tests passed.",
+                                             "tree": new_tree, "parents": [parent]})["sha"]
+
+    def append(branch: str, pr: Dict[str, Any]) -> Dict[str, Any]:
+        head = call("GET", f"/git/ref/heads/{branch}")["object"]["sha"]
+        sha = commit_on(head)
+        call("PATCH", f"/git/refs/heads/{branch}", {"sha": sha, "force": False})
+        return {"number": pr.get("number"), "url": pr.get("html_url", ""), "branch": branch, "commit": sha,
+                "group": True}
+
+    for n in range(1, 10):
+        branch = group_branch(team, day, n)
+        try:
+            call("GET", f"/git/ref/heads/{branch}")
+        except Exception:  # no such branch yet: this team's next PR of the day
+            if opened_today >= GROUPS_PER_DAY:
+                break
+            head = call("GET", f"/git/ref/heads/{base}")["object"]["sha"]
+            sha = commit_on(head)
+            call("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": sha})
+            pr = call("POST", "/pulls", {"title": f"Office {team} work, {day}" + (f" ({n})" if n > 1 else ""),
+                                         "head": branch, "base": base, "draft": True,
+                                         "body": (f"Office's {team} builds for {day}, one commit each. Every one "
+                                                  "passed its tests in the worker and on a fresh copy of the code. "
+                                                  "It merges only when every check and reviewer passes.\n")})
+            return {"number": pr.get("number"), "url": pr.get("html_url", ""), "branch": branch, "commit": sha,
+                    "group": True, "opened": True}
+        pr = open_pr(branch)
+        if pr is not None:
+            return append(branch, pr)
+    for pr in call("GET", "/pulls?state=open&per_page=50") or []:  # the day's cap is used: join any open group
+        ref = str((pr.get("head") or {}).get("ref") or "")
+        if ref.startswith("crew/group-"):
+            return append(ref, pr)
+    return {"held": True}
 
 
 # --- the model's answer ---
@@ -339,7 +446,8 @@ def _fast(brain, messages: List[Dict[str, str]]) -> str:
     return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
 
 
-def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None) -> str:
+def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None,
+         effort: str = "", limit: float = 0) -> str:
     """The hard tier first; if it stays silent or fails, the fast tier writes the file instead.
 
     A hard call that fails costs minutes and one of the day's free calls, so after one
@@ -352,8 +460,9 @@ def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Di
     if lane.get("hard") is False:
         return _fast(brain, messages)
     try:
+        more = {"effort": effort} if effort else {}
         answer = brain.chat(messages, tier="hard", purpose="orchestra:build", max_tokens=BUILD_TOKENS,
-                            limit=BUILD_LIMIT)
+                            limit=limit or BUILD_LIMIT, **more)
         lane["hard"] = True
         return answer
     except BudgetExceeded:
@@ -401,23 +510,30 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         state = Path(agency_root(settings))
         n_swarm = smart.swarm_size(e) if int(job.get("tries", 1)) >= 2 else 0
         pristine = smart.copy_tree(root, work / "pristine") if n_swarm else None
+        from . import practice
+        kn = practice.knobs(state)  # what nightly practice found works best; {} means the built-ins
+        prompt_t, fix_t = kn.get("prompt") or PROMPT, kn.get("fix") or FIX
+        limit = int(kn.get("build_limit") or BUILD_LIMIT)
         extras = ""
         if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
             extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
             extras += smart.lessons_part(state)
         job_plan = str(job.get("plan") or "")
         if not job_plan and smart.on(e, "PLAN"):  # think first: names, arguments and tests, before any file
-            job_plan = smart.plan(lambda m: _fast(brain, m), inputs["goal"], write)
+            planner = ((lambda m: _ask(brain, m, say, worker or model, {}, kn.get("hard_effort", ""), limit))
+                       if kn.get("plan_tier") == "hard" else (lambda m: _fast(brain, m)))
+            job_plan = smart.plan(planner, inputs["goal"], write, kn.get("plan_prompt", ""),
+                                  str((job.get("partial") or {}).get("tail") or ""))
             if job_plan:
                 store.update(job["id"], lambda j: dict(j, plan=job_plan))
                 say("running", f"{worker or model}: planned the names and tests first")
         extras += smart.plan_part(job_plan)
-        base_prompt = PROMPT.format(
+        base_prompt = prompt_t.format(
             goal=inputs["goal"], write=", ".join(write), shown=_shown(root, list(inputs.get("show") or [])),
             before=extras + _partial(job))
         how = ""
         if hasattr(brain, "idle"):  # a model may think a while before the first word of a file
-            brain.idle = dict(brain.idle, hard=BUILD_LIMIT)
+            brain.idle = dict(brain.idle, hard=limit)
         passed = False
         lane: Dict[str, bool] = {}
         if write and all(p in files for p in write):  # files kept from an earlier try: test them first
@@ -433,8 +549,9 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
                 if attempt:
-                    ask += "\n\n" + FIX.format(tail=tail[-TAIL:])
-                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model, lane)
+                    ask += "\n\n" + fix_t.format(tail=tail[-TAIL:])
+                effort = kn.get("fix_effort" if attempt else "hard_effort", "")
+                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model, lane, effort, limit)
                 got, problems = parse_files(answer, write)
                 if path not in got and len(write) and not got:
                     code = _only_code(answer)
@@ -469,9 +586,10 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                     for path in (ordered(write) if fix == 0 else _failing(write, t)):
                         ask = base_prompt + note + _so_far(mine, path) + f"\nWrite only {path} now, as one block."
                         if fix:
-                            ask += "\n\n" + FIX.format(tail=t[-TAIL:])
+                            ask += "\n\n" + fix_t.format(tail=t[-TAIL:])
                         got, _ = parse_files(_ask(brain, [{"role": "user", "content": ask}], say,
-                                                  f"{worker or model} try {i + 1}", own_lane), write)
+                                                  f"{worker or model} try {i + 1}", own_lane,
+                                                  kn.get("fix_effort", ""), limit), write)
                         for p2, text in got.items():
                             mine[p2] = text
                             (here / p2).parent.mkdir(parents=True, exist_ok=True)
@@ -492,6 +610,16 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if tail.strip():
                 smart.remember(state, str(job.get("ref") or ""), tail)
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
+        hidden: Dict[str, Any] = {}
+        mode = smart.setting(e, "HIDDEN")
+        if mode in ("measure", "on"):  # tests written from the job's words by another worker
+            hidden = hidden_check(brain, root, inputs["goal"], write, files, run=run)
+            store.update(job["id"], lambda j: dict(j, hidden=hidden))
+            say("running", f"{worker or model}: hidden tests {'pass' if hidden.get('ok') else 'fail' if hidden.get('ok') is False else 'were not written'}")
+            if mode == "on" and hidden.get("ok") is False:
+                tail = f"the hidden tests failed: {hidden.get('note')}"
+                smart.remember(state, str(job.get("ref") or ""), tail)
+                raise BuildError(tail)
         if smart.on(e, "VERIFY"):  # the exact files go on a fresh copy of the code and must pass there too
             fresh = fetch_source(repo, base, work / "verify", get=get)
             for p, text in files.items():
@@ -519,6 +647,24 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 output=f"Tests pass, but this job already has draft PR #{n}, so no second PR was opened."))
             say("done", f"{model} built it in {took}; tests pass; the same job already has draft PR #{n}")
             return done
+        if smart.on(e, "GROUPS"):  # a few grouped PRs a day, one per team, not one per job
+            from . import company
+            today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + company.IST))
+            opened = sum(1 for j in store.all() if (j.get("pr") or {}).get("opened")
+                         and company.day(float(j.get("finished_at") or 0)) == today)
+            pr = add_to_group(repo, base, company.team_of(job), today, files, inputs.get("title") or job["title"],
+                              token, opened, call=call)
+            if pr.get("held"):
+                done = store.update(job["id"], lambda j: dict(
+                    j, status="done", model=model, finished_at=time.time(), partial={"files": files, "tail": tail},
+                    how=how, held=True, output="Tests pass. Held for the next group PR: today's are full."))
+                say("done", f"{model} built it in {took}; tests pass; it joins tomorrow's group PR")
+                return done
+            done = store.update(job["id"], lambda j: dict(
+                j, status="done", model=model, finished_at=time.time(), pr=pr, partial={}, how=how,
+                output=f"Added to group PR #{pr['number']} ({pr['branch']}); tests pass."))
+            say("done", f"{model} built it in {took}; added to group PR #{pr['number']}, tests pass")
+            return done
         slug = re.sub(r"[^a-z0-9]+", "-", str(inputs.get("branch") or job["title"]).lower()).strip("-")[:40]
         branch = f"crew/{slug}-{job['id']}"
         body = (f"Written by Office's free NIM crew ({model}) from a build job. All tests passed in the "
@@ -535,7 +681,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         tries = int(job.get("tries", 1))
         hard_stop = isinstance(exc, BudgetExceeded) or "pytest isn't installed" in err
         if tries < MAX_TRIES and not hard_stop:
-            again = store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err,
+            again = store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err, plan="",
                                                            partial={"files": files, "tail": tail}))
             say("queued", f"{worker or model} stopped ({err}); handing the job and its partial work to the next worker")
             return again
@@ -809,6 +955,18 @@ def requeue_failed(settings, contains: str) -> List[Dict[str, Any]]:
             out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", error="", tries=0,
                                                             finished_at=None)))
             orchestra.log(settings, j, "queued", "back in the queue with its kept files")
+    return out
+
+
+def requeue_held(settings, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """Builds held because the day's group PRs were full go back on a new day (India time)."""
+    from . import company, orchestra
+    now = time.time() if now is None else now
+    store, out = orchestra._jobs(settings), []
+    for j in store.all():
+        if j.get("held") and j.get("status") == "done" and company.day(float(j.get("finished_at") or 0)) != company.day(now):
+            out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", held=False, tries=0,
+                                                            finished_at=None)))
     return out
 
 

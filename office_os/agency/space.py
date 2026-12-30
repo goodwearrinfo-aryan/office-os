@@ -245,6 +245,8 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
                 builder.seed_from_repo(settings, env=dict(e))
+                builder.requeue_held(settings)  # builds held when a day's group PRs were full
+            seed_private_jobs(settings, dict(e))  # private jobs from a Space secret, never the public repo
             from . import autonomy
             try:  # Office works alone: finds its own next jobs, heals stalls, writes the day's summary
                 council = Brain(settings, env=dict(e))  # the council proposes on one tier, the other tier checks
@@ -253,6 +255,15 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
                                                              purpose="autonomy:council", max_tokens=1500),
                               check=lambda p: council.chat([{"role": "user", "content": p}], tier="fast",
                                                            purpose="autonomy:check", max_tokens=120))
+            except Exception:  # nosec B110: a failed round of this never stops planning
+                pass
+            try:  # Office runs as a company: each team's goals at 9 am, the scorecard at 9 pm
+                from . import company, practice
+                pstate = practice.status(_agency_state(settings))
+                company.tick(settings, orchestra._jobs(settings).all(), autonomy.goals(settings),
+                             practice=_practice_numbers(pstate))
+                start_practice(settings, dict(e))
+                start_repo_check(settings, dict(e))
             except Exception:  # nosec B110: a failed round of this never stops planning
                 pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds
@@ -268,6 +279,165 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         _CREW["loop"] = loop
     loop.start()
     return loop
+
+
+def _agency_state(settings):
+    from .store import agency_root
+    return agency_root(settings)
+
+
+def _practice_numbers(pstate: Dict[str, Any]) -> Dict[str, int]:
+    hold = (pstate.get("score") or {}).get("holdout", "")
+    try:
+        passed, total = [int(x) for x in str(hold).split(" of ")]
+    except ValueError:
+        return {}
+    return {"passed_today": passed, "passed_yesterday": passed, "total": total}
+
+
+def start_practice(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None):
+    """At night (India time), once: one practice round in its own thread, one job at a time,
+    so it takes a small share of the minute's model calls. Off with OFFICE_PRACTICE=off."""
+    import os
+    import shutil
+    import tempfile
+    import threading
+    import time as _time
+    from pathlib import Path
+    from . import autonomy, builder, orchestra, practice
+    e = dict(os.environ if env is None else env)
+    if str(e.get("OFFICE_PRACTICE", "on")).strip().lower() in ("off", "0", "false", "no"):
+        return None
+    state = Path(_agency_state(settings))
+    running = _CREW.get("practice")
+    if (running is not None and running.is_alive()) or not practice.due(state, now):
+        return None
+    if autonomy.frozen(settings):
+        return None
+
+    def go():
+        work = Path(tempfile.mkdtemp(prefix="office-practice-src-"))
+        try:
+            repo = e.get("OFFICE_BUILD_REPO") or builder.REPO
+            base = e.get("OFFICE_BUILD_BASE") or builder.BASE
+            root = builder.fetch_source(repo, base, work / "src")
+            brain = Brain(settings, env=e)
+            ask = lambda p: brain.chat([{"role": "user", "content": p}], tier="hard",  # noqa: E731
+                                       purpose="practice:reflect", max_tokens=2500)
+            report = practice.night(settings, brain, root, orchestra._jobs(settings).all(), ask=ask,
+                                    defaults={"prompt": builder.PROMPT, "fix": builder.FIX,
+                                              "plan_prompt": __import__("office_os.agency.smart", fromlist=["x"]).PLAN_PROMPT})
+            orchestra.log(settings, {"id": 0, "title": "practice", "kind": "practice"}, "done",
+                          f"Practice: {report.get('before')} of {report.get('of')} before; tried "
+                          f"{(report.get('tried') or {}).get('why', 'nothing')}; kept: {report.get('kept')}", "", "practice")
+        except Exception:  # nosec B110: practice never stops real builds
+            pass
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    t = threading.Thread(target=go, name="office-practice", daemon=True)
+    _CREW["practice"] = t
+    t.start()
+    return t
+
+
+def seed_private_jobs(settings, env: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """Queue jobs kept out of the public repo: OFFICE_PRIVATE_JOBS is a JSON list of
+    {"ref", "title", "prompt", "kind" ("draft" or "review"), "tier" ("fast" or "hard")}. A ref
+    already on the list is never queued twice. Builds can't come this way."""
+    import os
+    from . import orchestra
+    e = dict(os.environ if env is None else env)
+    raw = str(e.get("OFFICE_PRIVATE_JOBS") or "").strip()
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return []
+    made = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or not it.get("ref") or not it.get("prompt"):
+            continue
+        kind = it.get("kind") if it.get("kind") in ("draft", "review") else "draft"
+        j = orchestra.add(settings, kind, str(it.get("title") or it["ref"])[:120],
+                          {"prompt": str(it["prompt"])[:8000]}, ref=str(it["ref"])[:120])
+        if j:
+            store = orchestra._jobs(settings)
+            j = store.update(j["id"], lambda x: dict(x, first=True, private=True,
+                                                     lane="hard" if it.get("tier") == "hard" else x.get("lane")))
+            made.append(j)
+    return made
+
+
+def start_repo_check(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None):
+    """From 6 am India time, once a day: the morning check of the public trading repos, in its
+    own thread so the build loop never waits on it. Off with OFFICE_REPO_CHECK=off."""
+    import os
+    import threading
+    import time as _time
+    from . import builder, repo_check
+    e = dict(os.environ if env is None else env)
+    if str(e.get("OFFICE_REPO_CHECK", "on")).strip().lower() in ("off", "0", "false", "no"):
+        return None
+    now = _time.time() if now is None else now
+    running = _CREW.get("repo_check")
+    if (running is not None and running.is_alive()) or repo_check.hour(now) < repo_check.START_H:
+        return None
+    if repo_check.day(now) in repo_check._load(settings):
+        return None
+    info: Dict[str, Dict[str, Any]] = {}
+
+    def about(repo: str) -> Dict[str, Any]:  # public repos: read without the token
+        if repo not in info:
+            info[repo] = builder.http("GET", f"{builder.API}/repos/{repo_check.OWNER}/{repo}") or {}
+        return info[repo]
+
+    def fetch(repo, dest):
+        return builder.fetch_source(f"{repo_check.OWNER}/{repo}", about(repo).get("default_branch") or "main", dest)
+
+    def last_commit(repo):
+        at = about(repo).get("pushed_at")
+        return _time.mktime(_time.strptime(at, "%Y-%m-%dT%H:%M:%SZ")) - _time.timezone if at else None
+
+    def go():
+        try:
+            entry = repo_check.run_morning(settings, fetch, lambda r: builder.run_tests(r, limit=repo_check.TEST_LIMIT),
+                                           last_commit)
+            if entry:
+                from . import orchestra
+                orchestra.log(settings, {"id": 0, "title": "morning check", "kind": "repo-check"}, "done",
+                              repo_check.text(entry, repo_check.streak(settings)), "", "repo-check")
+        except Exception:  # nosec B110: the check never stops the build loop
+            pass
+    t = threading.Thread(target=go, name="office-repo-check", daemon=True)
+    _CREW["repo_check"] = t
+    t.start()
+    return t
+
+
+def repo_check_status(settings) -> Dict[str, Any]:
+    """For the app and Dost: the newest morning check of the trading repos, and the streak."""
+    from . import repo_check
+    return repo_check.latest(settings)
+
+
+def company_status(settings) -> Dict[str, Any]:
+    """For the app and Dost: teams, heads, workers, current jobs, handovers, today's goals and
+    scores, and the practice score."""
+    import time as _time
+    from . import company, orchestra, practice
+    jobs = orchestra._jobs(settings).all()
+    day_ago = _time.time() - 86400
+    workers = [str(j.get("worker")) for j in jobs if j.get("worker") and float(j.get("started_at") or 0) > day_ago]
+    out = company.status(settings, jobs, workers)
+    out["practice"] = practice.status(_agency_state(settings))
+    return out
+
+
+def set_team_goal(settings, team: str, number: float, by: str = "owner") -> Dict[str, Any]:
+    """The owner changes one team's number for today (from the app or through Dost)."""
+    from . import company
+    return company.set_goal(settings, team, number, by)
 
 
 def crew_running() -> bool:

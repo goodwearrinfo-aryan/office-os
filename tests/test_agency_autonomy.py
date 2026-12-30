@@ -122,12 +122,12 @@ def test_with_a_long_queue_office_still_takes_one_own_job_in_ten(office):
     assert autonomy.find_work(office, now=1001.0, modules=mods, tests=[]) == []  # its share is in the queue
 
 
-GOOD_IDEA = json.dumps([{"key": "app-health", "title": "A health line for the app", "goal_served": "Builds that pass more often",
+GOOD_IDEA = json.dumps([{"key": "app-health", "title": "A health line for the app", "goal_served": "January: builds that really pass, judged by hidden tests",
                          "write": ["office_os/agency/app_health.py", "tests/test_agency_app_health.py"],
                          "goal": "Write app_health.py: line(rates) returns one plain line; tests use made-up dicts."},
-                        {"key": "pitch-sender", "title": "Send pitches", "goal_served": "Ready for a first agency pilot",
+                        {"key": "pitch-sender", "title": "Send pitches", "goal_served": "February: one agency on a free two-week pilot, on a model whose terms allow customers",
                          "write": ["office_os/agency/pitch_sender.py"], "goal": "Email each agency the pitch."},
-                        {"key": "outside", "title": "Edit the builder", "goal_served": "Builds that pass more often",
+                        {"key": "outside", "title": "Edit the builder", "goal_served": "January: builds that really pass, judged by hidden tests",
                          "write": ["office_os/agency/builder.py"], "goal": "Change the builder."}])
 
 
@@ -136,9 +136,9 @@ def test_the_council_proposes_from_the_goals_and_a_second_model_checks_each_job(
     made = autonomy.find_work(office, now=5000.0, modules=[], tests=[], propose=lambda p: GOOD_IDEA,
                               check=lambda p: checked.append(p) or "OK: new and testable")
     assert [j["ref"] for j in made] == ["build:app-health:auto-1970-01-01"]
-    assert len(checked) == 1 and "Builds that pass more often" in checked[0]
+    assert len(checked) == 1 and "January: builds that really pass, judged by hidden tests" in checked[0]
     job = orchestra._jobs(office).get(made[0]["id"])
-    assert job["why"] == "goal: Builds that pass more often" and "only a draft" in job["inputs"]["goal"]
+    assert job["why"] == "goal: January: builds that really pass, judged by hidden tests" and "only a draft" in job["inputs"]["goal"]
 
 
 def test_the_council_waits_an_hour_and_a_no_from_the_checker_queues_nothing(office):
@@ -154,3 +154,19 @@ def test_the_owner_can_read_and_edit_the_goals(office):
     assert autonomy.goals(office) == autonomy.GOALS
     space.set_goals(office, "First agency pilot by January\n\nDost on WhatsApp\n")
     assert space.autonomy_status(office)["goals"] == ["First agency pilot by January", "Dost on WhatsApp"]
+
+
+def test_goals_not_set_by_the_owner_give_way_to_the_new_plan(office):
+    autonomy._write(office, "goals.json", {"goals": ["an old line"], "by": "office"})
+    assert autonomy.goals(office) == autonomy.GOALS
+    autonomy.set_goals(office, ["my own goal"], by="owner")
+    assert autonomy.goals(office) == ["my own goal"]
+
+
+def test_private_jobs_come_from_a_space_secret_once(office):
+    env = {"OFFICE_PRIVATE_JOBS": json.dumps([{"ref": "growth:x:1", "title": "Text", "prompt": "Write it", "tier": "hard"},
+                                              {"ref": "bad"}])}
+    made = space.seed_private_jobs(office, env)
+    assert len(made) == 1 and made[0]["private"] and made[0]["lane"] == "hard" and made[0]["kind"] == "draft"
+    assert space.seed_private_jobs(office, env) == []
+    assert space.seed_private_jobs(office, {"OFFICE_PRIVATE_JOBS": "not json"}) == []

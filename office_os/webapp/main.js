@@ -3,15 +3,20 @@
 // The screens only return trees; dom.js draws them; client.js talks to this office and no other.
 (function () {
   const Office = window.Office, Screens = window.OfficeScreens, draw = window.OfficeDraw;
-  const NAMES = ["chat", "work", "approvals", "results", "schedules", "settings"];
+  const NAMES = ["chat", "work", "terminals", "approvals", "results", "schedules", "settings"];
+  const OFF = ["new", "take", "tell", "pause", "stop", "invite", "sign-out"];   // Office can't do these to one worker yet, and his private office has no guests or sign-out of its own, so no page offers them
+  const ICONS = {chat: "M4 5h16v11H10l-5 4v-4H4z", work: "M5 21V4h14v17M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4",
+    approvals: "M9 14c0-3-2-4-2-7a5 5 0 0 1 10 0c0 3-2 4-2 7M5 14h14v4H5zM5 21h14", results: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+    schedules: "M12 3.5a8.5 8.5 0 1 0 .01 0M12 7v5l3.5 2", settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 .01 0M9 15a2 2 0 1 0 .01 0"};
   const UNDO_MS = 10000;
   const EMPTY = {
     chat: {messages: [], waiting: 0, can: false},
     work: {frozen: false, at_work: 0, workers: [], jobs: {working: [], waiting: [], failed: [], finished: []}},
     approvals: {cards: [], decided: [], can: false}, results: {rows: [], open: null},
-    schedules: {can: false, scheduled: [], watches: [], reminders: []}, settings: null};
+    schedules: {can: false, scheduled: [], watches: [], reminders: []}, settings: null, terminals: null};
+  const before = Number(localStorage.getItem("office-seen")) || 0;   // when this device last had Office open, for "new lines"
   const data = Object.assign({}, EMPTY), held = {}, edited = {}, decided = [];
-  const ui = {draft: "", busy: false, picked: null, editing: null, error: "", name: ""};
+  const ui = {draft: "", busy: false, picked: null, editing: null, error: "", name: "", open: null};
   const $ = id => document.getElementById(id);
   const boxes = {};
 
@@ -43,9 +48,18 @@
     say(e.words || WORDS[e.code] || WORDS.failed);
   }
 
+  // Takes the buttons Office can't act on yet out of a screen, with the box that belongs to them.
+  function prune(t) {
+    if (!Array.isArray(t)) return t;
+    if (typeof t[0] === "string" && t[1] && !Array.isArray(t[1]) && (OFF.includes(t[1].act) || t[1].id === "tell-text" || t[1].for === "tell-text")) return null;
+    return t.map(prune);
+  }
+
   function waiting() { return data.approvals.cards.filter(c => !held[c.ref]).length; }
   function view(name) {
     if (name === "chat") return Object.assign({}, data.chat, {waiting: waiting()});
+    if (name === "terminals" && data.terminals) return Object.assign({}, data.terminals, {terminals: data.terminals.terminals.map(t =>
+      Object.assign({}, t, {missed: before ? t.lines.filter(l => l.at > before).length : 0}))});
     if (name !== "approvals") return data[name];
     const cards = data.approvals.cards.filter(c => !held[c.ref]).map(c => c.ref in edited ? Object.assign({}, c, {text: edited[c.ref]}) : c);
     return {cards, can: data.approvals.can, decided: decided.concat(data.approvals.decided || [])};
@@ -55,12 +69,13 @@
     const name = current(), n = waiting(), badge = $("waiting");
     for (const s of NAMES) boxes[s].hidden = s !== name;
     for (const a of document.querySelectorAll("#nav a")) {
-      if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      if (a.getAttribute("href") === "#" + (name === "terminals" ? "work" : name)) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     if (badge) { badge.textContent = n; badge.hidden = !n; }
     const d = view(name), log = boxes.chat.querySelector(".log");
     const low = log && log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    if (d) draw(boxes[name], Screens[name](d, ui));
+    if (d) draw(boxes[name], ["terminals", "settings"].includes(name) ? prune(Screens[name](d, ui))
+      : name === "work" ? ["div", {}, ["div", {class: "row col"}, ["a", {class: "btn link", href: "#terminals"}, "Watch their terminals"]], Screens.work(d, ui)] : Screens[name](d, ui));
     if (name === "chat" && low !== false) { const l = boxes.chat.querySelector(".log"); if (l) l.scrollTop = l.scrollHeight; }
   }
 
@@ -120,8 +135,8 @@
     allow: ref => decide(ref, "allow"), decline: ref => decide(ref, "decline"), answer: (ref, value) => decide(ref, value), undo,
     edit: ref => { ui.editing = ref; show(); const t = $("edit-text"); if (t) t.focus(); }, unedit: () => { ui.editing = null; show(); },
     save: ref => { edited[ref] = $("edit-text").value; ui.editing = null; say("Your words are saved. Allow sends them."); show(); },
-    open: async ref => { try { data.results = Object.assign({}, data.results, {open: await ask("results/" + encodeURIComponent(ref))}); show(); } catch (e) { trouble(e); } },
-    close: () => { data.results = Object.assign({}, data.results, {open: null}); show(); },
+    open: async ref => { if (current() === "terminals") { ui.open = ref; show(); return; } try { data.results = Object.assign({}, data.results, {open: await ask("results/" + encodeURIComponent(ref))}); show(); } catch (e) { trouble(e); } },
+    close: () => { if (current() === "terminals") { ui.open = null; show(); return; } data.results = Object.assign({}, data.results, {open: null}); show(); },
     copy: async () => { const r = data.results.open; try { await navigator.clipboard.writeText(r.text || [r.head].concat(r.rows).map(x => x.join(",")).join("\n")); say("Copied."); } catch (e) { say("This browser won't copy. Select the words instead."); } },
     change: () => { const r = data.results.open; ui.draft = "Change “" + r.title + "”: "; ACTS.close(); location.hash = "chat"; },
     "add-schedule": () => { ui.name = $("sc-name").value.trim(); ui.error = ui.name ? "" : "Say what Office should do."; if (ui.error) return show();
@@ -142,14 +157,21 @@
     if (e.target.id === "text" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(e.target.value); }
     if (e.key === "Escape" && data.results.open) ACTS.close();
   });
-  window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; show(); load(current()); const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
+  window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; ui.open = null; show(); load(current()); const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
 
   if (!$("waiting")) {
     const badge = document.createElement("span"), link = document.querySelector('#nav a[href="#approvals"]');
     badge.id = "waiting"; badge.hidden = true; link.append(" ", badge);
   }
+  if (!$("terminals")) { const s = document.createElement("section"); s.id = "terminals"; s.hidden = true; $("work").after(s); }
+  for (const a of document.querySelectorAll("#nav a")) {
+    const d = ICONS[a.getAttribute("href").slice(1)], svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    if (!d) continue;
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); svg.append(p); a.prepend(svg);
+  }
+  window.addEventListener("pagehide", () => localStorage.setItem("office-seen", String(Date.now() / 1000)));
   for (const name of NAMES) { boxes[name] = $(name); boxes[name].replaceChildren(); boxes[name].removeAttribute("aria-labelledby"); boxes[name].setAttribute("aria-label", name); }
   show(); ["chat", "work", "approvals"].forEach(load); if (!["chat", "work", "approvals"].includes(current())) load(current());
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-  Office.poll(work => { data.work = work; if (current() === "work") show(); if (!Object.keys(held).length) load("approvals"); }, trouble);
+  Office.poll(work => { data.work = work; if (current() === "work") show(); if (current() === "terminals") load("terminals"); if (!Object.keys(held).length) load("approvals"); }, trouble);
 })();

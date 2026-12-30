@@ -81,11 +81,11 @@ window.OfficeScreens.approvals = function (data, ui) {
       const stampClass = item.choice === "allow" ? "stamp" : "stamp no";
       const stampText = item.choice === "allow" ? "Allowed" : "Declined";
       children.push(["div", { class: stampClass }, stampText]);
-      children.push(["button", { act: "undo", ref: item.ref }, "Undo"]);
+      children.push(["button", { class: "btn", act: "undo", ref: item.ref }, "Undo"]);
     }
     const choiceWord = item.choice === "allow" ? "Allowed" : "Declined";
     children.push(["small", {}, choiceWord + " by you on your " + item.device + ", " + item.when]);
-    return ["div", {}, ...children];
+    return ["div", { class: "done" }, ...children];
   }
 
   const mainChildren = [

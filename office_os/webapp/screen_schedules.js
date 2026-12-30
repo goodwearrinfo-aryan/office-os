@@ -66,10 +66,11 @@ function makeTaskItem(item, can) {
 
 function makeReminderItem(rem, can) {
   const { id, text, when } = rem;
-  const children = [text + " — " + when];
+  const children = [["div", { class: "grow" }, ["b", {}, text], ["small", {}, when]]];
 
   if (can) {
     children.push(["button", {
+      class: "btn",
       act: "end-reminder",
       ref: id
     }, "Remove"]);

@@ -24,12 +24,14 @@ from . import auth, dost, dost_chat, dost_docs, dost_routines, dost_trust, space
 from .config import Settings
 
 WEB = Path(__file__).with_name("webapp")
-NAMES = ("chat", "work", "approvals", "results", "schedules", "settings")
+NAMES = ("chat", "work", "terminals", "approvals", "results", "schedules", "settings")
 STYLES = ("layout.css", "look.css")
 SCRIPTS = ("client.js", "dom.js") + tuple(f"screen_{n}.js" for n in NAMES) + ("main.js",)
 KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 HANDOFF = ("books and gst", "messages to customers", "building and testing")
 MAX_BODY = 64 * 1024
+BOOT = time.time()  # when this process started: a job that began earlier lost its terminal in a restart
+WATCH_ONLY = "You can watch each worker here. Typing in a terminal isn't open yet."
 JSON = "application/json"
 Answer = Tuple[int, str, bytes, Dict[str, str]]
 
@@ -84,6 +86,21 @@ def work(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
     jobs = _jobs(settings)
     return app_work.snapshot(jobs, orchestra.activity(settings, 400), _workers(settings, jobs),
                              time.time() if now is None else now, frozen=frozen(settings))
+
+
+def terminals(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
+    """What each worker writes, as text: the running jobs, then the last few that ended this hour."""
+    from . import app_terminal_view
+    from .agency import orchestra
+    now = time.time() if now is None else now
+    log, jobs = orchestra.activity(settings, 3000), [j for j in _jobs(settings) if j.get("worker")]
+    live = [j for j in jobs if j.get("status") == "running"]
+    ended = sorted((j for j in jobs if j.get("status") in ("done", "failed") and now - float(j.get("finished_at") or 0) < 3600),
+                   key=lambda j: -float(j["finished_at"]))
+    out = [dict(app_terminal_view.view(j, log, seen=0, boot=BOOT, limit=80), mine=False) for j in live[:24] + ended[:6]]
+    for t in out:
+        t["state"] = {"done": "finished"}.get(t["state"], t["state"])
+    return {"terminals": out, "why_not": WATCH_ONLY}
 
 
 def _detail(value: Any, depth: int = 0) -> List[str]:
@@ -295,7 +312,7 @@ def _api(settings: Settings, method: str, name: str, raw: bytes, headers: Dict[s
             "work": lambda: work(settings), "approvals": lambda: approvals(settings, can),
             "chat": lambda: {"can": can, "messages": [
                 {"role": "owner" if m["role"] == "owner" else "dost", "text": m["text"]} for m in dost_chat.history(settings)]},
-            "results": lambda: results(settings), "schedules": lambda: schedules(settings, can),
+            "terminals": lambda: terminals(settings), "results": lambda: results(settings), "schedules": lambda: schedules(settings, can),
             "settings": lambda: settings_view(settings, can, agent)}
         if name.startswith("results/"):
             data = result(settings, name[len("results/"):])

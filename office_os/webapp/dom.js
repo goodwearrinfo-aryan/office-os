@@ -2,8 +2,8 @@
 // Turns a screen's tree ([tag, props, ...children]) into page elements. Words always go in as text, never as HTML.
 (function () {
   const SVG = "http://www.w3.org/2000/svg", SVG_TAGS = ["svg", "path", "circle", "rect", "g"];
-  const TAGS = ("a article b button dd div dl dt form h1 h2 h3 input label li ol option p section select small span " +
-    "table tbody td textarea th thead tr ul").split(" ").concat(SVG_TAGS);
+  const TAGS = ("a article b button dd div dl dt form h1 h2 h3 input label li ol option p pre progress section select small span " +
+    "table tbody td textarea th thead time tr ul").split(" ").concat(SVG_TAGS);
   const PLAIN = "class id type max rows maxlength placeholder for name role viewBox d fill cx cy r x y width height".split(" ");
   const RENAMED = {act: "data-act", ref: "data-ref", label: "aria-label", pressed: "aria-pressed", checked: "aria-checked"};
   const isTree = t => Array.isArray(t) && typeof t[0] === "string" && t[1] && typeof t[1] === "object" && !Array.isArray(t[1]);
@@ -24,6 +24,7 @@
     if (value === undefined || value === null) return;
     if (PLAIN.includes(key)) el.setAttribute(key, value);
     else if (RENAMED[key]) el.setAttribute(RENAMED[key], value);
+    else if (key === "selected" && el.tagName === "BUTTON") el.setAttribute("aria-selected", !!value);
     else if (key === "disabled" || key === "selected") el.toggleAttribute(key, !!value);
     else if (key === "current") { if (value) el.setAttribute("aria-current", "page"); }
     else if (key === "href" && /^(#[a-z]+$|https:\/\/github\.com\/)/.test(value)) el.setAttribute("href", value);

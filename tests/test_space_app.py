@@ -1,6 +1,7 @@
 """The Office app on the private Space: real records in, one yes at a time out."""
 import json
 import re
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -147,3 +148,21 @@ def test_the_page_loads_every_part(office):
     for part in re.findall(r'(?:href|src)="([^"#][^"]*)"', html):
         assert call(office, "GET", part)[0] == 200, part
     assert html.index("client.js") < html.index("dom.js") < html.index("screen_work.js") < html.index("main.js")
+
+
+def test_terminals_show_what_workers_write_and_nothing_secret(office, monkeypatch):
+    from office_os.agency import orchestra
+    now = time.time()
+    rows = [{"id": 4, "title": "Bank match", "status": "running", "worker": "Nemotron #1", "started_at": now - 60,
+             "inputs": {"goal": "secret goal"}},
+            {"id": 3, "title": "Old one", "status": "running", "worker": "Nemotron #2", "started_at": now - 5000},
+            {"id": 2, "title": "Ended", "status": "done", "worker": "Nemotron #3", "started_at": now - 900, "finished_at": now - 600},
+            {"id": 1, "title": "Yesterday", "status": "done", "worker": "Nemotron #3", "started_at": now - 90000,
+             "finished_at": now - 88000}]
+    log = [{"ts": now - 5, "job": 4, "worker": "Nemotron #1", "note": "key nvapi-" + "ab12" * 8}]
+    monkeypatch.setattr(space_app, "BOOT", now - 1000)
+    monkeypatch.setattr(space_app, "_jobs", lambda s: rows)
+    monkeypatch.setattr(orchestra, "activity", lambda s, limit=50: log)
+    got = space_app.terminals(office, now=now)
+    assert [(t["id"], t["state"]) for t in got["terminals"]] == [(4, "running"), (3, "restarted"), (2, "finished")]
+    assert "nvapi" not in str(got) and "secret goal" not in str(got) and "isn't open yet" in got["why_not"]

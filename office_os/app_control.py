@@ -17,6 +17,8 @@ def view(company, numbers, gate, paused, frozen):
         elif p.startswith("worker:"):
             paused_workers.add(p[7:])
     
+    # a worker may be on another team's job, so look through every team's running jobs
+    everything_running = [job for t in company.get("teams", []) for job in t.get("running", [])]
     teams_out = []
     all_workers = []  # (worker_dict, team_paused, frozen)
     
@@ -43,8 +45,8 @@ def view(company, numbers, gate, paused, frozen):
             "number": team_data.get("number", ""),
             "target": int(target_val) if isinstance(target_val, (int, float)) and target_val is not None else None,
             "now": int(now_val) if (not frozen and isinstance(now_val, (int, float)) and now_val is not None) else None,
-            "hit": None,
-            "why": "",
+            "hit": today_entry.get("hit"),
+            "why": today_entry.get("why") or "",
             "yours": set_by == "owner"
         }
         
@@ -57,7 +59,7 @@ def view(company, numbers, gate, paused, frozen):
             job_id = None
             job_title = ""
             if not frozen:
-                for job in running:
+                for job in everything_running:
                     if job.get("worker") == wname:
                         busy = True
                         job_id = job.get("id")
@@ -84,10 +86,10 @@ def view(company, numbers, gate, paused, frozen):
         }
         teams_out.append(team_info)
     
-    # Calculate at_work: workers not paused (individually or by team) and not frozen
+    # At work: the workers with a running job; nobody is while Office is frozen
     at_work = 0
     for worker_dict, team_paused in all_workers:
-        if not frozen and not worker_dict["paused"] and not team_paused:
+        if worker_dict["busy"]:
             at_work += 1
     
     # Handovers

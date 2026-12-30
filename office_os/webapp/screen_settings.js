@@ -66,8 +66,8 @@ window.OfficeScreens.settings = (data, ui) => {
   const sec3 = ["section", {class: "set"}, ["h2", {}, "How much Office does by itself"]];
   if (can) {
     for (const h of handoff) {
-      sec3.push(["div", {class: "hand"},
-        ["div", {class: "seg"},
+      sec3.push(["div", {class: "hand"}, ["span", {}, h.kind],
+        ["div", {class: "seg", role: "group", label: h.kind},
           ["button", {act: "handoff", ref: h.kind, value: "keep", pressed: h.level === "keep"}, "I do it"],
           ["button", {act: "handoff", ref: h.kind, value: "draft", pressed: h.level === "draft"}, "Draft it for me"],
           ["button", {act: "handoff", ref: h.kind, value: "do", pressed: h.level === "do"}, "Just do it"]
@@ -87,14 +87,14 @@ window.OfficeScreens.settings = (data, ui) => {
   // Section 5: Safety
   const sec5 = ["section", {class: "set"}, ["h2", {}, "Safety"]];
   if (can) {
-    sec5.push(["button", {act: frozen ? "unfreeze" : "freeze"}, frozen ? "Unfreeze Office" : "Freeze Office"]);
+    sec5.push(["button", {class: frozen ? "btn go" : "btn bad", act: frozen ? "unfreeze" : "freeze"}, frozen ? "Unfreeze Office" : "Freeze Office"]);
     sec5.push(["p", {}, "Every worker stops, and no work is lost."]);
   }
 
   // Section 6: Signed in on
   const devicesList = ["ul", {class: "list"}];
   for (const d of devices) {
-    const li = ["li", {}, `${d.device} — ${d.when}`];
+    const li = ["li", {}, `${d.device}, ${d.when}`];
     if (!d.here) {
       li.push(["button", {act: "end-device", ref: d.id}, "Sign out"]);
     }

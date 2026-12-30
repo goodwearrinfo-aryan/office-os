@@ -27,9 +27,8 @@ window.OfficeScreens.code = (data, ui) => {
       act: "tab",
       ref: t,
       selected: t === tab
-    }, t === "changes" && changedCount > 0
-      ? ["span", { class: "n" }, changedCount]
-      : t.charAt(0).toUpperCase() + t.slice(1)
+    }, t.charAt(0).toUpperCase() + t.slice(1),
+    t === "changes" && changedCount > 0 ? ["span", { class: "n" }, changedCount] : null
   ]);
 
   const ctabs = ["div", { class: "ctabs", role: "tablist" }, ...tabs];

@@ -149,11 +149,11 @@ button {
   transition: background 0.15s ease, transform 0.05s ease;
 }
 
-button:hover {
+:where(button:hover) {
   background: color-mix(in srgb, var(--brand) 85%, black);
 }
 
-button:active {
+:where(button:active) {
   transform: scale(0.98);
 }
 

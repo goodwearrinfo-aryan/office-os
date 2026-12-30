@@ -45,7 +45,7 @@ window.OfficeScreens.results = (data, ui) => {
   const rows = data.rows || [];
   const listItems = rows.map(r => [
     "li", {},
-    ["button", {class: "grow", act: "open", ref: r.ref}, ["b", {}, r.title], ["small", {}, `Code by ${r.by}, ${r.when}`]]
+    ["button", {class: "grow", act: "open", ref: r.ref}, ["b", {}, r.title], ["small", {}, `${r.type} by ${r.by}, ${r.when}`]]
   ]);
 
   const emptyMessage = "Nothing is finished yet. Results show up here as Office works.";
@@ -66,7 +66,7 @@ window.OfficeScreens.results = (data, ui) => {
 
     const sheetChildren = [
       ["h2", {}, open.title],
-      ["button", {act: "close", label: "Close"}]
+      ["button", {class: "btn", act: "close"}, "Close"]
     ];
 
     if (head.length > 0) {
@@ -92,8 +92,8 @@ window.OfficeScreens.results = (data, ui) => {
     }
 
     sheetChildren.push(
-      ["button", {act: "copy", ref: open.ref}, "Copy"],
-      ["button", {act: "change", ref: open.ref}, "Ask for a change"]
+      ["button", {class: "btn", act: "copy", ref: open.ref}, "Copy"],
+      ["button", {class: "btn", act: "change", ref: open.ref}, "Ask for a change"]
     );
 
     const veil = [

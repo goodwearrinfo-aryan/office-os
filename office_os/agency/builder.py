@@ -389,6 +389,14 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 output=f"Tests pass ({len(files)} files). Add OFFICE_BUILD_TOKEN so Office can open the draft PR."))
             say("done", f"{model} built it in {took}; tests pass; waiting for a GitHub token to open the draft PR")
             return done
+        twin = _twin_with_pr(store, job)
+        if twin is not None:  # the same job already has a draft PR: don't open a second one
+            n = twin["pr"].get("number")
+            done = store.update(job["id"], lambda j: dict(
+                j, status="done", model=model, finished_at=time.time(), partial={},
+                output=f"Tests pass, but this job already has draft PR #{n}, so no second PR was opened."))
+            say("done", f"{model} built it in {took}; tests pass; the same job already has draft PR #{n}")
+            return done
         slug = re.sub(r"[^a-z0-9]+", "-", str(inputs.get("branch") or job["title"]).lower()).strip("-")[:40]
         branch = f"crew/{slug}-{job['id']}"
         body = (f"Written by Office's free NIM crew ({model}) from a build job. All tests passed in the "
@@ -647,6 +655,22 @@ def seed_from_repo(settings, env: Optional[Dict[str, str]] = None, get=None) -> 
     return seed(settings, [j for j in jobs if isinstance(j, dict)])
 
 
+def _twin_with_pr(store, job: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Another build job for the same ref that already opened a draft PR, if any."""
+    ref = job.get("ref")
+    for j in store.all():
+        if j["id"] != job["id"] and ref and j.get("ref") == ref and j.get("pr"):
+            return j
+    return None
+
+
+def _has_twin(store, job: Dict[str, Any]) -> bool:
+    """Another job for the same ref is queued, running, or done: sending this one back would build it twice."""
+    ref = job.get("ref")
+    return any(j["id"] != job["id"] and ref and j.get("ref") == ref and j["status"] in ("queued", "running", "done")
+               for j in store.all())
+
+
 def requeue_failed(settings, contains: str) -> List[Dict[str, Any]]:
     """Send failed builds back to the queue with their kept files, when their last test output
     contains `contains` (such as a test that failed for a reason now fixed). The next worker tests
@@ -659,7 +683,7 @@ def requeue_failed(settings, contains: str) -> List[Dict[str, Any]]:
         p = j.get("partial") or {}
         write = (j.get("inputs") or {}).get("write") or []
         if (j.get("kind") == "build" and j.get("status") == "failed" and contains in str(p.get("tail", ""))
-                and write and all(w in (p.get("files") or {}) for w in write)):
+                and write and all(w in (p.get("files") or {}) for w in write) and not _has_twin(store, j)):
             out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", error="", tries=0,
                                                             finished_at=None)))
             orchestra.log(settings, j, "queued", "back in the queue with its kept files")
@@ -676,7 +700,7 @@ def requeue_waiting_for_token(settings) -> List[Dict[str, Any]]:
         write = (j.get("inputs") or {}).get("write") or []
         if (j.get("kind") == "build" and j.get("status") == "done" and not j.get("pr")
                 and "OFFICE_BUILD_TOKEN" in str(j.get("output", ""))
-                and write and all(w in (p.get("files") or {}) for w in write)):
+                and write and all(w in (p.get("files") or {}) for w in write) and _twin_with_pr(store, j) is None):
             out.append(store.update(j["id"], lambda x: dict(x, status="queued", worker="", error="", tries=0,
                                                             finished_at=None)))
             orchestra.log(settings, j, "queued", "tests passed before the GitHub token was set; opening its PR now")

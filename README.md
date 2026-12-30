@@ -14,6 +14,9 @@ top of both:
 * a **brain**: model calls to NVIDIA NIM (Nemotron 3.5 for everyday work,
   Kimi K3.1 Pro for hard thinking) with daily caps and a token log. See
   [docs/THINK.md](docs/THINK.md).
+* **Dost's task list**: tasks with states, steps and questions, drafts that
+  wait for the owner's yes (approving never sends), and one message to the
+  owner per event. See [docs/DOST.md](docs/DOST.md).
 * a **browser** the brain drives (Playwright, optional), with allowed sites,
   no passwords and a stop before anything that pays, sends or signs. See
   [docs/BROWSER.md](docs/BROWSER.md).
@@ -40,6 +43,7 @@ python3 -m office_os search "screener" # find brain tasks by text
 python3 -m office_os digest            # one markdown page on the whole office
 python3 -m office_os doctor            # setup checks
 python3 -m office_os think "prompt" --level deep   # one call on NVIDIA NIM
+python3 -m office_os dost board        # Dost's Tasks page
 python3 -m office_os serve             # dashboard on http://127.0.0.1:4747
 python3 -m office_os mcp               # MCP server on stdio
 ```

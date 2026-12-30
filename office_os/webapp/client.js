@@ -78,9 +78,11 @@
   function poll(onWork, onError) {
     let stopped = false;
     let errorCount = 0;
+    let timer = 0;   // one timer only, so coming back to the page never starts a second round of asking
     let lastVisible = document.visibilityState === "visible";
 
     async function tick() {
+      clearTimeout(timer);
       if (stopped) return;
       try {
         const data = await getWork();
@@ -89,12 +91,14 @@
         errorCount = 0;
         let delay = atWork > 0 ? 4000 : 15000;
         if (document.visibilityState === "hidden") delay = 60000;
-        setTimeout(tick, delay);
+        clearTimeout(timer);
+        timer = setTimeout(tick, delay);
       } catch (e) {
         onError(e);
         errorCount++;
         const backoff = Math.min(120000, 1000 * Math.pow(2, errorCount));
-        setTimeout(tick, backoff);
+        clearTimeout(timer);
+        timer = setTimeout(tick, backoff);
       }
     }
 

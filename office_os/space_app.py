@@ -50,30 +50,19 @@ def _clock(ts: float) -> str:
     return t.strftime("%I:%M %p").lstrip("0") if day < 86400 else t.strftime("%d %b").lstrip("0")
 
 
-def _frozen_file(settings: Settings) -> Path:
-    return Path(settings.state) / "app-frozen.json"
-
-
 def frozen(settings: Settings) -> bool:
-    return _frozen_file(settings).is_file()
+    """Is Office frozen? One switch for the whole of Office, kept by agency/autonomy.py."""
+    from .agency import space
+    return bool(space.autonomy_status(settings)["frozen"])
 
 
-def freeze(settings: Settings, on: bool, who: str, loop: Any = None) -> None:
-    """Stop or restart the workers' loop. A worker finishes the call it's on; nothing is lost."""
-    f = _frozen_file(settings)
+def freeze(settings: Settings, on: bool, who: str) -> None:
+    """Freeze or unfreeze. A worker finishes the call it's on; nothing is lost."""
+    from .agency import space
     if on:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"by": who, "at": time.time()}))
-    elif f.is_file():
-        f.unlink()
-    if loop is None:
-        from .agency import space
-        loop = space._CREW.get("loop")
-    if loop is not None:
-        if on:
-            loop.stop()
-        else:
-            loop.start()
+        space.freeze(settings, "pressed Freeze in the Office app", by=who)
+    else:
+        space.unfreeze(settings, by=who)
 
 
 def _jobs(settings: Settings) -> List[Dict[str, Any]]:
@@ -161,7 +150,7 @@ def result(settings: Settings, ref: str) -> Dict[str, Any]:
     if got is None:
         raise Refused(404, "That result isn't here any more.")
     out = {"head": [], "rows": [], "text": "", "link": "", **got}
-    out["when"] = _clock(out.pop("at", 0) or 0)
+    out["when"], out["text"] = _clock(out.pop("at", 0) or 0), out["text"] or ""
     return out
 
 
@@ -266,9 +255,11 @@ def page(settings: Settings, can: bool) -> bytes:
     html = app_shell.page("Your office", "Owner" if can else "Can look", waiting=len(_cards(settings)))
     html = html.replace('<link rel="stylesheet" href="layout.css">',
                         "".join(f'<link rel="stylesheet" href="{s}">' for s in STYLES), 1)
+    html = html.replace('<link rel="icon" href="icon.svg">',
+                        '<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">', 1)
     html = html.replace('<script src="client.js" defer></script>',
                         "".join(f'<script src="{s}" defer></script>' for s in SCRIPTS), 1)
-    if "main.js" not in html or "look.css" not in html:
+    if "main.js" not in html or "look.css" not in html or "icon.svg" in html:
         raise RuntimeError("the shell page has no place for the app's scripts or styles")
     return html.encode()
 
@@ -388,10 +379,5 @@ def add_routes(app: Any, settings: Settings, privacy: Optional[space_dost.Privac
 
 
 def start(app: Any, settings: Settings, privacy: Optional[space_dost.Privacy] = None) -> None:
-    """The routes, and a freeze that outlives a restart."""
+    """Everything the app needs on the Space: its routes. Freeze is kept by Office itself."""
     add_routes(app, settings, privacy)
-    if frozen(settings):
-        from .agency import space
-        loop = space._CREW.get("loop")
-        if loop is not None:
-            loop.stop()

@@ -1,0 +1,261 @@
+"""Office working by itself: it finds its next jobs, heals stalls, and writes a daily summary.
+
+One rule file, autonomy_rules.json, says what Office may do alone and what always waits for
+the owner's own yes. Freeze (killswitch.py) stops everything at once. The level
+("ask", "normal" or "most", from the dashboard's "How much Office does by itself" or
+OFFICE_AUTONOMY) only moves things inside the "alone" list: nothing in "always_ask" ever
+becomes allowed, whatever the level, the environment or a job says.
+
+Each planning round, tick() does three things:
+- finds work: when fewer than LOW build jobs wait, it adds up to the day's cap of its own
+  jobs: first a fresh try of builds that failed for a known cause (with that cause as a
+  hint), then tests for agency modules that have none. Duplicates are skipped by key.
+- heals: when jobs wait but no build has finished for STALL_AFTER seconds, or the last
+  builds failed with model refusals or "resource temporarily unavailable", it hands stuck
+  jobs on, slows the crew down for a while, and records why.
+- reports: one short summary of the day, kept in the state folder for the dashboard.
+Nothing here sends to anyone, pays, deletes, merges into main or publishes.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+RULES_FILE = Path(__file__).with_name("autonomy_rules.json")
+LOW = 5               # fewer queued builds than this, and Office finds its own
+STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
+SLOW_FOR = 1800       # how long the crew stays slowed after a stall
+REFUSALS = re.compile(r"answered 4\d\d|Errno 11|Resource temporarily unavailable|every \w+ model was tried")
+
+
+class NeedsYes(PermissionError):
+    pass
+
+
+def rules() -> Dict[str, Any]:
+    return json.loads(RULES_FILE.read_text())
+
+
+def level(settings, env: Optional[Dict[str, str]] = None) -> str:
+    """The level the owner chose: the dashboard's setting first, then OFFICE_AUTONOMY."""
+    r = rules()
+    e = os.environ if env is None else env
+    saved = _read(settings, "level.json").get("level")
+    lv = str(saved or e.get("OFFICE_AUTONOMY") or r["default_level"]).strip().lower()
+    return lv if lv in r["levels"] else r["default_level"]
+
+
+def set_level(settings, lv: str, by: str) -> str:
+    r = rules()
+    if lv not in r["levels"]:
+        raise ValueError(f"the level must be one of {', '.join(r['levels'])}")
+    _write(settings, "level.json", {"level": lv, "by": by, "at": time.time()})
+    return lv
+
+
+def switch(settings):
+    from .killswitch import Switch
+    return Switch(str(_root(settings) / "freeze.json"))
+
+
+def frozen(settings) -> bool:
+    return switch(settings).frozen()
+
+
+def may(settings, action: str, env: Optional[Dict[str, str]] = None) -> bool:
+    """May Office do `action` by itself right now? Never for anything in always_ask, never while frozen."""
+    r = rules()
+    if action in r["always_ask"] or action not in r["alone"] or frozen(settings):
+        return False
+    return r["levels"][level(settings, env)].get(action, True) is not False
+
+
+def require(settings, action: str, env: Optional[Dict[str, str]] = None) -> None:
+    if not may(settings, action, env):
+        raise NeedsYes(f"{action} waits for the owner's own yes")
+
+
+# --- state ---
+def _root(settings) -> Path:
+    from .store import agency_root
+    p = Path(agency_root(settings)) / "autonomy"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _read(settings, name: str) -> Dict[str, Any]:
+    try:
+        return json.loads((_root(settings) / name).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _write(settings, name: str, data: Dict[str, Any]) -> None:
+    path = _root(settings) / name
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+
+
+def _day(now: float) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+
+# --- finding work ---
+def _key(job: Dict[str, Any]) -> str:
+    parts = str(job.get("ref") or "").split(":")
+    return parts[1] if len(parts) > 2 and parts[0] == "build" else ""
+
+
+def ideas(jobs: List[Dict[str, Any]], modules: List[str], tests: List[str]) -> List[Dict[str, Any]]:
+    """Office's own next build jobs, best first, with nothing that repeats work already planned."""
+    from . import smart
+    live = {_key(j) for j in jobs if j.get("kind") == "build" and j["status"] in ("queued", "running")}
+    passed = {_key(j) for j in jobs if j.get("kind") == "build" and j["status"] == "done"}
+    out, seen = [], set()
+    failed = sorted((j for j in jobs if j.get("kind") == "build" and j["status"] == "failed"),
+                    key=lambda j: -float(j.get("finished_at") or 0))
+    advice = {name: tip for name, _, tip in smart.CAUSES}
+    for j in failed:
+        k = _key(j)
+        tail = str((j.get("partial") or {}).get("tail") or j.get("error") or "")
+        c = smart.cause(tail)
+        if not k or k in live or k in passed or k in seen or c not in advice or c == "scripts":
+            continue
+        inp = j.get("inputs") or {}
+        if not inp.get("goal") or not inp.get("write"):
+            continue
+        seen.add(k)
+        out.append({"key": k, "title": str(j.get("title") or k)[:110], "why": f"failed before ({c})",
+                    "write": list(inp["write"]), "show": list(inp.get("show") or []),
+                    "goal": (str(inp["goal"]) + f" An earlier try failed because of this, so: {advice[c]}.")[:4000]})
+    tested = {Path(t).stem[len("test_agency_"):] for t in tests if Path(t).name.startswith("test_agency_")}
+    for m in modules:
+        name = Path(m).stem
+        if name.startswith("_") or any(name in t for t in tested) or f"tests-{name}" in live | passed | seen:
+            continue
+        seen.add(f"tests-{name}")
+        out.append({"key": f"tests-{name}", "title": f"Tests for {name}.py, which has none", "why": "no tests",
+                    "write": [f"tests/test_agency_{name}_auto.py"], "show": [m],
+                    "goal": (f"Write tests/test_agency_{name}_auto.py: 3 to 6 pytest tests for the public functions "
+                             f"of {m}, which has no tests yet. Read the module shown; test only what it really "
+                             "does, with made-up data and fake callables. Don't change the module.")})
+    return out
+
+
+def find_work(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None,
+              modules: Optional[List[str]] = None, tests: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Add Office's own jobs when few wait, up to the day's cap. Returns the jobs added."""
+    from . import builder, orchestra
+    now = time.time() if now is None else now
+    if not may(settings, "queue_own_jobs", env):
+        return []
+    jobs = orchestra._jobs(settings).all()
+    waiting = sum(1 for j in jobs if j.get("kind") == "build" and j["status"] == "queued")
+    if waiting >= LOW:
+        return []
+    cap = int(rules()["levels"][level(settings, env)].get("own_jobs_a_day", 0))
+    day = _read(settings, "own-jobs.json")
+    used = int(day.get("count", 0)) if day.get("day") == _day(now) else 0
+    if used >= cap:
+        return []
+    here = Path(__file__).parent
+    modules = modules if modules is not None else sorted(
+        f"office_os/agency/{p.name}" for p in here.glob("*.py") if p.name != "__init__.py")
+    tests = tests if tests is not None else sorted(p.name for p in (here.parents[1] / "tests").glob("test_*.py"))
+    made = []
+    for idea in ideas(jobs, modules, tests)[: cap - used]:
+        plan = [{"key": idea["key"], "title": idea["title"], "goal": idea["goal"], "write": idea["write"],
+                 "show": idea["show"], "version": f"auto-{_day(now)}"}]
+        got = builder.seed(settings, plan)
+        for j in got:
+            orchestra._jobs(settings).update(j["id"], lambda x: dict(x, own=True, why=idea["why"]))
+            orchestra.log(settings, j, "queued", f"Office picked this itself ({idea['why']})")
+        made += got
+    if made:
+        _write(settings, "own-jobs.json", {"day": _day(now), "count": used + len(made)})
+    return made
+
+
+# --- healing ---
+def heal(settings, now: Optional[float] = None, reap: Optional[Callable[[], List[Any]]] = None) -> List[str]:
+    """Notice a stall or a run of refusals, hand stuck jobs on, slow down for a while, and say why."""
+    from . import orchestra
+    now = time.time() if now is None else now
+    jobs = [j for j in orchestra._jobs(settings).all() if j.get("kind") == "build"]
+    waiting = any(j["status"] == "queued" for j in jobs)
+    last_done = max((float(j.get("finished_at") or 0) for j in jobs if j["status"] == "done"), default=0.0)
+    started = float(_read(settings, "heal.json").get("watching_since") or now)
+    recent = sorted((j for j in jobs if j["status"] in ("done", "failed") and j.get("finished_at")),
+                    key=lambda j: -float(j["finished_at"]))[:6]
+    refused = [j for j in recent if j["status"] == "failed" and REFUSALS.search(str(j.get("error") or ""))]
+    why = []
+    if waiting and now - max(last_done, started) >= STALL_AFTER:
+        why.append("jobs wait but no build has finished for an hour")
+    if len(recent) >= 4 and len(refused) >= len(recent) - 1:
+        why.append("the last builds stopped on model refusals or a full server")
+    state = {"watching_since": started}
+    if why:
+        back = (reap or (lambda: []))()
+        state.update(slow_until=now + SLOW_FOR, last=why, at=now)
+        log = _read(settings, "heal-log.json").get("events", [])[-49:]
+        log.append({"at": now, "why": why, "handed_on": len(back)})
+        _write(settings, "heal-log.json", {"events": log})
+        orchestra.log(settings, {"kind": "crew"}, "running",
+                      "Watchdog: " + "; ".join(why) + f". Handed on {len(back)} stuck job(s) and slowed down for 30 minutes.")
+    else:
+        old = _read(settings, "heal.json")
+        if old.get("slow_until"):
+            state["slow_until"] = old["slow_until"]
+    _write(settings, "heal.json", state)
+    return why
+
+
+def slowed(settings, now: Optional[float] = None) -> bool:
+    now = time.time() if now is None else now
+    return float(_read(settings, "heal.json").get("slow_until") or 0) > now
+
+
+# --- the daily summary ---
+def summary(settings, now: Optional[float] = None) -> Dict[str, Any]:
+    """What finished today, what failed and why, and what waits for the owner's yes."""
+    from . import checks, orchestra, smart
+    now = time.time() if now is None else now
+    start = time.mktime(time.strptime(_day(now), "%Y-%m-%d")) - time.timezone
+    jobs = [j for j in orchestra._jobs(settings).all() if j.get("kind") == "build"]
+    today = [j for j in jobs if float(j.get("finished_at") or 0) >= start]
+    done = [j for j in today if j["status"] == "done"]
+    failed = [j for j in today if j["status"] == "failed"]
+    causes: Dict[str, int] = {}
+    for j in failed:
+        c = smart.cause(str((j.get("partial") or {}).get("tail") or j.get("error") or ""))
+        causes[c] = causes.get(c, 0) + 1
+    waiting_yes = len(checks.listing(settings, "pending"))
+    own = [j for j in done if j.get("own")]
+    lines = [f"Today Office finished {len(done)} build(s) and {len(failed)} failed."]
+    if own:
+        lines.append(f"{len(own)} of the finished ones Office picked by itself.")
+    if causes:
+        lines.append("Failures: " + ", ".join(f"{k} {v}" for k, v in sorted(causes.items(), key=lambda t: -t[1])) + ".")
+    lines.append(f"{waiting_yes} thing(s) wait for your yes." if waiting_yes else "Nothing waits for your yes.")
+    if frozen(settings):
+        lines.append("Office is frozen: nothing new starts until you unfreeze it.")
+    out = {"day": _day(now), "finished": len(done), "failed": len(failed), "own": len(own),
+           "prs": [j["pr"].get("number") for j in done if isinstance(j.get("pr"), dict)],
+           "causes": causes, "waiting_for_yes": waiting_yes, "text": " ".join(lines)}
+    _write(settings, "summary.json", out)
+    return out
+
+
+def tick(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None,
+         reap: Optional[Callable[[], List[Any]]] = None) -> Dict[str, Any]:
+    """One planning round of working alone. Frozen: nothing at all."""
+    if frozen(settings):
+        return {"frozen": True}
+    healed = heal(settings, now=now, reap=reap)
+    made = [] if healed else find_work(settings, env, now=now)
+    return {"healed": healed, "own_jobs": [j["id"] for j in made], "summary": summary(settings, now)["text"]}

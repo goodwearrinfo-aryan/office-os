@@ -1,0 +1,13 @@
+{
+  "about": "What Office may do by itself. Office's workers and its council can't change this file, the approval gate or Freeze: automerge refuses any PR that touches them, and the tests check it.",
+  "alone": ["build", "test", "review", "fix", "merge_into_build_branch", "queue_own_jobs", "retry_failed_build",
+            "switch_model", "slow_down", "hand_on_stalled_job", "write_daily_summary"],
+  "always_ask": ["message_people", "spend_money", "permanent_delete", "merge_into_main", "publish",
+                 "real_trade", "account_or_security_change", "touch_private_repos"],
+  "levels": {
+    "ask": {"queue_own_jobs": false, "merge_into_build_branch": false, "own_jobs_a_day": 0},
+    "normal": {"queue_own_jobs": true, "merge_into_build_branch": true, "own_jobs_a_day": 6},
+    "most": {"queue_own_jobs": true, "merge_into_build_branch": true, "own_jobs_a_day": 12}
+  },
+  "default_level": "normal"
+}

@@ -101,13 +101,21 @@ def test_another_site_cannot_press_a_button(office):
     assert not space_app.frozen(office)
 
 
-def test_freeze_stops_the_loop_and_is_remembered(office):
-    seen = []
-    loop = SimpleNamespace(stop=lambda: seen.append("stop"), start=lambda: seen.append("start"))
-    space_app.freeze(office, True, "owner", loop)
-    assert space_app.frozen(office) and call(office, "GET", "api/app/work")[1]["frozen"] is True
-    space_app.freeze(office, False, "owner", loop)
-    assert seen == ["stop", "start"] and not space_app.frozen(office)
+def test_freeze_is_offices_own_switch(office):
+    from office_os.agency import space
+    assert call(office, "POST", "api/app/do", {"act": "freeze"})[0] == 200
+    assert space.autonomy_status(office)["frozen"] is True and call(office, "GET", "api/app/work")[1]["frozen"] is True
+    assert call(office, "POST", "api/app/do", {"act": "unfreeze"})[0] == 200
+    assert space.autonomy_status(office)["frozen"] is False
+
+
+def test_results_open(office):
+    orchestra.add(office, "changelog", "Write one line", {}, "r1")
+    j = orchestra.claim(office, "Nemotron #1")
+    orchestra._jobs(office).update(j["id"], lambda x: dict(x, status="done", output="Adds a line", finished_at=1.0))
+    (row,) = call(office, "GET", "api/app/results")[1]["rows"]
+    assert call(office, "GET", "api/app/results/" + row["ref"])[1]["text"] == "Adds a line"
+    assert call(office, "GET", "api/app/results/job:99")[0] == 404
 
 
 def test_schedules_from_the_app_are_real(office):

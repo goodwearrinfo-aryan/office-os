@@ -144,6 +144,10 @@
   });
   window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; show(); load(current()); const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
 
+  if (!$("waiting")) {
+    const badge = document.createElement("span"), link = document.querySelector('#nav a[href="#approvals"]');
+    badge.id = "waiting"; badge.hidden = true; link.append(" ", badge);
+  }
   for (const name of NAMES) { boxes[name] = $(name); boxes[name].replaceChildren(); boxes[name].removeAttribute("aria-labelledby"); boxes[name].setAttribute("aria-label", name); }
   show(); ["chat", "work", "approvals"].forEach(load); if (!["chat", "work", "approvals"].includes(current())) load(current());
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

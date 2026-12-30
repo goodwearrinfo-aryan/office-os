@@ -246,6 +246,7 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
                 builder.seed_from_repo(settings, env=dict(e))
                 builder.requeue_held(settings)  # builds held when a day's group PRs were full
+            seed_private_jobs(settings, dict(e))  # private jobs from a Space secret, never the public repo
             from . import autonomy
             try:  # Office works alone: finds its own next jobs, heals stalls, writes the day's summary
                 council = Brain(settings, env=dict(e))  # the council proposes on one tier, the other tier checks
@@ -337,6 +338,35 @@ def start_practice(settings, env: Optional[Dict[str, str]] = None, now: Optional
     _CREW["practice"] = t
     t.start()
     return t
+
+
+def seed_private_jobs(settings, env: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """Queue jobs kept out of the public repo: OFFICE_PRIVATE_JOBS is a JSON list of
+    {"ref", "title", "prompt", "kind" ("draft" or "review"), "tier" ("fast" or "hard")}. A ref
+    already on the list is never queued twice. Builds can't come this way."""
+    import os
+    from . import orchestra
+    e = dict(os.environ if env is None else env)
+    raw = str(e.get("OFFICE_PRIVATE_JOBS") or "").strip()
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return []
+    made = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or not it.get("ref") or not it.get("prompt"):
+            continue
+        kind = it.get("kind") if it.get("kind") in ("draft", "review") else "draft"
+        j = orchestra.add(settings, kind, str(it.get("title") or it["ref"])[:120],
+                          {"prompt": str(it["prompt"])[:8000]}, ref=str(it["ref"])[:120])
+        if j:
+            store = orchestra._jobs(settings)
+            j = store.update(j["id"], lambda x: dict(x, first=True, private=True,
+                                                     lane="hard" if it.get("tier") == "hard" else x.get("lane")))
+            made.append(j)
+    return made
 
 
 def start_repo_check(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None):

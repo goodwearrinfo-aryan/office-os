@@ -154,3 +154,19 @@ def test_the_owner_can_read_and_edit_the_goals(office):
     assert autonomy.goals(office) == autonomy.GOALS
     space.set_goals(office, "First agency pilot by January\n\nDost on WhatsApp\n")
     assert space.autonomy_status(office)["goals"] == ["First agency pilot by January", "Dost on WhatsApp"]
+
+
+def test_goals_not_set_by_the_owner_give_way_to_the_new_plan(office):
+    autonomy._write(office, "goals.json", {"goals": ["an old line"], "by": "office"})
+    assert autonomy.goals(office) == autonomy.GOALS
+    autonomy.set_goals(office, ["my own goal"], by="owner")
+    assert autonomy.goals(office) == ["my own goal"]
+
+
+def test_private_jobs_come_from_a_space_secret_once(office):
+    env = {"OFFICE_PRIVATE_JOBS": json.dumps([{"ref": "growth:x:1", "title": "Text", "prompt": "Write it", "tier": "hard"},
+                                              {"ref": "bad"}])}
+    made = space.seed_private_jobs(office, env)
+    assert len(made) == 1 and made[0]["private"] and made[0]["lane"] == "hard" and made[0]["kind"] == "draft"
+    assert space.seed_private_jobs(office, env) == []
+    assert space.seed_private_jobs(office, {"OFFICE_PRIVATE_JOBS": "not json"}) == []

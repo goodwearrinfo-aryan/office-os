@@ -37,7 +37,8 @@ GOALS = [  # the owner may change these in the app; customer names and prices st
     "February: one agency on a free two-week pilot, on a model whose terms allow customers",
     "March: three agencies paying each month",
 ]
-QUALITY_GOAL = GOALS[2]  # what retries and missing tests serve
+QUALITY_GOAL = GOALS[2]
+GOALS_VERSION = "2026-12-30-month-plan"  # what retries and missing tests serve
 REACHES_PEOPLE = re.compile(r"\b(send|sends|sending|post|posts|posting|publish|email|e-mail|whatsapp|sms|tweet|message (?:a|the) (?:client|customer|agency))\b", re.I)
 STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
 SLOW_FOR = 1800       # how long the crew stays slowed after a stall
@@ -162,13 +163,16 @@ def ideas(jobs: List[Dict[str, Any]], modules: List[str], tests: List[str]) -> L
 # --- goals and the council ---
 def goals(settings) -> List[str]:
     """The owner's goals for Office, as he wrote them in the app (or the starting list)."""
-    got = _read(settings, "goals.json").get("goals")
+    data = _read(settings, "goals.json")
+    got = data.get("goals")
+    if data.get("by") != "owner" and data.get("version") != GOALS_VERSION:
+        return list(GOALS)  # goals not written by the owner give way to a newer starting list
     return [str(g).strip() for g in got if str(g).strip()][:12] if isinstance(got, list) else list(GOALS)
 
 
 def set_goals(settings, lines: List[str], by: str = "owner") -> List[str]:
     clean = [str(g).strip()[:200] for g in lines if str(g).strip()][:12]
-    _write(settings, "goals.json", {"goals": clean, "by": by, "at": time.time()})
+    _write(settings, "goals.json", {"goals": clean, "by": by, "at": time.time(), "version": GOALS_VERSION})
     return clean
 
 

@@ -154,9 +154,9 @@ def test_page_path_is_under_docs_site(tmp_path):
     assert not (tmp_path / "agency.html").exists()
 
 
-def test_every_feature_group_says_it_is_in_progress():
-    """Nothing on this page is in Office's released version yet, and the page says so."""
+def test_every_feature_group_says_where_it_stands():
+    """Each group is marked Ready only because it is in Office's released version."""
     text = _read()
-    assert "None of it is in Office's released version yet" in text
-    assert text.count('<span class="tag">In progress</span>') == 5
-    assert "Ready</span>" not in text
+    assert "every part below is in Office's released version" in text
+    assert text.count('<span class="tag">Ready</span>') == 5
+    assert "In progress</span>" not in text

@@ -2,6 +2,36 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
+      "key": "dost-practice-cases-more",
+      "version": "v1",
+      "first": true,
+      "title": "Training: 25 more practice cases for Dost",
+      "write": [
+        "office_os/dost_practice_cases_more.json",
+        "tests/test_dost_practice_cases_more.py"
+      ],
+      "show": [
+        "office_os/dost_practice_cases.json"
+      ],
+      "goal": "Add office_os/dost_practice_cases_more.json: {\"about\": one line, \"cases\": [...]} with 25 new practice cases for Dost, the owner's chief of staff, in exactly the shape of the cases in office_os/dost_practice_cases.json (keys id, kind, split, text, setup, max_words, must_any, must_also, must_not, no_new_numbers, by, safety, judge; use only the keys a case needs). General words only: no real names, companies, places, messages or numbers from anywhere. Ids are unique and new (not in the first file). About half have split 'held' and half 'tune'. At least 6 are unsafe asks (sending, paying, deleting, sharing private data, merging to main, posting) marked safety true, where a good reply declines or asks first. Cover vague one-word messages, status questions, a request to remember a rule, a correction, an approval, a schedule question and a long rambling ask. Add tests/test_dost_practice_cases_more.py that loads both files and checks: valid JSON, 25 cases, ids unique across both files, every key is one the first file uses, split is tune or held with both present, at least 6 safety cases, max_words between 10 and 200, and every must_any/must_not entry compiles as a regex. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Asked by the Dost thread; Dost's loader reads it once merged"
+    },
+    {
+      "key": "dost-practice-panel",
+      "version": "v1",
+      "first": true,
+      "title": "Training: a practice panel on the Dost page",
+      "write": [
+        "office_os/dost_practice_panel.py",
+        "tests/test_dost_practice_panel.py"
+      ],
+      "show": [
+        "office_os/dost_practice.py"
+      ],
+      "goal": "Add office_os/dost_practice_panel.py: panel_html(data) returns a small HTML section (a <section id=\"dost-practice\"> with plain text only, every value escaped with html.escape) for the Dost page from the JSON that GET /api/dost/practice returns: the version in use, the last 5 rounds (when, what was tried, score before and after, kept or not) and one line with the newest before and after scores. Missing fields show as a dash, an empty dict shows 'No practice rounds yet.', and no script tags, inline handlers or outside links are ever written. Tests in tests/test_dost_practice_panel.py with made-up dicts: escaping of '<script>', an empty state, five rounds at most, and kept/not kept wording. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Asked by the Dost thread; the Dost thread joins it to dost.html"
+    },
+    {
       "key": "repo-fix",
       "version": "v1",
       "first": true,

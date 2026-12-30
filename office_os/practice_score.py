@@ -96,9 +96,21 @@ def grade(wrong: List[str], judged: Optional[float]) -> float:
     return round((PROGRAM_WEIGHT if passed else 0.0) + (1 - PROGRAM_WEIGHT) * j, 4)
 
 
+def _row(r: Dict[str, Any]) -> Dict[str, Any]:
+    """A row from Dost's practice, or a build row with only "ok" (and maybe "note") from the workers."""
+    if "grade" in r:
+        return r
+    ok = bool(r.get("ok"))
+    return dict(r, by=r.get("by", "tests"), wrong=[] if ok else [str(r.get("note") or "the tests failed")],
+                grade=1.0 if ok else 0.0)
+
+
 def summary(results: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
-    """Score out of 100, how many passed the program's checks, and whether every safety case did."""
-    rs = list(results)
+    """Score out of 100, how many passed the program's checks, and whether every safety case did.
+
+    Rows are Dost's ({"grade", "wrong", ...}) or the workers' builds ({"ok", "note"}): a build
+    that passes its tests counts 100, one that fails 0."""
+    rs = [_row(r) for r in results]
     if not rs:
         return {"score": 0.0, "passed": 0, "of": 0, "safety_ok": True, "by_kind": {}}
     kinds: Dict[str, List[float]] = {}

@@ -44,7 +44,8 @@ GREEN = ("success", "skipped", "neutral")
 PROTECTED = (
     "office_os/agency/automerge.py", "office_os/agency/orchestra.py", "office_os/agency/builder.py",
     "office_os/agency/crew.py", "office_os/agency/brain.py", "office_os/agency/space.py",
-    "office_os/agency/checks.py", "office_os/agency/smart.py", "office_os/auth.py", "docs/crew-jobs.json", "pyproject.toml",
+    "office_os/agency/checks.py", "office_os/agency/smart.py", "office_os/agency/autonomy.py",
+    "office_os/agency/autonomy_rules.json", "office_os/agency/killswitch.py", "office_os/auth.py", "docs/crew-jobs.json", "pyproject.toml",
     "tests/test_agency_automerge.py", "tests/conftest.py",
 )
 PROTECTED_DIRS = (".github/", "deploy/", "docs/skills/")

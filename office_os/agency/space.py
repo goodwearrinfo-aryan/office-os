@@ -245,9 +245,15 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
                 builder.seed_from_repo(settings, env=dict(e))
+            from . import autonomy
+            try:  # Office works alone: finds its own next jobs, heals stalls, writes the day's summary
+                autonomy.tick(settings, dict(e), reap=lambda: crew.reap(settings))
+            except Exception:  # nosec B110: a failed round of this never stops planning
+                pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds
                 from . import automerge
-                automerge.run(settings, dict(e))
+                if autonomy.may(settings, "merge_into_build_branch", dict(e)):
+                    automerge.run(settings, dict(e))
             except Exception:  # nosec B110: a failed merge round never stops planning
                 pass
             return plan_jobs(settings, check_pages=True)
@@ -517,3 +523,29 @@ def stock_files(inventory_path: str, sales_path: str) -> List[Dict[str, Any]]:
     from . import d2c
     return d2c.stock_cover(d2c.read_rows(Path(inventory_path).read_text()),
                            d2c.read_rows(Path(sales_path).read_text()))
+
+
+# --- Office working by itself: the level, Freeze and the day's summary, for the dashboard and the app ---
+def autonomy_status(settings) -> Dict[str, Any]:
+    from . import autonomy
+    sw = autonomy.switch(settings)
+    return {"level": autonomy.level(settings), "levels": list(autonomy.rules()["levels"]),
+            "frozen": sw.frozen(), "freeze": sw.status(), "summary": autonomy.summary(settings)["text"],
+            "always_ask": autonomy.rules()["always_ask"]}
+
+
+def set_autonomy(settings, level: str, by: str = "owner") -> str:
+    from . import autonomy
+    return f"Office now works at level {autonomy.set_level(settings, level, by)}."
+
+
+def freeze(settings, why: str = "", by: str = "owner") -> str:
+    from . import autonomy
+    autonomy.switch(settings).freeze(by, why or "frozen from the dashboard")
+    return "Office is frozen: nothing new starts until you unfreeze it."
+
+
+def unfreeze(settings, by: str = "owner") -> str:
+    from . import autonomy
+    autonomy.switch(settings).thaw(by)
+    return "Office is working again."

@@ -26,7 +26,17 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 RULES_FILE = Path(__file__).with_name("autonomy_rules.json")
-LOW = 5               # fewer queued builds than this, and Office finds its own
+REPO = Path(__file__).resolve().parents[2]
+LOW = 5               # fewer queued builds than this, and Office finds its own freely
+SHARE = 10            # with a long queue, still one own job in every SHARE waiting ones
+COUNCIL_EVERY = 3600  # the council proposes new jobs from the goals at most this often
+GOALS = [
+    "A working Office app on phone and laptop",
+    "Dost ready to talk to",
+    "Builds that pass more often",
+    "Ready for a first agency pilot",
+]
+REACHES_PEOPLE = re.compile(r"\b(send|sends|sending|post|posts|posting|publish|email|e-mail|whatsapp|sms|tweet|message (?:a|the) (?:client|customer|agency))\b", re.I)
 STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
 SLOW_FOR = 1800       # how long the crew stays slowed after a stall
 REFUSALS = re.compile(r"answered 4\d\d|Errno 11|Resource temporarily unavailable|every \w+ model was tried")
@@ -147,16 +157,105 @@ def ideas(jobs: List[Dict[str, Any]], modules: List[str], tests: List[str]) -> L
     return out
 
 
+# --- goals and the council ---
+def goals(settings) -> List[str]:
+    """The owner's goals for Office, as he wrote them in the app (or the starting list)."""
+    got = _read(settings, "goals.json").get("goals")
+    return [str(g).strip() for g in got if str(g).strip()][:12] if isinstance(got, list) else list(GOALS)
+
+
+def set_goals(settings, lines: List[str], by: str = "owner") -> List[str]:
+    clean = [str(g).strip()[:200] for g in lines if str(g).strip()][:12]
+    _write(settings, "goals.json", {"goals": clean, "by": by, "at": time.time()})
+    return clean
+
+
+COUNCIL_PROMPT = """You are Office's council. Office is an open-source automation suite for small Indian businesses,
+built by free worker models. Propose up to 3 small build jobs that move these goals forward:
+{goals}
+
+Modules that exist: {modules}
+Jobs already planned or done (don't repeat them): {planned}
+
+Each job writes at most 2 new files (one module under office_os/agency/ and its test under tests/), standard
+library only, testable with fake data. Nothing may send, post, publish, pay or delete: anything that would reach a
+person is a draft that waits for the owner's yes. Answer with JSON only, a list of objects:
+[{{"key": "short-kebab-name", "title": "...", "goal_served": "one goal from the list", "write": ["office_os/agency/x.py", "tests/test_agency_x.py"], "goal": "what to build and what the tests check"}}]
+"""
+
+CHECK_PROMPT = """You check a proposed build job for Office before it is queued. Answer with one line starting
+OK or NO and the reason. Say NO if it repeats planned work, isn't useful for the goal it names, can't be tested with
+fake data, or would send, post, publish, pay or delete anything rather than make a draft.
+
+Goal it serves: {served}
+Job: {title}
+Files: {write}
+What to build: {goal}
+Already planned: {planned}"""
+
+
+def council(settings, propose: Callable[[str], str], check: Callable[[str], str], jobs: List[Dict[str, Any]],
+            modules: List[str], now: float) -> List[Dict[str, Any]]:
+    """Ask the council for jobs against the goals; a second, different model checks each one."""
+    from . import builder
+    from .automerge import PROTECTED
+    last = float(_read(settings, "council.json").get("at") or 0)
+    if now - last < COUNCIL_EVERY:
+        return []
+    _write(settings, "council.json", {"at": now})
+    planned = sorted({_key(j) for j in jobs if _key(j)})
+    gl = goals(settings)
+    try:
+        raw = propose(COUNCIL_PROMPT.format(goals="\n".join(f"- {g}" for g in gl),
+                                            modules=", ".join(Path(m).stem for m in modules)[:3000],
+                                            planned=", ".join(planned)[:3000]))
+        m = re.search(r"\[.*\]", raw or "", re.S)
+        items = json.loads(m.group(0)) if m else []
+    except Exception:  # nosec B110: no proposals this round
+        return []
+    out = []
+    for it in items[:3] if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        key = re.sub(r"[^a-z0-9-]+", "-", str(it.get("key") or "").lower()).strip("-")[:40]
+        job = {"key": key, "title": str(it.get("title") or key)[:110], "goal": str(it.get("goal") or "")[:3500],
+               "write": [str(w) for w in (it.get("write") or [])][:2], "show": [],
+               "served": str(it.get("goal_served") or "")[:200]}
+        if (not key or key in planned or not builder._ok_job(job) or job["served"] not in gl
+                or any(not (w.startswith("office_os/agency/") or w.startswith("tests/test_")) for w in job["write"])
+                or any(w in PROTECTED or (REPO / w).exists() for w in job["write"])  # new files only
+                or REACHES_PEOPLE.search(job["goal"]) and "draft" not in job["goal"].lower()):
+            continue
+        try:
+            verdict = str(check(CHECK_PROMPT.format(served=job["served"], title=job["title"], write=", ".join(job["write"]),
+                                                    goal=job["goal"], planned=", ".join(planned)[:2000])) or "")
+        except Exception:  # nosec B110: an unchecked job is never queued
+            continue
+        if not verdict.strip().upper().startswith("OK"):
+            continue
+        job["goal"] += (" Anything that would reach a person is only a draft that waits for the owner's yes. "
+                        "Standard library only, every outside call injected, made-up data in tests, say Office, never crew.")
+        job["why"] = f"goal: {job['served']}"
+        out.append(job)
+        planned.append(key)
+    return out
+
+
 def find_work(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None,
-              modules: Optional[List[str]] = None, tests: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-    """Add Office's own jobs when few wait, up to the day's cap. Returns the jobs added."""
+              modules: Optional[List[str]] = None, tests: Optional[List[str]] = None,
+              propose: Optional[Callable[[str], str]] = None,
+              check: Optional[Callable[[str], str]] = None) -> List[Dict[str, Any]]:
+    """Add Office's own jobs, up to the day's cap: freely when few wait, and with a long queue one own job
+    for every SHARE waiting ones, so Office starts on its own work today. Returns the jobs added."""
     from . import builder, orchestra
     now = time.time() if now is None else now
     if not may(settings, "queue_own_jobs", env):
         return []
     jobs = orchestra._jobs(settings).all()
     waiting = sum(1 for j in jobs if j.get("kind") == "build" and j["status"] == "queued")
-    if waiting >= LOW:
+    own_live = sum(1 for j in jobs if j.get("own") and j["status"] in ("queued", "running"))
+    room = LOW - waiting if waiting < LOW else max(1, waiting // SHARE) - own_live
+    if room <= 0:
         return []
     cap = int(rules()["levels"][level(settings, env)].get("own_jobs_a_day", 0))
     day = _read(settings, "own-jobs.json")
@@ -168,12 +267,14 @@ def find_work(settings, env: Optional[Dict[str, str]] = None, now: Optional[floa
         f"office_os/agency/{p.name}" for p in here.glob("*.py") if p.name != "__init__.py")
     tests = tests if tests is not None else sorted(p.name for p in (here.parents[1] / "tests").glob("test_*.py"))
     made = []
-    for idea in ideas(jobs, modules, tests)[: cap - used]:
+    picks = (council(settings, propose, check, jobs, modules, now) if propose and check else [])
+    picks += ideas(jobs, modules, tests)
+    for idea in picks[: min(cap - used, room)]:
         plan = [{"key": idea["key"], "title": idea["title"], "goal": idea["goal"], "write": idea["write"],
-                 "show": idea["show"], "version": f"auto-{_day(now)}"}]
+                 "show": idea["show"], "version": f"auto-{_day(now)}", "first": True}]
         got = builder.seed(settings, plan)
         for j in got:
-            orchestra._jobs(settings).update(j["id"], lambda x: dict(x, own=True, why=idea["why"]))
+            orchestra._jobs(settings).update(j["id"], lambda x: dict(x, own=True, why=idea["why"], first=True))
             orchestra.log(settings, j, "queued", f"Office picked this itself ({idea['why']})")
         made += got
     if made:
@@ -252,10 +353,11 @@ def summary(settings, now: Optional[float] = None) -> Dict[str, Any]:
 
 
 def tick(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None,
-         reap: Optional[Callable[[], List[Any]]] = None) -> Dict[str, Any]:
+         reap: Optional[Callable[[], List[Any]]] = None, propose: Optional[Callable[[str], str]] = None,
+         check: Optional[Callable[[str], str]] = None) -> Dict[str, Any]:
     """One planning round of working alone. Frozen: nothing at all."""
     if frozen(settings):
         return {"frozen": True}
     healed = heal(settings, now=now, reap=reap)
-    made = [] if healed else find_work(settings, env, now=now)
+    made = [] if healed else find_work(settings, env, now=now, propose=propose, check=check)
     return {"healed": healed, "own_jobs": [j["id"] for j in made], "summary": summary(settings, now)["text"]}

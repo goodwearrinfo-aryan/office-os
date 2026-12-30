@@ -247,7 +247,12 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
                 builder.seed_from_repo(settings, env=dict(e))
             from . import autonomy
             try:  # Office works alone: finds its own next jobs, heals stalls, writes the day's summary
-                autonomy.tick(settings, dict(e), reap=lambda: crew.reap(settings))
+                council = Brain(settings, env=dict(e))  # the council proposes on one tier, the other tier checks
+                autonomy.tick(settings, dict(e), reap=lambda: crew.reap(settings),
+                              propose=lambda p: council.chat([{"role": "user", "content": p}], tier="hard",
+                                                             purpose="autonomy:council", max_tokens=1500),
+                              check=lambda p: council.chat([{"role": "user", "content": p}], tier="fast",
+                                                           purpose="autonomy:check", max_tokens=120))
             except Exception:  # nosec B110: a failed round of this never stops planning
                 pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds
@@ -531,7 +536,13 @@ def autonomy_status(settings) -> Dict[str, Any]:
     sw = autonomy.switch(settings)
     return {"level": autonomy.level(settings), "levels": list(autonomy.rules()["levels"]),
             "frozen": sw.frozen(), "freeze": sw.status(), "summary": autonomy.summary(settings)["text"],
-            "always_ask": autonomy.rules()["always_ask"]}
+            "always_ask": autonomy.rules()["always_ask"], "goals": autonomy.goals(settings)}
+
+
+def set_goals(settings, text: str, by: str = "owner") -> List[str]:
+    """The owner's goals for Office, one a line, as typed in the app."""
+    from . import autonomy
+    return autonomy.set_goals(settings, str(text or "").splitlines(), by)
 
 
 def set_autonomy(settings, level: str, by: str = "owner") -> str:

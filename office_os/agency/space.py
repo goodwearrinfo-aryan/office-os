@@ -245,9 +245,20 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         def plan():
             if builds:  # new build jobs pushed to docs/crew-jobs.json join the queue without a redeploy
                 builder.seed_from_repo(settings, env=dict(e))
+            from . import autonomy
+            try:  # Office works alone: finds its own next jobs, heals stalls, writes the day's summary
+                council = Brain(settings, env=dict(e))  # the council proposes on one tier, the other tier checks
+                autonomy.tick(settings, dict(e), reap=lambda: crew.reap(settings),
+                              propose=lambda p: council.chat([{"role": "user", "content": p}], tier="hard",
+                                                             purpose="autonomy:council", max_tokens=1500),
+                              check=lambda p: council.chat([{"role": "user", "content": p}], tier="fast",
+                                                           purpose="autonomy:check", max_tokens=120))
+            except Exception:  # nosec B110: a failed round of this never stops planning
+                pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds
                 from . import automerge
-                automerge.run(settings, dict(e))
+                if autonomy.may(settings, "merge_into_build_branch", dict(e)):
+                    automerge.run(settings, dict(e))
             except Exception:  # nosec B110: a failed merge round never stops planning
                 pass
             return plan_jobs(settings, check_pages=True)
@@ -517,3 +528,35 @@ def stock_files(inventory_path: str, sales_path: str) -> List[Dict[str, Any]]:
     from . import d2c
     return d2c.stock_cover(d2c.read_rows(Path(inventory_path).read_text()),
                            d2c.read_rows(Path(sales_path).read_text()))
+
+
+# --- Office working by itself: the level, Freeze and the day's summary, for the dashboard and the app ---
+def autonomy_status(settings) -> Dict[str, Any]:
+    from . import autonomy
+    sw = autonomy.switch(settings)
+    return {"level": autonomy.level(settings), "levels": list(autonomy.rules()["levels"]),
+            "frozen": sw.frozen(), "freeze": sw.status(), "summary": autonomy.summary(settings)["text"],
+            "always_ask": autonomy.rules()["always_ask"], "goals": autonomy.goals(settings)}
+
+
+def set_goals(settings, text: str, by: str = "owner") -> List[str]:
+    """The owner's goals for Office, one a line, as typed in the app."""
+    from . import autonomy
+    return autonomy.set_goals(settings, str(text or "").splitlines(), by)
+
+
+def set_autonomy(settings, level: str, by: str = "owner") -> str:
+    from . import autonomy
+    return f"Office now works at level {autonomy.set_level(settings, level, by)}."
+
+
+def freeze(settings, why: str = "", by: str = "owner") -> str:
+    from . import autonomy
+    autonomy.switch(settings).freeze(by, why or "frozen from the dashboard")
+    return "Office is frozen: nothing new starts until you unfreeze it."
+
+
+def unfreeze(settings, by: str = "owner") -> str:
+    from . import autonomy
+    autonomy.switch(settings).thaw(by)
+    return "Office is working again."

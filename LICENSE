@@ -1,15 +1,30 @@
+Office View-Only Licence
+
 Copyright (c) 2026 Aryan Agarwal. All rights reserved.
 
-This software, including its source code, documentation and any other files
-in this repository (the "Software"), is proprietary.
+This licence covers everything in this repository: the source code, the
+documentation and any other files ("Office").
 
-No licence or other right is granted to use, copy, modify, merge, publish,
-distribute, sublicense, sell, host or otherwise make the Software available,
-in whole or in part, except under a separate written agreement signed by the
-copyright holder. Being able to view or download this repository does not
-grant any of these rights.
+1. Reading is free. Anyone may read Office's code and documentation on GitHub.
 
-Third-party components used by the Software remain under their own licences.
+2. Using it needs a paid licence. Without a paid licence or other written
+   permission from Aryan Agarwal, you may not install, run, copy, change,
+   merge, publish, distribute, sublicense, host, sell or otherwise use Office,
+   or any part of it. This applies to businesses and to personal use. Being
+   able to view, fork or download this repository is not that permission.
+
+3. How to get one. A licence is a written agreement signed by Aryan Agarwal.
+   To ask for one, open an issue at
+   https://github.com/goodwearrinfo-aryan/office-os/issues
+   Issues are public, so leave out anything private. Opening an issue does not
+   give you a licence.
+
+4. GitHub's own terms. GitHub's Terms of Service let its users view this
+   repository and fork it on GitHub. This licence does not limit those rights
+   and adds nothing to them.
+
+5. Other people's work. Third-party components that Office uses or includes
+   remain under their own licences.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

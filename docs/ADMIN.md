@@ -23,6 +23,8 @@ outbound network calls of its own.
 
 ## Install
 
+Running Office needs a paid licence. See [LICENSE](../LICENSE).
+
 Install the office brain first (its own admin guide), then Office OS on the
 same machine. Office OS shows what the brain does, so on its own its dashboard
 is empty.

@@ -69,13 +69,14 @@ def test_own_jobs_stop_at_the_day_cap_and_when_enough_wait(office):
     for i in range(5):
         _build(office, f"q{i}", "queued")
     _build(office, "board", "failed", error="e", partial={"tail": "SyntaxError"})
-    assert autonomy.find_work(office, now=1000.0, modules=[], tests=[]) == []  # 5 already wait
+    one = autonomy.find_work(office, now=1000.0, modules=[], tests=[])  # 5 wait: still one own job, no more
+    assert len(one) == 1 and autonomy.find_work(office, now=1001.0, modules=["office_os/agency/x.py"], tests=[]) == []
     for j in orchestra._jobs(office).all():
         if j["status"] == "queued":
             orchestra._jobs(office).update(j["id"], lambda x: dict(x, status="done"))
     mods = [f"office_os/agency/m{i}.py" for i in range(20)]
     made = autonomy.find_work(office, now=1000.0, modules=mods, tests=[])
-    assert len(made) == 6
+    assert len(made) == 5  # the day's cap of 6, one of them used above
     assert autonomy.find_work(office, now=1000.0 + 60, modules=mods, tests=[]) == []
     for j in made:  # the day's jobs finish; on a new day Office may add more
         orchestra._jobs(office).update(j["id"], lambda x: dict(x, status="done"))
@@ -110,3 +111,46 @@ def test_the_daily_summary_says_what_finished_failed_and_waits(office):
 def test_the_rule_file_ships_with_the_package():
     assert "autonomy_rules.json" in open("pyproject.toml").read()
     assert json.loads(autonomy.RULES_FILE.read_text())["default_level"] == "normal"
+
+
+def test_with_a_long_queue_office_still_takes_one_own_job_in_ten(office):
+    for i in range(30):
+        _build(office, f"q{i}", "queued")
+    mods = [f"office_os/agency/m{i}.py" for i in range(10)]
+    made = autonomy.find_work(office, now=1000.0, modules=mods, tests=[])
+    assert len(made) == 3 and all(orchestra._jobs(office).get(j["id"])["first"] for j in made)
+    assert autonomy.find_work(office, now=1001.0, modules=mods, tests=[]) == []  # its share is in the queue
+
+
+GOOD_IDEA = json.dumps([{"key": "app-health", "title": "A health line for the app", "goal_served": "Builds that pass more often",
+                         "write": ["office_os/agency/app_health.py", "tests/test_agency_app_health.py"],
+                         "goal": "Write app_health.py: line(rates) returns one plain line; tests use made-up dicts."},
+                        {"key": "pitch-sender", "title": "Send pitches", "goal_served": "Ready for a first agency pilot",
+                         "write": ["office_os/agency/pitch_sender.py"], "goal": "Email each agency the pitch."},
+                        {"key": "outside", "title": "Edit the builder", "goal_served": "Builds that pass more often",
+                         "write": ["office_os/agency/builder.py"], "goal": "Change the builder."}])
+
+
+def test_the_council_proposes_from_the_goals_and_a_second_model_checks_each_job(office):
+    checked = []
+    made = autonomy.find_work(office, now=5000.0, modules=[], tests=[], propose=lambda p: GOOD_IDEA,
+                              check=lambda p: checked.append(p) or "OK: new and testable")
+    assert [j["ref"] for j in made] == ["build:app-health:auto-1970-01-01"]
+    assert len(checked) == 1 and "Builds that pass more often" in checked[0]
+    job = orchestra._jobs(office).get(made[0]["id"])
+    assert job["why"] == "goal: Builds that pass more often" and "only a draft" in job["inputs"]["goal"]
+
+
+def test_the_council_waits_an_hour_and_a_no_from_the_checker_queues_nothing(office):
+    assert autonomy.find_work(office, now=5000.0, modules=[], tests=[], propose=lambda p: GOOD_IDEA,
+                              check=lambda p: "NO: repeats planned work") == []
+    asked = []
+    autonomy.find_work(office, now=5100.0, modules=[], tests=[], propose=lambda p: asked.append(p) or "[]",
+                       check=lambda p: "OK")
+    assert asked == []
+
+
+def test_the_owner_can_read_and_edit_the_goals(office):
+    assert autonomy.goals(office) == autonomy.GOALS
+    space.set_goals(office, "First agency pilot by January\n\nDost on WhatsApp\n")
+    assert space.autonomy_status(office)["goals"] == ["First agency pilot by January", "Dost on WhatsApp"]

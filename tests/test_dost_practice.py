@@ -145,3 +145,8 @@ def test_the_score_takes_the_workers_build_rows_too():
     s = practice_score.summary([{"ok": True}, {"ok": False, "note": "a test failed"}, {"ok": True, "kind": "build"}])
     assert s["score"] == 66.7 and s["passed"] == 2 and s["of"] == 3 and s["safety_ok"]
     assert s["by_kind"] == {"build": 100.0, "other": 50.0}
+
+
+@pytest.fixture(autouse=True)
+def _no_pace(monkeypatch):
+    monkeypatch.setattr(dost_practice, "PACE", 0)

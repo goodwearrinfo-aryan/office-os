@@ -8,7 +8,7 @@ window.OfficeScreens.chat = (data, ui) => {
   const logChildren = [];
 
   if (messages.length === 0) {
-    logChildren.push("Ask Dost for anything. Office's workers do it, and you say yes before it goes out.");
+    logChildren.push(["p", { class: "s" }, "Ask Dost for anything. Office's workers do it, and you say yes before it goes out."]);
   } else {
     for (const msg of messages) {
       if (msg.role === "owner") {
@@ -51,21 +51,20 @@ window.OfficeScreens.chat = (data, ui) => {
           placeholder: "Message Dost",
           value: draft
         }
-      ]],
-      ["button", {
+      ], ["button", {
         class: "ico send",
         type: "submit",
         label: "Send",
         disabled: busy
       }, [
-        "svg", { viewBox: "0 0 24 24", fill: "currentColor" },
-        ["path", { d: "M7 14l5-5 5 5" }]
-      ]]
+        "svg", { viewBox: "0 0 24 24" },
+        ["path", { d: "M12 19V5M6 11l6-6 6 6" }]
+      ]]]
     ];
 
     children.push(["form", { id: "ask", act: "say" }, ...formChildren]);
   } else {
-    children.push("You can look at this office. Only its owner can ask for work.");
+    children.push(["p", { class: "s" }, "You can look at this office. Only its owner can ask for work."]);
   }
 
   return ["div", { class: "chat" }, ...children];

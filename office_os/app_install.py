@@ -24,7 +24,7 @@ def manifest(office: str) -> str:
             {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
             {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
         ],
-        "shortcuts": [{"url": "./#approvals"}, {"url": "./#work"}],
+        "shortcuts": [{"name": "Approvals", "url": "./#approvals"}, {"name": "Work", "url": "./#work"}],
     }
     return json.dumps(data)
 
@@ -39,52 +39,28 @@ def service_worker(files: list[str], version: str) -> str:
     _validate_files(files)
     _validate_version(version)
 
-    cache_name = f'office-shell-{version}'
-    lines: list[str] = []
-    lines.append(f'const CACHE = "{cache_name}";')
-    lines.append("const FILES = [")
-    for f in files:
-        lines.append(f'    "{f}",')
-    lines.append("];")
-    lines.append("")
-    lines.append("self.addEventListener('install', (event) => {")
-    lines.append("  event.waitUntil(")
-    lines.append("    caches.open(CACHE).then((cache) => {")
-    lines.append("      cache.addAll(FILES)")
-    lines.append("    })")
-    lines.append("  )")
-    lines.append("})")
-    lines.append("")
-    lines.append("self.addEventListener('activate', (event) => {")
-    lines.append("  event.waitUntil(")
-    lines.append("    caches.keys().then((keys) => {")
-    lines.append("      Promise.all(")
-    lines.append("        keys.filter((k) => k.startsWith('office-shell-') && k !== CACHE).map((k) => caches.delete(k))")
-    lines.append("      )")
-    lines.append("    })")
-    lines.append("  )")
-    lines.append("})")
-    lines.append("")
-    lines.append("self.addEventListener('fetch', (event) => {")
-    lines.append('  if (event.request.method !== "GET") {')
-    lines.append("    event.respondWith(fetch(event.request))")
-    lines.append("    return")
-    lines.append("  }")
-    lines.append("  if (event.request.url.includes('/api/')) {")
-    lines.append("    event.respondWith(fetch(event.request))")
-    lines.append("    return")
-    lines.append("  }")
-    lines.append("  event.respondWith(")
-    lines.append("    caches.match(event.request).then((resp) => {")
-    lines.append("      if (resp) {")
-    lines.append("        return resp")
-    lines.append("      }")
-    lines.append("      return fetch(event.request)")
-    lines.append("    })")
-    lines.append("  )")
-    lines.append("})")
+    names = json.dumps(files)
+    return f"""const CACHE = "office-shell-{version}";
+const FILES = {names};
 
-    return "\n".join(lines)
+self.addEventListener("install", event => {{
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
+}});
+
+self.addEventListener("activate", event => {{
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k.startsWith("office-shell-") && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+}});
+
+// Office's data always comes from the network and is never kept on the device.
+// The app's own files come from the network first, and from the cache when there's no signal.
+self.addEventListener("fetch", event => {{
+  const request = event.request;
+  if (request.method !== "GET" || request.url.includes("/api/")) return;
+  event.respondWith(fetch(request).catch(() => caches.match(request).then(kept => kept || Response.error())));
+}});
+"""
 
 
 def device(user_agent: str) -> str:
@@ -109,8 +85,8 @@ def steps(device: str) -> str:
     Android and laptop: open it in Chrome, open the menu, choose Install.
     """
     if device == "iphone":
-        return "open it in Safari, tap Share, then Add to Home Screen"
-    return "open it in Chrome, open the menu, choose Install"
+        return "Open Office in Safari, tap Share, then Add to Home Screen."
+    return "Open Office in Chrome, open its menu, then choose Install."
 
 
 def _validate_files(files: list[str]) -> None:

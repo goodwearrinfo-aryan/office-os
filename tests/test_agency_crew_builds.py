@@ -294,3 +294,34 @@ def test_jobs_marked_first_in_the_job_file_jump_the_queue(office):
             break
         order.append(j["inputs"]["branch"])
     assert order == ["k2", "new", "k0", "k1"]
+
+
+def test_a_job_built_twice_opens_only_one_pr(office):
+    j = _job(office)
+    orchestra._jobs(office).add({"kind": "build", "title": "Board", "inputs": {}, "ref": "build:job-board:t",
+                                 "status": "done", "pr": {"number": 70}, "tier": "hard", "output": "Draft PR #70"})
+    calls = []
+
+    def call(method, path, body=None):
+        calls.append((method, path, body))
+        return {"sha": "s", "number": 71}
+    done = builder.run_build(office, Brainy([GOOD]), j, "w1", env={"OFFICE_BUILD_TOKEN": "ghp_t"},
+                             get=lambda url: tarball(SOURCE), call=call, run=Run(0))
+    assert done["status"] == "done" and "already has draft PR #70" in done["output"] and not done.get("pr")
+    assert not any(c[1] == "/pulls" for c in calls)
+
+
+def test_failed_and_waiting_builds_are_not_sent_back_when_their_job_was_queued_again(office):
+    store = orchestra._jobs(office)
+    kept = {"office_os/agency/board.py": "x = 1\n"}
+    inputs = {"goal": "g", "write": ["office_os/agency/board.py"]}
+    old = orchestra.add(office, "build", "Board", inputs, ref="build:job-board:t")
+    store.update(old["id"], lambda x: dict(x, status="failed", partial={"files": kept, "tail": "posix_sh"}))
+    new = orchestra.add(office, "build", "Board", inputs, ref="build:job-board:t")  # re-added after the failure
+    assert new is not None
+    assert builder.requeue_failed(office, "posix_sh") == []
+    store.update(new["id"], lambda x: dict(x, status="done", pr={"number": 9}))
+    waiting = orchestra.add(office, "build", "Board", inputs, ref="build:job-board:t2")
+    store.update(waiting["id"], lambda x: dict(x, status="done", ref="build:job-board:t", partial={"files": kept},
+                                               output="Tests pass. Add OFFICE_BUILD_TOKEN so Office can open the draft PR."))
+    assert builder.requeue_waiting_for_token(office) == []

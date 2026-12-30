@@ -17,6 +17,8 @@ Write endpoints (POST, JSON body, need `Authorization: Bearer <token>` with the
 `submit` scope; see auth.py):
   /api/brain/tasks         {"title", "body"?, "category"?}
   /api/mini/tasks          {"prompt", "type"?, "priority"?, "repeat"?, "chain"?}
+  /api/approvals/<id>/approve, /api/approvals/<id>/decline
+                           {"owner_said"}, needs the `approve` scope
   /api/dost/tasks, /api/dost/tasks/<id>/<action>, /api/dost/drafts/<id>/<action>,
   /api/dost/outbox/ack, /api/dost/sync-brain   (see docs/DOST.md; owner decisions
                            need the `approve` scope and owner_said)
@@ -239,6 +241,10 @@ def route(settings: Settings, method: str, path: str, query: Dict[str, str],
         if parts == ["api", "mini", "tasks"]:
             status, value = run("submit_mini_task", body)
             return (HTTPStatus.CREATED if status == HTTPStatus.OK else status), value
+        if len(parts) == 4 and parts[:2] == ["api", "approvals"] and parts[3] in ("approve", "decline"):
+            # The dashboard's buttons: the same tools MCP clients use, so the same rules
+            # hold (approve scope, the person's own words, still pending) and it's audited.
+            return run(f"{parts[3]}_request", {"id": parts[2], "owner_said": body.get("owner_said")})
         if parts[:2] == ["api", "upgrades"]:
             return _upgrade_route(settings, parts[2:], body, principal)
         if parts[:2] == ["api", "agency"]:

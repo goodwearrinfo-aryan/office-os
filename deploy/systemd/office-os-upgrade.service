@@ -10,11 +10,11 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=office-os
-Group=office-os
+User=office
+Group=office
 EnvironmentFile=/etc/office-os/env
 Environment=OFFICE_OS_STATE=/var/lib/office-os
-ExecStart=/usr/local/bin/office-os upgrade run
+ExecStart=/opt/office-os/venv/bin/office-os upgrade run
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict

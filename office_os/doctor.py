@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 
 from . import auth, think
 from .api import LOOPBACK, MIN_TOKEN
+from .brain import NOT_ALLOWED
 from .config import Settings
 
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -49,7 +50,13 @@ def run(settings: Settings, check_port: bool = True) -> Dict[str, Any]:
     checks.append(_check("python", OK if py >= (3, 9) else FAIL, f"{py.major}.{py.minor}.{py.micro}"))
 
     db = settings.brain_db
-    if not db.is_file():
+    try:
+        found = db.is_file()
+    except PermissionError:
+        found = None
+    if found is None:
+        checks.append(_check("brain_db", FAIL, NOT_ALLOWED.format(db)))
+    elif not found:
         checks.append(_check("brain_db", FAIL, f"not found at {db}"))
     else:
         try:
@@ -67,7 +74,15 @@ def run(settings: Settings, check_port: bool = True) -> Dict[str, Any]:
                                  else "no approvals table; pull the office repo and restart the brain to get Duet"))
 
     for name, folder in (("brain_inbox", settings.brain_inbox), ("mini_inbox", settings.mini_inbox)):
-        if not folder.is_dir():
+        if name == "mini_inbox" and not settings.mini_installed:
+            checks.append(_check(name, OK, f"no mini worker at {settings.mini_root}; it's optional"))
+            continue
+        try:
+            there = folder.is_dir()
+        except PermissionError:
+            checks.append(_check(name, FAIL, NOT_ALLOWED.format(folder)))
+            continue
+        if not there:
             parent_ok = folder.parent.is_dir()
             checks.append(_check(name, WARN if parent_ok else FAIL,
                                  f"{folder} doesn't exist yet" + (" (created on first submit)" if parent_ok else "")))
@@ -75,8 +90,12 @@ def run(settings: Settings, check_port: bool = True) -> Dict[str, Any]:
             ok = _writable(folder)
             checks.append(_check(name, OK if ok else FAIL, str(folder) if ok else f"{folder} isn't writable"))
 
-    checks.append(_check("reports", OK if settings.reports.is_dir() else WARN,
-                         str(settings.reports) if settings.reports.is_dir() else f"{settings.reports} not found; no briefs to show"))
+    try:
+        reports = settings.reports.is_dir()
+    except PermissionError:
+        reports = False
+    checks.append(_check("reports", OK if reports else WARN,
+                         str(settings.reports) if reports else f"{settings.reports} not found; no briefs to show"))
     if settings.mini_stop_file.exists():
         checks.append(_check("mini_worker", WARN, "STOP file present, worker is paused"))
 
@@ -115,11 +134,14 @@ def run(settings: Settings, check_port: bool = True) -> Dict[str, Any]:
                          str(duet_cli) if duet_cli.is_file()
                          else f"{duet_cli} not found; approve_request and decline_request won't work"))
     if settings.host not in LOOPBACK:
-        checks.append(_check("host", WARN if auth.tokens_configured(settings) else FAIL,
-                             f"listening on {settings.host} exposes the API beyond this machine"))
+        signed_in = settings.sso is not None or auth.tokens_configured(settings)
+        checks.append(_check("host", WARN if signed_in else FAIL,
+                             f"listening on {settings.host}, beyond this machine; " +
+                             ("every read needs a sign-in" if signed_in else
+                              "set up a token or single sign-on first")))
     if check_port:
         free = port_free(settings.host, settings.port)
-        hint = "" if free or settings.port != 4747 else "; on the Mac mini Tailscale holds 4747, try --port 4748"
+        hint = "" if free else "; fine if that's Office OS itself, otherwise set OFFICE_OS_PORT"
         checks.append(_check("port", OK if free else WARN,
                              f"{settings.host}:{settings.port} " + ("is free" if free else "is in use") + hint))
 

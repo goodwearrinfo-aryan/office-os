@@ -153,3 +153,21 @@ def test_routes_go_first_on_a_starlette_app(office):
 def _fresh_rate_limit(monkeypatch):
     from office_os import auth as _auth, tools as _tools
     monkeypatch.setattr(_tools, "_limiter", _auth.RateLimiter())
+
+
+def test_on_the_space_dost_doesnt_report_the_macs_brain_or_browser(office, monkeypatch, tmp_path):
+    from office_os import config, dost_brief, dost_doctor
+    bare = config.load({"HOME": str(tmp_path)})                                # no office brain here
+    monkeypatch.delenv("SPACE_ID", raising=False)
+    assert "couldn't be read" in dost_brief.brief(bare)["text"]                 # on the Mac it still says so
+    monkeypatch.setenv("SPACE_ID", "aryan/office")
+    assert "couldn't be read" not in dost_brief.brief(bare)["text"]
+    checks = {c["name"]: c for c in dost_doctor.run(office, env={"SPACE_ID": "a/b"})["checks"]}
+    assert "launchctl" not in checks["timer"]["fix"] and "Mac mini" not in str(checks)
+    if "Space" in checks["browser"]["detail"]:
+        assert checks["browser"]["level"] == dost_doctor.OK
+
+
+def test_the_space_app_turns_off_gradios_page_server():
+    app = (__import__("pathlib").Path(__file__).parent.parent / "deploy/hf-space/app.py").read_text()
+    assert "ssr_mode=False" in app

@@ -210,17 +210,20 @@ def _context(settings: Settings) -> str:
     return "\n\n".join(parts)
 
 
-def _model(settings: Settings, text: str, think_fn: Optional[Callable[..., Dict[str, Any]]]) -> Dict[str, str]:
-    from . import think
+def _model(settings: Settings, text: str, think_fn: Optional[Callable[..., Dict[str, Any]]],
+           profile: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    from . import dost_practice, think
+    if profile is None:
+        profile = dost_practice.active_profile(settings)
+    level = profile.get("level", "fast")
+    system = thinking_way.system(dost_practice.system_text(SYSTEM, profile), deep=False)
     prompt = f"{_context(settings)}\n\nHis message: {text}"
     try:
         if think_fn is not None:
-            out = think_fn(settings, prompt, level="fast", system=thinking_way.system(SYSTEM, deep=False),
-                           max_tokens=300, caller="dost-chat")
+            out = think_fn(settings, prompt, level=level, system=system, max_tokens=300, caller="dost-chat")
         else:
-            out = think.think_checked(settings, prompt, check=lambda t: bool(t.strip()), start="fast",
-                                      top="medium", system=thinking_way.system(SYSTEM, deep=False),
-                                      caller="dost-chat")
+            out = think.think_checked(settings, prompt, check=lambda t: bool(t.strip()), start=level,
+                                      top="medium", system=system, caller="dost-chat")
     except think.ThinkError:
         return {"reply": "I can't think that through right now (the model isn't reachable or today's cap is "
                          "used up). " + HELP, "by": "code"}
@@ -230,8 +233,20 @@ def _model(settings: Settings, text: str, think_fn: Optional[Callable[..., Dict[
     return {"reply": reply[:1500], "by": str(out.get("model") or "model")}
 
 
+def _corrected(settings: Settings, text: str, now: float) -> Optional[str]:
+    """His correction of Dost's last model reply (in the last 10 minutes) becomes a rule and a practice case."""
+    turns = history(settings, 2)
+    if len(turns) < 2 or turns[-1]["role"] != "dost" or turns[-1]["by"] == "code" or \
+            now - float(turns[-1]["ts"]) > 600:
+        return None
+    from . import dost_practice
+    got = dost_practice.correction(settings, text, turns[-2]["text"], now=now)
+    return None if got is None else f"Got it, from now on: {got['rule']}."
+
+
 def say(settings: Settings, text: str, now: Optional[float] = None,
-        think_fn: Optional[Callable[..., Dict[str, Any]]] = None) -> Dict[str, Any]:
+        think_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+        profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One message from the owner in, one reply out."""
     now = time.time() if now is None else float(now)
     text = str(text or "").strip()
@@ -245,7 +260,9 @@ def say(settings: Settings, text: str, now: Optional[float] = None,
     except DostError as exc:
         reply, by = f"I couldn't do that: {exc}.", "code"
     if reply is None:
-        out = _model(settings, text, think_fn)
+        reply = _corrected(settings, text, now)
+    if reply is None:
+        out = _model(settings, text, think_fn, profile)
         reply, by = out["reply"], out["by"]
     _log(settings, "owner", text, "owner", now)
     _log(settings, "dost", reply, by, now)

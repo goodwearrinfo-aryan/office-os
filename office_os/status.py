@@ -62,8 +62,10 @@ def health(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
     try:
         q = bridge.mini_queue(settings, limit=5)
         out["mini"] = {k: q[k] for k in ("paused", "waiting", "answered")}
-        checks.append({"name": "mini_worker", "ok": not q["paused"],
-                       "reason": "STOP file present" if q["paused"] else None})
+        out["mini_installed"] = settings.mini_installed
+        if settings.mini_installed or q["paused"]:   # optional: say nothing when there isn't one
+            checks.append({"name": "mini_worker", "ok": not q["paused"],
+                           "reason": "STOP file present" if q["paused"] else None})
     except OSError as exc:
         out["mini"] = None
         checks.append({"name": "mini_worker", "ok": False, "reason": str(exc)})

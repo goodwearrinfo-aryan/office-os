@@ -20,5 +20,19 @@ def test_agency_pages_are_watched_for_new_services(office):
 
 
 def test_summary_page():
-    page = watch.summary(watch.scores([]), [{"agency": "Satva", "status": "no new services"}])
-    assert page.startswith("# Office compared with the agencies") and "Satva" in page
+    page = watch.summary(watch.scores([]), [{"agency": "Agency A", "status": "no new services"}])
+    assert page.startswith("# Office compared with the agencies") and "Agency A" in page
+
+
+def test_the_owners_private_pages_are_read_too(office):
+    from pathlib import Path
+    from office_os.agency.store import agency_root
+    assert list(watch.pages(office)) == ["n8n human-in-the-loop"]
+    f = Path(agency_root(office)) / watch.PAGES_FILE
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text('{"Agency A": "https://agency.example/services", "bad": 3}')
+    seen = []
+    watch.check(office, lambda url: seen.append(url) or PAGE1)
+    assert "https://agency.example/services" in seen and len(seen) == 2
+    f.write_text("not json")
+    assert list(watch.pages(office)) == ["n8n human-in-the-loop"]

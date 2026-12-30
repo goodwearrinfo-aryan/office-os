@@ -16,6 +16,12 @@ from typing import Any, Dict, Iterator, List, Optional
 STATUSES = ("QUEUED", "IN_PROGRESS", "DONE", "FAILED")
 
 
+# Two services, two users: the brain keeps its files private to its own user.
+NOT_ALLOWED = ("not allowed to read {}; run Office OS as the same user as the brain "
+               "(see docs/ADMIN.md)")
+MAX_REPORT = 20_000
+
+
 class BrainUnavailable(RuntimeError):
     """The brain database is missing or can't be opened."""
 
@@ -27,7 +33,11 @@ class BrainReader:
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
-        if not self.db_path.is_file():
+        try:
+            found = self.db_path.is_file()
+        except PermissionError:
+            raise BrainUnavailable(NOT_ALLOWED.format(self.db_path)) from None
+        if not found:
             raise BrainUnavailable(f"brain database not found at {self.db_path}")
         uri = f"file:{self.db_path.as_posix()}?mode=ro"
         try:
@@ -83,7 +93,33 @@ class BrainReader:
             if not self._has_table(conn, "tasks"):
                 return None
             row = conn.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        out = dict(row)
+        text = self._report_text(out.get("result"))
+        if text is not None:
+            out["report_text"] = text
+        return out
+
+    def _report_text(self, result: Any) -> Optional[str]:
+        """What an agent wrote, when a task's result is `report:<path>`.
+
+        Only a file inside the reports folder is read: the path comes from the
+        database, so it is checked after symlinks and `..` are resolved. In a
+        container the folder is mounted somewhere else, so the last two parts
+        (`fix-<day>/<task>.md`) are tried under this side's folder too."""
+        if not (isinstance(result, str) and result.startswith("report:") and self.reports_dir):
+            return None
+        said = Path(result[len("report:"):].strip())
+        for path in (said, self.reports_dir / Path(*said.parts[-2:])):
+            try:
+                real = path.resolve()
+                if real.suffix == ".md" and real.is_file() and \
+                        self.reports_dir.resolve() in real.parents:
+                    return real.read_text(errors="replace")[:MAX_REPORT]
+            except (OSError, ValueError):
+                continue
+        return None
 
     def stuck_tasks(self, hours: float = 6, now: Optional[float] = None) -> List[Dict[str, Any]]:
         now = time.time() if now is None else now

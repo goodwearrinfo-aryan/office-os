@@ -23,6 +23,10 @@ outbound network calls of its own.
 
 ## Install
 
+Install the office brain first (its own admin guide), then Office OS on the
+same machine. Office OS shows what the brain does, so on its own its dashboard
+is empty.
+
 ### Docker (Linux servers, recommended)
 
 `deploy/docker/compose.yaml` runs Office OS behind
@@ -36,10 +40,23 @@ mkdir -p secrets
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))' > secrets/sso_secret
 python3 -c 'import secrets; print(secrets.token_urlsafe(24)[:32])' > secrets/cookie_secret
 printf '%s' "$OIDC_CLIENT_SECRET" > secrets/oidc_client_secret
-chmod 600 secrets/*
+chmod 700 secrets && chmod 444 secrets/*   # the containers don't run as you, so the files must be readable; the folder keeps other users out
 # edit oauth2-proxy.yaml (issuer, client id) and compose.yaml (host name, volumes)
+# the brain's data: its compose file keeps it in the volume office_office-data
+export OFFICE_TREE_HOST=$(docker volume inspect office_office-data -f '{{.Mountpoint}}')
 docker compose up -d
 docker compose exec office-os office-os role set group office-admins admin
+docker compose exec office-os office-os doctor
+```
+
+`doctor` should end with "Ready." Three warnings are expected here: `host` and
+`port`, because Office OS is running and the proxy has to reach it, and
+`duet_cli`, because the image doesn't hold the brain's code. That last one
+means the dashboard shows requests but can't decide them yet. Decide them in
+the brain's container instead:
+
+```
+docker exec office-brain-1 python3 brain/duet.py approve 12 "yes, go ahead"
 ```
 
 The container runs as a non-root user (uid 10001) on a read-only root file
@@ -47,18 +64,37 @@ system with all Linux capabilities dropped. State lives in the `state` volume.
 
 ### systemd (Linux, no containers)
 
+Office OS runs as the brain's own user, `office`. The brain keeps its files
+private to that user, so under any other user Office OS can't read them.
+
 ```
-sudo useradd --system --home /var/lib/office-os office-os
-sudo python3 -m pip install .          # or into a venv and point ExecStart at it
+sudo python3 -m venv /opt/office-os/venv    # Ubuntu and Debian refuse a system-wide pip install
+sudo /opt/office-os/venv/bin/pip install .
 sudo install -m 0644 deploy/systemd/office-os.service /etc/systemd/system/
 sudo install -d -m 0750 /etc/office-os
-sudo install -m 0600 /dev/null /etc/office-os/env   # put OFFICE_* settings here
+sudo tee /etc/office-os/env >/dev/null <<'EOF'
+OFFICE_TREE=/var/lib/office
+OFFICE_HOME=/var/lib/office
+OFFICE_BRAIN_CONFIG=/etc/office/config.yaml
+OFFICE_DUET_CLI=/opt/office/brain/duet.py
+OFFICE_DUET_PYTHON=/opt/office/venv/bin/python3
+EOF
 sudo systemctl daemon-reload && sudo systemctl enable --now office-os
 ```
 
+Those are the paths the brain's own Linux steps use. The last three lines let
+people approve and decline from the dashboard, the API and MCP. Check the
+result as that user, with the same settings:
+
+```
+sudo -u office env $(sudo cat /etc/office-os/env) OFFICE_OS_STATE=/var/lib/office-os \
+  /opt/office-os/venv/bin/office-os doctor
+```
+
 The unit is sandboxed (`ProtectSystem=strict`, `NoNewPrivileges`, no
-capabilities, `UMask=0077`). Add the office tree to `ReadOnlyPaths=` and the
-inboxes to `ReadWritePaths=` in a drop-in.
+capabilities, `UMask=0077`). It may write only its own state and the brain's
+`brain/` folder, which holds the inbox and the database that Duet's CLI updates
+when someone decides a request.
 
 ### macOS (one person)
 

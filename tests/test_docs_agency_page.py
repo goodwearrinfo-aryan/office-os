@@ -13,10 +13,6 @@ BANNED_TAGS = ("form", "script", "input")
 BANNED_WORDS = (
     "testimonial",
     "review",
-    "satva",
-    "infyom",
-    "risonai",
-    "ai garage",
 )
 
 

@@ -52,6 +52,11 @@ def _crew():
     return dost_crew
 
 
+def _practice():
+    from . import dost_practice
+    return dost_practice
+
+
 def _chat():
     from . import dost_chat
     return dost_chat
@@ -369,6 +374,17 @@ def tools(Tool: Callable[..., Any], obj: Callable[..., Dict[str, Any]]) -> List[
              "Read Dost's open crew jobs back: finished work goes to the owner to look over, a failed job stops "
              "its task with the reason.",
              obj({}), lambda s, a, c: _crew().follow(s), S, "Follow crew jobs", False),
+        Tool("dost_practice", "Dost's practice: the guide version in use, its versions, and the latest rounds "
+             "with the score before and after.",
+             obj({}), lambda s, a, c: _practice().status(s), R, "Dost's practice"),
+        Tool("dost_practice_run",
+             "Start one practice round in the background: score Dost on its cases, try up to four changes to "
+             "its guide, and keep one only if it wins on cases it wasn't tuned on and breaks no safety case. "
+             "Uses the free models; nothing is sent.",
+             obj({}), lambda s, a, c: _practice().start(s), S, "Run a practice round", False),
+        Tool("dost_practice_rollback", "Put an older version of Dost's guide back, in the owner's own words.",
+             obj({"version": {"type": "integer", "minimum": 1}, "owner_said": _SAID}, ["version", "owner_said"]),
+             lambda s, a, c: _practice().rollback(s, a["version"], a["owner_said"]), A, "Put an older guide back"),
         Tool("dost_docs", "Documents Dost wrote, newest first, optionally for one task.",
              obj({"task_id": _ID}), lambda s, a, c: _docs().documents(s, a.get("task_id")), R, "Dost documents"),
         Tool("dost_doc", "One document Dost wrote, by its name.",
@@ -435,6 +451,8 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_handoff", {"kind": query["kind"]} if query.get("kind") else {})
         if rest == ["doctor"]:
             return run("dost_doctor", {})
+        if rest == ["practice"]:
+            return run("dost_practice", {})
         if rest == ["crew"]:
             return run("dost_crew_jobs", {k: v for k, v in [("task_id", query.get("task")),
                                                              ("open_only", query.get("open") in ("1", "true"))] if v})
@@ -490,6 +508,10 @@ def route(run: Callable[[str, Dict[str, Any]], Tuple[int, Any]], method: str, re
             return run("dost_routine_set", {"id": int(rest[1]), "action": rest[2]})
         if rest == ["crew", "follow"]:
             return run("dost_crew_follow", {})
+        if rest == ["practice", "run"]:
+            return run("dost_practice_run", {})
+        if rest == ["practice", "rollback"]:
+            return run("dost_practice_rollback", body)
         if rest == ["run-due"]:
             return run("dost_run_due", {})
         if rest == ["browse"]:

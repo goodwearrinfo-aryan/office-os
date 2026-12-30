@@ -1724,6 +1724,33 @@
       ],
       "goal": "Add office_os/app_code.py: what stands behind the Code screen. class Desk(root, source, git, branch): one owner's working copy of the public office-os files. Use the two modules that exist: office_os/app_workspace.py (files, read, save, test_request) for every path and every write, and office_os/app_changes.py's changes(before, after) for the line-by-line view. On creation check the branch with app_workspace.test_request(branch), which raises ValueError for main and any other name outside app/, and copy the allowed files of source into root when root is empty; a desk that already exists keeps its edits. files() lists the copy. save(path, text, by) and send(message, by) first check by == 'owner' exactly, else PermissionError; save goes through app_workspace.save, which also refuses hidden files and keys. view(open_path=None) returns {branch, files, open, changes, tests, pr}: open is None or {path, text}, changes compares source with the copy, tests is git.checks(branch) once a draft exists, else {state: 'none', passed: 0, failed: 0, why: ''}, and pr is None or what git.draft returned. send raises ValueError when nothing changed; else it calls git.push(branch, files, message) with only the files that differ from source, and, the first time only, git.draft(branch, message). GitHub then runs the tests of that draft by itself, on its own machine and with no key of Office's. Keep the draft's number and url in a small JSON file beside the copy, so a restart doesn't open a second one. There is no merge here on purpose: say in the docstring that merging into main is only ever the owner's own press on GitHub. The acceptance test shown is already in the repo and can't be edited: read tests/test_accept_app_code.py first, use exactly its names, arguments, shapes and errors, and make it pass. Never import subprocess, never read the environment, no network in this file. Standard library only, Python 3.9, short functions with a one-line docstring, no print. Say Office, never crew, in any text a person reads.",
       "first": true
+    },
+    {
+      "key": "app-words",
+      "version": "v1",
+      "title": "Office app: plain words instead of machine lines",
+      "write": [
+        "office_os/app_words.py"
+      ],
+      "show": [
+        "tests/test_accept_app_words.py"
+      ],
+      "goal": "Write office_os/app_words.py, Python 3.9, standard library only, with 'from __future__ import annotations' as the first line after the docstring. Three pure functions that turn Office's machine lines into words its owner reads in the app. title(text): text without spaces at its ends and without a leading 'Crew:' in any case, the rest starting with a capital letter; other text only loses the spaces at its ends; when nothing is left after 'Crew:' return the text as it was; None gives ''. why(text): the first that fits, looked for anywhere in the text: 's limit)' gives 'The model was too slow, so the job goes to the next worker.'; 'tests still fail' or 'tests fail' gives 'The code didn't pass its tests yet.'; 'answered 429' gives 'The strong model was busy, so the quick one took over.'; the word answered followed by a space and any 5xx number gives 'The strong model had a fault, so the quick one took over.'; anything else comes back unchanged, and None gives ''. tidy(rows): rows are dicts with ref, name and when, newest first. Return a new list of new dicts and leave the given ones as they were. Every name goes through title(). Rows named 'Changelog line for PR #N' become one row at the place of the first, which keeps the first row's ref and when; its name lists the PR numbers once each, in order: with one number 'Changelog line for PR #N', with two 'Changelog lines for PR #207 and #65', with three '#9, #8 and #7', with more the first three and the count: 'Changelog lines for PR #9, #8, #7 and 2 more'. At most 80 lines. The test tests/test_accept_app_words.py is already in the repo, can't be edited, and every case for this file must pass. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-tools",
+      "version": "v1",
+      "title": "Office app: the Tools page, so the old dashboard lives in the app",
+      "write": [
+        "office_os/webapp/screen_tools.js"
+      ],
+      "show": [
+        "tests/test_accept_app_tools.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_tools.js, window.OfficeScreens.tools = (data, ui) => tree. data.tools is a list of {id, name, line, columns, rows}: columns is a list of names and rows a list of lists of cells. ui.open is the id of the open tool, or null. Return one div.col. With no tool open, or an id that isn't in the list: h1 'Tools', a p.s 'Everything else Office does, in one place.', then ul.list with one li per tool, in order, each a button button.row act tool ref the id, with b the name and small the line when it isn't empty; with no tools a p 'No tools yet.' instead of the list. With a tool open: first button.btn act close 'All tools', then h1 the tool's name, a p.s with its line when it isn't empty, and either p 'Nothing here yet.' when it has no rows, or div.tablebox around a table: thead with one tr of th, one per column, and tbody with one tr per row and one td per cell. A cell that is null or undefined shows as an empty string; a 0 shows as 0. Write plain JavaScript, at most 60 lines, starting with \"use strict\"; and window.OfficeScreens = window.OfficeScreens || {};. The screen is a pure function that returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). Text from data is always a plain string child, so <b> stays as written. Use class names exactly as given; never a style prop. The test tests/test_accept_app_tools.py is already in the repo, can't be edited, and every case for this file must pass. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
     }
   ]
 }

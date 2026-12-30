@@ -31,14 +31,15 @@ LOW = 5               # fewer queued builds than this, and Office finds its own 
 SHARE = 10            # with a long queue, still one own job in every SHARE waiting ones
 COUNCIL_EVERY = 3600  # the council proposes new jobs from the goals at most this often
 GOALS = [  # the owner may change these in the app; customer names and prices stay in private data
+    "Top goal: Office so good that strangers give it 20,000 real GitHub stars",
     "January: the morning trading check done right five days in a row, with no fix from Claude",
     "January: the Office app opens and works on the owner's phone",
     "January: builds that really pass, judged by hidden tests",
     "February: one agency on a free two-week pilot, on a model whose terms allow customers",
     "March: three agencies paying each month",
 ]
-QUALITY_GOAL = GOALS[2]
-GOALS_VERSION = "2026-12-30-month-plan"  # what retries and missing tests serve
+QUALITY_GOAL = GOALS[3]
+GOALS_VERSION = "2026-12-31-stars"  # what retries and missing tests serve
 REACHES_PEOPLE = re.compile(r"\b(send|sends|sending|post|posts|posting|publish|email|e-mail|whatsapp|sms|tweet|message (?:a|the) (?:client|customer|agency))\b", re.I)
 STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
 SLOW_FOR = 1800       # how long the crew stays slowed after a stall
@@ -177,8 +178,13 @@ def set_goals(settings, lines: List[str], by: str = "owner") -> List[str]:
 
 
 COUNCIL_PROMPT = """You are Office's council. Office is an open-source automation suite for small Indian businesses,
-built by free worker models. Propose up to 3 small build jobs that move these goals forward:
+built by free worker models. Propose up to 2 small build jobs that move these goals forward, the top goal first:
 {goals}
+
+Speak for each of Office's teams (Product, Engineering, Quality, Operations, Growth, Training) and keep only the
+best: work that a stranger trying Office for the first time would notice, in their first ten minutes. Quality
+comes first: today most builds fail, so prefer one small job that will surely pass over two big ones. In each
+job's "goal", say in one sentence how it helps that stranger.
 
 Modules that exist: {modules}
 Jobs already planned or done (don't repeat them): {planned}
@@ -220,7 +226,7 @@ def council(settings, propose: Callable[[str], str], check: Callable[[str], str]
     except Exception:  # nosec B110: no proposals this round
         return []
     out = []
-    for it in items[:3] if isinstance(items, list) else []:
+    for it in items[:2] if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
         key = re.sub(r"[^a-z0-9-]+", "-", str(it.get("key") or "").lower()).strip("-")[:40]

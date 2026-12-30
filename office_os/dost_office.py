@@ -40,6 +40,7 @@ def figures(settings: Settings, now: Optional[float] = None, tz=None) -> Optiona
     return {"done": len(done), "failed": len(failed),
             "running": sum(1 for j in jobs if j.get("status") == "running"),
             "queued": sum(1 for j in jobs if j.get("status") == "queued"),
+            "queued_builds": sum(1 for j in jobs if j.get("status") == "queued" and j.get("kind") == "build"),
             "prs": sum(1 for j in done if (j.get("pr") or {}).get("number")),
             "last_done": max((str(j.get("title") or "")[:80] for j in done[-1:]), default="")}
 
@@ -54,7 +55,8 @@ def update(settings: Settings, now: Optional[float] = None, tz=None) -> str:
         return "I can't see Office's work from here, so I have no build figures. " + mine
     line = (f"Office today: {f['done']} job{'s' if f['done'] != 1 else ''} done"
             f"{' (' + str(f['prs']) + ' with a draft PR)' if f['prs'] else ''}, {f['failed']} failed, "
-            f"{f['running']} running and {f['queued']} waiting.")
+            f"{f['running']} running and {f['queued']} waiting"
+            f"{' (' + str(f['queued_builds']) + ' of them builds)' if f.get('queued') and 'queued_builds' in f else ''}.")
     if f["last_done"]:
         line += f" Last finished: {f['last_done']}."
     return line + " " + mine

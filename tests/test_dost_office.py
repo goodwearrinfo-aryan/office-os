@@ -10,10 +10,10 @@ def test_update_gives_figures_or_says_it_cant_see_them(office, monkeypatch):
     assert "right away" not in out["reply"] and "I'll send" not in out["reply"]
     assert out["reply"].startswith(("Office today:", "I can't see Office's work"))
     monkeypatch.setattr(dost_office, "figures", lambda s, now=None, tz=None: {
-        "done": 4, "failed": 2, "running": 1, "queued": 6, "prs": 4, "last_done": "Build health tracker"})
+        "done": 4, "failed": 2, "running": 1, "queued": 6, "queued_builds": 2, "prs": 4, "last_done": "Build health tracker"})
     dost.ask(office, dost.create(office, "Sign the form")["id"], "Sign it?", ["Yes", "No"])
     reply = dost_chat.say(office, "give the live update")["reply"]
-    assert reply.startswith("Office today: 4 jobs done (4 with a draft PR), 2 failed, 1 running and 6 waiting.")
+    assert reply.startswith("Office today: 4 jobs done (4 with a draft PR), 2 failed, 1 running and 6 waiting (2 of them builds).")
     assert "1 thing of yours needs you." in reply
     assert dost_chat.say(office, "when?")["reply"].startswith("Office today:")  # a follow-up to "update"
 
@@ -37,8 +37,9 @@ def test_figures_count_only_today(office, monkeypatch):
         def all(self):
             return [{"status": "done", "updated_at": now, "pr": {"number": 9}, "title": "A"},
                     {"status": "done", "updated_at": now - 3 * 86400, "title": "old"},
-                    {"status": "failed", "updated_at": now}, {"status": "queued"}, {"status": "running"}]
+                    {"status": "failed", "updated_at": now}, {"status": "queued", "kind": "build"}, {"status": "queued", "kind": "review"}, {"status": "running"}]
     from office_os.agency import orchestra
     monkeypatch.setattr(orchestra, "_jobs", lambda s: Store())
     f = dost_office.figures(office, now)
-    assert (f["done"], f["failed"], f["queued"], f["running"], f["prs"], f["last_done"]) == (1, 1, 1, 1, 1, "A")
+    assert (f["done"], f["failed"], f["queued"], f["queued_builds"], f["running"], f["prs"], f["last_done"]) == \
+        (1, 1, 2, 1, 1, 1, "A")

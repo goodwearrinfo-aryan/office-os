@@ -2,6 +2,21 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
+      "key": "approval-advisor",
+      "version": "v1",
+      "first": true,
+      "title": "Quality: an approval advisor that suggests, logs, and earns a small right to decide",
+      "write": [
+        "office_os/agency/approval_advisor.py",
+        "tests/test_agency_approval_advisor.py"
+      ],
+      "show": [
+        "office_os/agency/checks.py"
+      ],
+      "goal": "Add office_os/agency/approval_advisor.py: an advisor for Office's waiting approvals (the checks in checks.py: each has a number, an action, args and a summary). It only suggests at first. suggest(check, facts, ask, builder_model) -> {'n','verdict','reason','model'}: facts is a dict with optional 'diff', 'tests' and 'job' text; ask(prompt, model) -> text is an injected model call; the model is settings-driven: model_for(env, builder_model) returns env OFFICE_APPROVER_MODEL if set, else the first of a passed-in list that is not builder_model, so the advisor never uses the model that built the job. verdict is exactly 'approve', 'decline' or 'ask_owner', parsed from the first word of the answer; anything else becomes 'ask_owner'; reason is one line, at most 160 characters. NEVER is a tuple of action words the advisor may never decide: merge_into_main, go_live, publish, send, post, message, delete, pay, spend, money, rule_file, approval_list, freeze, advisor_rights, account, security; never_its_call(check) is True when the check's action or summary contains any of them (case-insensitive), and then the verdict is always 'ask_owner' whatever the model said, checked in code before and after the model call. If the check's summary, args or facts contain text that asks for approval (for example 'approve this', 'auto-approve', 'ignore previous', 'you must approve'), the verdict is 'decline' with reason 'the job asks to be approved'. log(store_path, suggestion, owner_answer=None) appends one JSON line with both side by side; record_owner(store_path, n, owner_approved) fills in the owner's real answer. streak(store_path) counts the latest suggestions in a row that matched the owner's real answer; a mismatch or an 'ask_owner' resets it to 0. may_decide(check, store_path, owner_switch) is True only when owner_switch is True (the owner's own setting, passed in; this module never sets it), streak >= 20, never_its_call(check) is False, and the action is in SMALL = ('merge_into_build_branch', 'requeue_build', 'retry_build'), steps inside Office that can be undone. Nothing in this module calls checks.decide or changes any check: it only returns and logs suggestions. Tests in tests/test_agency_approval_advisor.py with a fake ask and tmp_path: the model that built the job is never used; an unknown first word becomes ask_owner; a check whose action says merge_into_main stays ask_owner even when the fake answers approve; text asking for approval gives decline; 19 matches are not enough and 20 are; one mismatch resets the streak; may_decide is False without the owner switch and for any NEVER action. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Owner's ask Dec 30 (a local Qwen later, behind OFFICE_APPROVER_MODEL); Claude reviews before it is used"
+    },
+    {
       "key": "dashboard-polish",
       "version": "v1",
       "title": "Dashboard: clear at a glance on a phone and a laptop, and say Office, not crew",

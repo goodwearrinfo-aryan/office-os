@@ -5,7 +5,7 @@ the state folder (checks, releases, runs, the audit log) is copied from a
 private dataset repo at start, and copied back after every decision and on
 a timer when something changed:
 
-  OFFICE_STATE_REPO   the dataset, e.g. aryan11142/office-os-state (made private if missing)
+  OFFICE_STATE_REPO   the dataset, e.g. your-name/office-os-state (made private if missing)
   HF_TOKEN            a Hugging Face token that can write to it
 
 Only data files go up (.json, .jsonl); lock and temp files stay behind. The

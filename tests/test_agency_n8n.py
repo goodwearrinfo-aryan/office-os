@@ -213,7 +213,7 @@ def test_security_review_finds_weak_settings():
 
 
 def test_setup_writes_a_safe_instance(tmp_path):
-    files = n8n.setup(tmp_path / "n8n", "1.95.3", "flows.goodwearr.in")
+    files = n8n.setup(tmp_path / "n8n", "1.95.3", "flows.example.in")
     compose = (tmp_path / "n8n" / "docker-compose.yml").read_text()
     env = (tmp_path / "n8n" / ".env").read_text()
     assert len(files) == 2 and "127.0.0.1:5678:5678" in compose and "n8nio/n8n:1.95.3" in compose

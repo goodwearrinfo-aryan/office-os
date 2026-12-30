@@ -132,7 +132,7 @@ its `run_jobs` endpoint, which sends notices of new checks (Telegram, Slack,
 email) and reads email answers. The Space stays the only writer of state.
 It needs, in this repo's Actions settings, a secret `HF_TOKEN` (a Hugging Face
 token that can read the Space) and a variable `SPACE_ID`
-(e.g. `aryan11142/office-os-dashboard`). Scheduled workflows run from the
+(e.g. `your-name/office-os-dashboard`). Scheduled workflows run from the
 default branch, so it starts once this is merged.
 
 ### On a phone

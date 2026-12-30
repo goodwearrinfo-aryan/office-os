@@ -152,13 +152,13 @@ def test_memory_on_the_page_confirm_correct_and_forget(office, live):  # noqa: F
                            {"owner_said": "That's right (on the Dost page)"}, headers=owner)
     assert status == 200 and json.loads(body)["source"] == "told"
     status, body, _ = call(base + f"/api/dost/memory/{city['id']}/correct", "POST",
-                           {"text": "Lives in Meerut", "owner_said": "Lives in Meerut"}, headers=owner)
-    assert status == 200 and json.loads(body)["text"] == "Lives in Meerut"
+                           {"text": "Lives in Pune", "owner_said": "Lives in Pune"}, headers=owner)
+    assert status == 200 and json.loads(body)["text"] == "Lives in Pune"
     status, body, _ = call(base + f"/api/dost/memory/{rule['id']}/forget", "POST",
                            {"owner_said": "Forget it (on the Dost page)"}, headers=owner)
     assert status == 200
     shown = json.loads(call(base + "/api/dost/memory")[1])
-    assert sorted(m["text"] for m in shown) == ["Likes aisle seats", "Lives in Meerut"]
+    assert sorted(m["text"] for m in shown) == ["Likes aisle seats", "Lives in Pune"]
     assert all(m["source"] == "told" for m in shown)
 
 

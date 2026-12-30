@@ -43,7 +43,7 @@ def test_telegram_and_slack_approvals(office):
 
 def mail(sender, auth, body, subject="Re: Check #1"):
     m = EmailMessage()
-    m["From"], m["To"], m["Subject"] = sender, "office@goodwearr.in", subject
+    m["From"], m["To"], m["Subject"] = sender, "office@example.in", subject
     if auth:
         m["Authentication-Results"] = auth
     m.set_content(body)
@@ -52,13 +52,13 @@ def mail(sender, auth, body, subject="Re: Check #1"):
 
 def test_email_approval_needs_proof(office):
     c = new_check(office)
-    em = approvers.Email(office, "aryan@goodwearr.in", "smtp.x", "imap.x", "office@goodwearr.in", "pw")
-    good = "mx.google.com; dkim=pass header.i=@goodwearr.in; spf=pass smtp.mailfrom=aryan@goodwearr.in"
-    assert em.handle_message(mail("aryan@goodwearr.in", None, f"yes {c['id']}"))["refused"]
-    assert em.handle_message(mail("aryan@goodwearr.in", "mx; dkim=pass header.i=@evil.com",
+    em = approvers.Email(office, "owner@example.in", "smtp.x", "imap.x", "office@example.in", "pw")
+    good = "mx.google.com; dkim=pass header.i=@example.in; spf=pass smtp.mailfrom=owner@example.in"
+    assert em.handle_message(mail("owner@example.in", None, f"yes {c['id']}"))["refused"]
+    assert em.handle_message(mail("owner@example.in", "mx; dkim=pass header.i=@evil.com",
                                   f"yes {c['id']}"))["refused"]
     assert em.handle_message(mail("someone@else.com", good, f"yes {c['id']}"))["refused"]
-    out = em.handle_message(mail("aryan@goodwearr.in", good,
+    out = em.handle_message(mail("owner@example.in", good,
                                  f"yes {c['id']} fine by me\n\nOn Tue, Office wrote:\n> Check #{c['id']}"))
     assert out["status"] == "approved"
     assert checks.get(office, c["id"])["owner_said"] == f"yes {c['id']} fine by me"

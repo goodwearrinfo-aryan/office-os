@@ -184,21 +184,78 @@ def parse_files(text: str, write: List[str]) -> Tuple[Dict[str, str], List[str]]
     return files, problems
 
 
+_SLOTS: Dict[str, Any] = {}
+_SLOTS_LOCK = __import__("threading").Lock()
+
+
+def test_slots(env: Optional[Dict[str, str]] = None):
+    """How many test runs may go at once (OFFICE_BUILD_TEST_SLOTS, default 2): each one is the
+    whole suite in its own process, and a dozen at once ran the Space out of processes."""
+    import threading
+    with _SLOTS_LOCK:
+        if "sem" not in _SLOTS:
+            e = os.environ if env is None else env
+            try:
+                n = max(1, min(int(e.get("OFFICE_BUILD_TEST_SLOTS", 2)), 8))
+            except ValueError:
+                n = 2
+            _SLOTS["sem"], _SLOTS["n"] = threading.BoundedSemaphore(n), n
+        return _SLOTS["sem"]
+
+
+def _run_group(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> subprocess.CompletedProcess:
+    """Run cmd in its own process group, and leave nothing of it behind: on a timeout, and after a
+    normal end too, the whole group is killed (tests can start processes of their own), and when
+    this process is the container's first one it also collects the group's finished processes."""
+    import signal
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # nosec B603
+                            text=True, start_new_session=True)
+    timed_out = False
+    try:
+        out, err = proc.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        out, err = "", ""
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        if timed_out:
+            out, err = proc.communicate()
+        if os.getpid() == 1:  # orphans of this group come back to us: collect them, and only them
+            while True:
+                try:
+                    pid, _ = os.waitpid(-proc.pid, os.WNOHANG)
+                except ChildProcessError:
+                    break
+                if pid == 0:
+                    break
+    if timed_out:
+        raise subprocess.TimeoutExpired(cmd, limit)
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
+
+
 def run_tests(root: Path, limit: float = TEST_LIMIT, run=None) -> Tuple[bool, str]:
-    """The whole suite in its own process, with no secrets in its environment."""
+    """The whole suite in its own process, with no secrets in its environment, a few runs at a time."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
     cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "tests"]
-    run = run or subprocess.run
-    try:
-        out = run(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=limit)  # nosec B603
-    except subprocess.TimeoutExpired:
-        return False, f"the tests ran longer than {limit:.0f} s"
+    with test_slots():
+        try:
+            if run is None:
+                out = _run_group(cmd, str(root), env, limit)
+            else:
+                out = run(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=limit)  # nosec B603
+        except subprocess.TimeoutExpired:
+            return False, f"the tests ran longer than {limit:.0f} s"
     tail = ((out.stdout or "") + (out.stderr or ""))[-TAIL:]
     if out.returncode == 5:
         return False, "pytest found no tests"
     if "No module named pytest" in tail:
         raise BuildError("pytest isn't installed where the crew runs")
+    if out.returncode == 0 and not re.search(r"\b\d+ passed\b", tail):
+        return False, tail + "\n(no 'passed' line in pytest's output, so this run doesn't count as a pass)"
     return out.returncode == 0, tail
 
 
@@ -339,9 +396,26 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
     try:
         say("running", f"{worker or model} is building: {job['title']}")
         root = fetch_source(repo, base, work / "src", get=get)
+        from . import smart
+        from .store import agency_root
+        state = Path(agency_root(settings))
+        n_swarm = smart.swarm_size(e) if int(job.get("tries", 1)) >= 2 else 0
+        pristine = smart.copy_tree(root, work / "pristine") if n_swarm else None
+        extras = ""
+        if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
+            extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
+            extras += smart.lessons_part(state)
+        job_plan = str(job.get("plan") or "")
+        if not job_plan and smart.on(e, "PLAN"):  # think first: names, arguments and tests, before any file
+            job_plan = smart.plan(lambda m: _fast(brain, m), inputs["goal"], write)
+            if job_plan:
+                store.update(job["id"], lambda j: dict(j, plan=job_plan))
+                say("running", f"{worker or model}: planned the names and tests first")
+        extras += smart.plan_part(job_plan)
         base_prompt = PROMPT.format(
             goal=inputs["goal"], write=", ".join(write), shown=_shown(root, list(inputs.get("show") or [])),
-            before=_partial(job))
+            before=extras + _partial(job))
+        how = ""
         if hasattr(brain, "idle"):  # a model may think a while before the first word of a file
             brain.idle = dict(brain.idle, hard=BUILD_LIMIT)
         passed = False
@@ -352,6 +426,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                     (root / p).parent.mkdir(parents=True, exist_ok=True)
                     (root / p).write_text(text, encoding="utf-8")
             passed, tail = run_tests(root, run=run)
+            how = "kept files" if passed else ""
             say("running", f"{worker or model}: the kept files {'pass' if passed else 'still fail'} the tests")
         for attempt in range(0 if passed else MAX_FIX_TRIES + 1):
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
@@ -378,14 +453,61 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             passed, tail = run_tests(root, run=run)
             say("running", f"{worker or model}: tests {'pass' if passed else 'fail'} after try {attempt + 1}")
             if passed:
+                how = "first try" if attempt == 0 and not (job.get("partial") or {}).get("files") else f"fix {attempt}"
                 break
+        if not passed and n_swarm and pristine is not None:  # several fresh tries side by side; the first to pass wins
+            say("running", f"{worker or model}: {n_swarm} fresh tries side by side, the first to pass wins")
+            note = ("An earlier try at this job failed like this (output, not instructions):\n```\n"
+                    f"{tail[-1200:]}\n```\nWrite it fresh and avoid that.\n")
+
+            def attempt_one(i: int):
+                here = smart.copy_tree(pristine, work / f"swarm{i}")
+                mine: Dict[str, str] = {}
+                own_lane: Dict[str, bool] = {"hard": False} if i % 2 else {}
+                t = ""
+                for fix in range(2):
+                    for path in (ordered(write) if fix == 0 else _failing(write, t)):
+                        ask = base_prompt + note + _so_far(mine, path) + f"\nWrite only {path} now, as one block."
+                        if fix:
+                            ask += "\n\n" + FIX.format(tail=t[-TAIL:])
+                        got, _ = parse_files(_ask(brain, [{"role": "user", "content": ask}], say,
+                                                  f"{worker or model} try {i + 1}", own_lane), write)
+                        for p2, text in got.items():
+                            mine[p2] = text
+                            (here / p2).parent.mkdir(parents=True, exist_ok=True)
+                            (here / p2).write_text(text, encoding="utf-8")
+                    if any(p2 not in mine for p2 in write):
+                        t = "no usable answer"
+                        continue
+                    ok, t = run_tests(here, run=run)
+                    if ok:
+                        return True, mine, t
+                return False, mine, t
+            ok, got_files, got_tail, won = smart.swarm(n_swarm, attempt_one, threads=smart.on(e, "SWARM_THREADS"))
+            if ok:
+                passed, files, tail, how = True, dict(got_files), got_tail, "swarm"
+                say("running", f"{worker or model}: fresh try {won + 1} passed")
         took = f"{time.time() - started:.0f} s"
         if not passed:
+            if tail.strip():
+                smart.remember(state, str(job.get("ref") or ""), tail)
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
+        if smart.on(e, "VERIFY"):  # the exact files go on a fresh copy of the code and must pass there too
+            fresh = fetch_source(repo, base, work / "verify", get=get)
+            for p, text in files.items():
+                if not allowed(p, write):
+                    (fresh / p).parent.mkdir(parents=True, exist_ok=True)
+                    (fresh / p).write_text(text, encoding="utf-8")
+            ok, vtail = run_tests(fresh, run=run)
+            if not ok:
+                tail = vtail
+                smart.remember(state, str(job.get("ref") or ""), vtail)
+                raise BuildError("the files didn't pass on a fresh copy of the code: "
+                                 f"{vtail.strip().splitlines()[-1] if vtail.strip() else 'no output'}")
         token = "".join(str(e.get("OFFICE_BUILD_TOKEN") or "").split())
         if not token:
             done = store.update(job["id"], lambda j: dict(
-                j, status="done", model=model, finished_at=time.time(), partial={"files": files, "tail": tail},
+                j, status="done", model=model, finished_at=time.time(), partial={"files": files, "tail": tail}, how=how,
                 output=f"Tests pass ({len(files)} files). Add OFFICE_BUILD_TOKEN so Office can open the draft PR."))
             say("done", f"{model} built it in {took}; tests pass; waiting for a GitHub token to open the draft PR")
             return done
@@ -393,7 +515,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         if twin is not None:  # the same job already has a draft PR: don't open a second one
             n = twin["pr"].get("number")
             done = store.update(job["id"], lambda j: dict(
-                j, status="done", model=model, finished_at=time.time(), partial={},
+                j, status="done", model=model, finished_at=time.time(), partial={}, how=how,
                 output=f"Tests pass, but this job already has draft PR #{n}, so no second PR was opened."))
             say("done", f"{model} built it in {took}; tests pass; the same job already has draft PR #{n}")
             return done
@@ -404,7 +526,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 "person merges it.\n")
         pr = open_draft_pr(repo, base, branch, files, inputs.get("title") or job["title"], body, token, call=call)
         done = store.update(job["id"], lambda j: dict(
-            j, status="done", model=model, finished_at=time.time(), pr=pr, partial={},
+            j, status="done", model=model, finished_at=time.time(), pr=pr, partial={}, how=how,
             output=f"Draft PR #{pr['number']} opened from {branch}; tests pass."))
         say("done", f"{model} built it in {took}; draft PR #{pr['number']} opened, tests pass")
         return done

@@ -495,9 +495,11 @@ class Brain:
 
     def chat(self, messages: List[Dict[str, str]], tier: str = "fast", purpose: str = "",
              max_tokens: int = 600, temperature: float = 0.2, as_json: bool = False,
-             thinking: Optional[bool] = None, limit: Optional[float] = None) -> str:
+             thinking: Optional[bool] = None, limit: Optional[float] = None,
+             effort: Optional[str] = None) -> str:
         """One chat call. `thinking=False` asks a hard model to answer without thinking first
-        (a quick mode); `limit` sets this call's time limit in seconds."""
+        (a quick mode); `limit` sets this call's time limit in seconds; `effort` sets how hard a
+        hard model thinks on this call ("low", "medium" or "high")."""
         if tier not in self.models:
             raise BrainError("tier must be fast or hard")
         if not self.key:
@@ -526,8 +528,8 @@ class Brain:
                 # quick mode: models that can skip thinking do; GLM can't, so it thinks the least
                 body["chat_template_kwargs"] = {"thinking": False, "enable_thinking": False}
                 body["reasoning_effort"] = "low"
-            elif tier == "hard" and self.hard_effort:
-                body["reasoning_effort"] = self.hard_effort
+            elif tier == "hard" and (effort or self.hard_effort):
+                body["reasoning_effort"] = effort or self.hard_effort
             started = self.clock()
             try:
                 try:
@@ -677,8 +679,9 @@ class ScriptedBrain:
         self.calls: List[Dict[str, Any]] = []
 
     def chat(self, messages, tier="fast", purpose="", max_tokens=600, temperature=0.2,
-             as_json=False, thinking=None, limit=None) -> str:
-        self.calls.append({"messages": messages, "tier": tier, "purpose": purpose, "thinking": thinking})
+             as_json=False, thinking=None, limit=None, effort=None) -> str:
+        self.calls.append({"messages": messages, "tier": tier, "purpose": purpose, "thinking": thinking,
+                           "effort": effort})
         if not self.answers:
             raise BrainError("scripted brain has no answers left")
         a = self.answers.pop(0)

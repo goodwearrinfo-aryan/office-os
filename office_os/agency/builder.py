@@ -339,7 +339,8 @@ def _fast(brain, messages: List[Dict[str, str]]) -> str:
     return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
 
 
-def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None) -> str:
+def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None,
+         effort: str = "", limit: float = 0) -> str:
     """The hard tier first; if it stays silent or fails, the fast tier writes the file instead.
 
     A hard call that fails costs minutes and one of the day's free calls, so after one
@@ -352,8 +353,9 @@ def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Di
     if lane.get("hard") is False:
         return _fast(brain, messages)
     try:
+        more = {"effort": effort} if effort else {}
         answer = brain.chat(messages, tier="hard", purpose="orchestra:build", max_tokens=BUILD_TOKENS,
-                            limit=BUILD_LIMIT)
+                            limit=limit or BUILD_LIMIT, **more)
         lane["hard"] = True
         return answer
     except BudgetExceeded:
@@ -401,23 +403,30 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         state = Path(agency_root(settings))
         n_swarm = smart.swarm_size(e) if int(job.get("tries", 1)) >= 2 else 0
         pristine = smart.copy_tree(root, work / "pristine") if n_swarm else None
+        from . import practice
+        kn = practice.knobs(state)  # what nightly practice found works best; {} means the built-ins
+        prompt_t, fix_t = kn.get("prompt") or PROMPT, kn.get("fix") or FIX
+        limit = int(kn.get("build_limit") or BUILD_LIMIT)
         extras = ""
         if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
             extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
             extras += smart.lessons_part(state)
         job_plan = str(job.get("plan") or "")
         if not job_plan and smart.on(e, "PLAN"):  # think first: names, arguments and tests, before any file
-            job_plan = smart.plan(lambda m: _fast(brain, m), inputs["goal"], write)
+            planner = ((lambda m: _ask(brain, m, say, worker or model, {}, kn.get("hard_effort", ""), limit))
+                       if kn.get("plan_tier") == "hard" else (lambda m: _fast(brain, m)))
+            job_plan = smart.plan(planner, inputs["goal"], write, kn.get("plan_prompt", ""),
+                                  str((job.get("partial") or {}).get("tail") or ""))
             if job_plan:
                 store.update(job["id"], lambda j: dict(j, plan=job_plan))
                 say("running", f"{worker or model}: planned the names and tests first")
         extras += smart.plan_part(job_plan)
-        base_prompt = PROMPT.format(
+        base_prompt = prompt_t.format(
             goal=inputs["goal"], write=", ".join(write), shown=_shown(root, list(inputs.get("show") or [])),
             before=extras + _partial(job))
         how = ""
         if hasattr(brain, "idle"):  # a model may think a while before the first word of a file
-            brain.idle = dict(brain.idle, hard=BUILD_LIMIT)
+            brain.idle = dict(brain.idle, hard=limit)
         passed = False
         lane: Dict[str, bool] = {}
         if write and all(p in files for p in write):  # files kept from an earlier try: test them first
@@ -433,8 +442,9 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
                 if attempt:
-                    ask += "\n\n" + FIX.format(tail=tail[-TAIL:])
-                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model, lane)
+                    ask += "\n\n" + fix_t.format(tail=tail[-TAIL:])
+                effort = kn.get("fix_effort" if attempt else "hard_effort", "")
+                answer = _ask(brain, [{"role": "user", "content": ask}], say, worker or model, lane, effort, limit)
                 got, problems = parse_files(answer, write)
                 if path not in got and len(write) and not got:
                     code = _only_code(answer)
@@ -469,9 +479,10 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                     for path in (ordered(write) if fix == 0 else _failing(write, t)):
                         ask = base_prompt + note + _so_far(mine, path) + f"\nWrite only {path} now, as one block."
                         if fix:
-                            ask += "\n\n" + FIX.format(tail=t[-TAIL:])
+                            ask += "\n\n" + fix_t.format(tail=t[-TAIL:])
                         got, _ = parse_files(_ask(brain, [{"role": "user", "content": ask}], say,
-                                                  f"{worker or model} try {i + 1}", own_lane), write)
+                                                  f"{worker or model} try {i + 1}", own_lane,
+                                                  kn.get("fix_effort", ""), limit), write)
                         for p2, text in got.items():
                             mine[p2] = text
                             (here / p2).parent.mkdir(parents=True, exist_ok=True)
@@ -535,7 +546,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         tries = int(job.get("tries", 1))
         hard_stop = isinstance(exc, BudgetExceeded) or "pytest isn't installed" in err
         if tries < MAX_TRIES and not hard_stop:
-            again = store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err,
+            again = store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err, plan="",
                                                            partial={"files": files, "tail": tail}))
             say("queued", f"{worker or model} stopped ({err}); handing the job and its partial work to the next worker")
             return again

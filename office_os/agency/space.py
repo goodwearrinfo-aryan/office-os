@@ -255,6 +255,14 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
                                                            purpose="autonomy:check", max_tokens=120))
             except Exception:  # nosec B110: a failed round of this never stops planning
                 pass
+            try:  # Office runs as a company: each team's goals at 9 am, the scorecard at 9 pm
+                from . import company, practice
+                pstate = practice.status(_agency_state(settings))
+                company.tick(settings, orchestra._jobs(settings).all(), autonomy.goals(settings),
+                             practice=_practice_numbers(pstate))
+                start_practice(settings, dict(e))
+            except Exception:  # nosec B110: a failed round of this never stops planning
+                pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds
                 from . import automerge
                 if autonomy.may(settings, "merge_into_build_branch", dict(e)):
@@ -268,6 +276,84 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
         _CREW["loop"] = loop
     loop.start()
     return loop
+
+
+def _agency_state(settings):
+    from .store import agency_root
+    return agency_root(settings)
+
+
+def _practice_numbers(pstate: Dict[str, Any]) -> Dict[str, int]:
+    hold = (pstate.get("score") or {}).get("holdout", "")
+    try:
+        passed, total = [int(x) for x in str(hold).split(" of ")]
+    except ValueError:
+        return {}
+    return {"passed_today": passed, "passed_yesterday": passed, "total": total}
+
+
+def start_practice(settings, env: Optional[Dict[str, str]] = None, now: Optional[float] = None):
+    """At night (India time), once: one practice round in its own thread, one job at a time,
+    so it takes a small share of the minute's model calls. Off with OFFICE_PRACTICE=off."""
+    import os
+    import shutil
+    import tempfile
+    import threading
+    import time as _time
+    from pathlib import Path
+    from . import autonomy, builder, orchestra, practice
+    e = dict(os.environ if env is None else env)
+    if str(e.get("OFFICE_PRACTICE", "on")).strip().lower() in ("off", "0", "false", "no"):
+        return None
+    state = Path(_agency_state(settings))
+    running = _CREW.get("practice")
+    if (running is not None and running.is_alive()) or not practice.due(state, now):
+        return None
+    if autonomy.frozen(settings):
+        return None
+
+    def go():
+        work = Path(tempfile.mkdtemp(prefix="office-practice-src-"))
+        try:
+            repo = e.get("OFFICE_BUILD_REPO") or builder.REPO
+            base = e.get("OFFICE_BUILD_BASE") or builder.BASE
+            root = builder.fetch_source(repo, base, work / "src")
+            brain = Brain(settings, env=e)
+            ask = lambda p: brain.chat([{"role": "user", "content": p}], tier="hard",  # noqa: E731
+                                       purpose="practice:reflect", max_tokens=2500)
+            report = practice.night(settings, brain, root, orchestra._jobs(settings).all(), ask=ask,
+                                    defaults={"prompt": builder.PROMPT, "fix": builder.FIX,
+                                              "plan_prompt": __import__("office_os.agency.smart", fromlist=["x"]).PLAN_PROMPT})
+            orchestra.log(settings, {"id": 0, "title": "practice", "kind": "practice"}, "done",
+                          f"Practice: {report.get('before')} of {report.get('of')} before; tried "
+                          f"{(report.get('tried') or {}).get('why', 'nothing')}; kept: {report.get('kept')}", "", "practice")
+        except Exception:  # nosec B110: practice never stops real builds
+            pass
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    t = threading.Thread(target=go, name="office-practice", daemon=True)
+    _CREW["practice"] = t
+    t.start()
+    return t
+
+
+def company_status(settings) -> Dict[str, Any]:
+    """For the app and Dost: teams, heads, workers, current jobs, handovers, today's goals and
+    scores, and the practice score."""
+    import time as _time
+    from . import company, orchestra, practice
+    jobs = orchestra._jobs(settings).all()
+    day_ago = _time.time() - 86400
+    workers = [str(j.get("worker")) for j in jobs if j.get("worker") and float(j.get("started_at") or 0) > day_ago]
+    out = company.status(settings, jobs, workers)
+    out["practice"] = practice.status(_agency_state(settings))
+    return out
+
+
+def set_team_goal(settings, team: str, number: float, by: str = "owner") -> Dict[str, Any]:
+    """The owner changes one team's number for today (from the app or through Dost)."""
+    from . import company
+    return company.set_goal(settings, team, number, by)
 
 
 def crew_running() -> bool:

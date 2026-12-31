@@ -16,6 +16,19 @@
       "first": true
     },
     {
+      "key": "app-pause-loads",
+      "version": "v1",
+      "first": true,
+      "title": "Pausing a team or a worker really works",
+      "write": [
+        "office_os/app_pause.py"
+      ],
+      "show": [
+        "tests/test_accept_control_parts.py"
+      ],
+      "goal": "office_os/app_pause.py can't be imported, because it asks for office_os.exceptions, which doesn't exist; its test is skipped when the import fails. Fix three things. (1) Delete that import; Python's own PermissionError and ValueError are the right ones. (2) Accept real names: workers are called things like \"Nemotron #1\", and isidentifier() refuses the space and the #. After \"team:\" or \"worker:\", take any name that isn't blank, is one line and has at most 80 characters. (3) may_work(path, worker, team) gets the worker's plain name with no \"worker:\" in front. It must say no when either team:<team> or worker:<worker> is paused; today it never looks at a paused worker. An unreadable file still means no. Done when test_pausing_one_team_or_one_worker runs, not skips, and passes, and the whole suite passes. Standard library only, Python 3.9 and newer, made-up data in tests, no keys or personal data, and say Office, never crew, in any text a person reads."
+    },
+    {
       "key": "basic-asks",
       "version": "v1",
       "title": "Basic Office: an agent asks, a person says yes or no",
@@ -86,6 +99,49 @@
       ],
       "goal": "Write office_os/basic/picture.py: svg(boards) -> str, one moving picture of the office that loops, a second per board. GitHub shows an SVG in a README as an image, so no scripts, links, outside fonts or foreignObject: only SMIL <animate> and <animateMotion>. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. ValueError for an empty list. Work in this order. 1) n = len(boards). Take groups and agents from boards[0]; every agent keeps one place: groups are columns 300 wide from x = 230, cards 270 by 110, 125 apart, from y = 90. 2) A helper steps(values) keeps only the changes: [(i, v)] where i is 0 or v differs from the one before. 3) A helper animate(attr, values) returns '' when steps has one entry, else '<animate attributeName=\"ATTR\" calcMode=\"discrete\" dur=\"Ns\" repeatCount=\"indefinite\" keyTimes=\"...\" values=\"...\"/>' with N = n, keyTimes i / n with 4 decimals and exactly as many values as keyTimes. 4) A card: a rounded <rect> whose stroke is animated between #6d95ff working, #ff6a5e waiting, #3a4154 idle and #ffd23f failed; the name as text; then for each of three lines (task, newest line, state word: Working, Needs you, Free, Failed) one <text> per different value, cut to 34 characters, with opacity 1 or 0 for the first board and animate('opacity', ['1' or '0' for each board]). 5) At the left a night-blue building (rect, door) with one <rect class=\"win\"> per agent, four across, its fill animated between #ffd98a working, #ff6a5e waiting, #1a1e2a idle and #ffd23f failed. 6) For each different handover, a small <circle> with animated opacity and an <animateMotion dur=\"Ns\" repeatCount=\"indefinite\" path=\"Mx y Lx y\" calcMode=\"linear\" keyPoints=\"0;0;1;1\" keyTimes=\"0;start;end;1\"/> between the two cards' middles, where start and end are the first board's number and the last one's plus 1, over n, end at most 1. When end is 1 use keyPoints 0;0;1 and three keyTimes. Around it all: <svg xmlns viewBox role=\"img\"> with <title>, <desc>, a #07080c background and the board's title as text; font-family system-ui, sans-serif. Pass every word through html.escape. When run as a script print svg of sample.board for seconds 0 to 59. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
+    },
+    {
+      "key": "backup-safe-branch",
+      "version": "v1",
+      "first": true,
+      "title": "Office's state backup never writes to the public default branch or leaks private data",
+      "write": [
+        "office_os/agency/backup.py",
+        "tests/test_agency_backup_safe.py"
+      ],
+      "show": [
+        "office_os/agency/backup.py"
+      ],
+      "goal": "office_os/agency/backup.py push() refuses only a branch named 'main', but this repo's default branch has another name and the repo is public. Change push(files, branch, call, default_branch='') so it refuses an empty branch, 'main', 'master', the given default_branch, and any branch that doesn't start with 'office-backup/'. Widen scrub() so it also hides email addresses, phone numbers (8+ digits with optional + and spaces), long tokens (20+ letters, digits, - or _ in a row), URLs with user:pass@, and amounts with ₹, $ or Rs. enabled() stays false unless OFFICE_BACKUP_BRANCH is set and starts with 'office-backup/'. Tests with a fake call: each refused branch raises, the call is never made for them, and each kind of private data is hidden. Standard library only, Python 3.9 and newer, made-up data in tests, no keys or personal data, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "owner-mind-reads-decisions",
+      "version": "v1",
+      "first": true,
+      "title": "Owner mind reads the decisions that decisions.py writes",
+      "write": [
+        "office_os/agency/owner_mind.py",
+        "tests/test_agency_owner_mind_reads.py"
+      ],
+      "show": [
+        "office_os/agency/decisions.py",
+        "office_os/agency/owner_mind.py"
+      ],
+      "goal": "office_os/agency/owner_mind.py reads decisions through Store(..., 'decisions'), which is decisions.json, while office_os/agency/decisions.py writes decisions.jsonl. Make owner_mind read through decisions.py's own read function (look at decisions.py for its name), so both use decisions.jsonl. Keep owner_mind's public functions and their results the same. A missing or unreadable file gives no decisions, not an error. Test: write two decisions with decisions.py into a tmp state folder, then owner_mind finds them. Standard library only, Python 3.9 and newer, made-up data in tests, no keys or personal data, and say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "swarm-frees-workers",
+      "version": "v1",
+      "first": true,
+      "title": "A worker is free again after its job ends",
+      "write": [
+        "office_os/agency/swarm.py",
+        "tests/test_agency_swarm_frees.py"
+      ],
+      "show": [
+        "office_os/agency/swarm.py"
+      ],
+      "goal": "office_os/agency/swarm.py adds a worker to self._busy in tick() and never removes it, so each worker runs one job and then stays busy for good. Free the worker when run() ends, whether it returns or raises (try/finally), using a lock around _busy since runs may be on threads. status() then shows the worker idle again. Tests with a fake run: after a job ends, tick() gives the same worker a second job; a run that raises still frees the worker. Standard library only, Python 3.9 and newer, made-up data in tests, no keys or personal data, and say Office, never crew, in any text a person reads."
     },
     {
       "key": "approvals-checklist",

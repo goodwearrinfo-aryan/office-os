@@ -105,6 +105,21 @@
       "first": true
     },
     {
+      "key": "pay-brain",
+      "version": "v1",
+      "first": true,
+      "title": "Payment check: stop or hold anything wrong before the owner's yes",
+      "write": [
+        "office_os/agency/pay_brain.py",
+        "tests/test_agency_pay_brain.py"
+      ],
+      "show": [
+        "office_os/agency/autonomy.py"
+      ],
+      "goal": "Write office_os/agency/pay_brain.py: it checks every payment request before the owner sees it. It never moves money: the best it can say is 'ready for the owner's yes'. Use _read and _write from .autonomy (import inside functions) for payments-checked.json in the private state folder. A request is a dict {id, kind: 'charge', 'refund' or 'spend', amount (whole number, in paise), currency, customer, invoice, mode: 'test' or 'live', at}. An invoice is {id, customer, amount, currency, paid (paise already paid), status}. check(settings, request, invoices, now=None) -> {verdict: 'ready', 'hold' or 'stop', reasons: [plain sentences]}. The rules are code, no model decides. stop: a missing or badly typed field, an amount that is a bool, zero, negative or not whole, an unknown kind or mode, a kind 'spend' (Office spends nothing), an id checked before with different details, or a refund larger than what was paid. hold: no matching invoice, another customer or currency than the invoice, a charge above what is still due, an invoice already paid or cancelled, the same customer and amount within 10 minutes, or an amount above the owner's limit. ready: everything matches. All reasons are listed, not only the first, and stop wins over hold. A live request that is ready always adds 'Real money: waits for your yes'. The same id with the same details gives the same answer again and isn't counted as a repeat. set_limit(settings, amount, by) and limit(settings): only by='owner', else PermissionError; with no limit saved every live request is a hold. may_go(settings, request, owner_yes) -> bool: True only for test mode with verdict ready, or live mode with verdict ready and owner_yes equal to the string 'yes:<id>:<amount>' for this very request, used once; a second use is False. Any error is False, never True. line(result) -> one plain sentence for the Approvals list, under 30 words, with the amount in rupees. Keep only ids, amounts, times and verdicts; no name, card, phone, mail or key is stored, and a request holding a field that looks like a card or key is a stop. tests/test_agency_pay_brain.py covers every rule once, the reuse of a yes, a yes for another amount, a file that can't be read, and that nothing in the module opens the network. Standard library only, Python 3.9, short functions with a one-line docstring, every outside call passed in, made-up data in tests, no key, personal data or real price in the repo, and say Office, never crew.",
+      "note": "Dec 31 call 'We use both.': advises only; no prices or free/paid split in defaults; the owner's rule is saved later in his own words"
+    },
+    {
       "key": "goal-swarm",
       "version": "v2",
       "first": true,
@@ -251,6 +266,21 @@
       ],
       "goal": "Add office_os/agency/rollback.py: the owner presses once and the live Office goes back to the last version that passed; nothing happens without that press. Versions live in the private state as versions.json: record(settings, commit, tests_passed, tests_failed, now) adds {commit, at, passed, failed} for each start, newest last, keeping 50. commit is 7 to 40 lower-case hex characters, else ValueError. advice(settings) -> {now, back_to, why} or {}: back_to is the newest earlier version with failed == 0 that differs from now; why is one plain sentence. ask(settings, now) -> a request {id, back_to, asked_at, state: 'waiting'} kept in rollback.json, or ValueError 'Nothing to go back to'. press(settings, id, by, now): only by == 'owner' and only a waiting request no older than 15 minutes; it sets state 'pressed' and returns it; anything else raises PermissionError or ValueError with a plain reason. pending(settings) -> the pressed request not yet done, or None: the start-up code reads this and pins back_to; it is never acted on here. done(settings, id, ok, now) marks it 'done' or 'failed'. Nothing here runs git, touches the network or deletes a version. tool(settings) -> {id: 'rollback', name: 'Go back', line, rows} for the app: the current version, the one it would go back to, and the request's state. Tests with tmp state: record and the 50 limit; a bad commit refused; advice skips failed versions and the current one; ask without a good version refused; press by another name refused; an old request refused; pending after press; done; no request means pending is None. Standard library only, Python 3.9 and newer, made-up data in tests, no network in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
       "note": "Dec 31 call, item 13: rollback-advice only advises. The press is the owner's; the Space start-up reads pending() once this passes"
+    },
+    {
+      "key": "plan-brain",
+      "version": "v1",
+      "first": true,
+      "title": "Free or paid: Office suggests a plan for each feature, the owner decides",
+      "write": [
+        "office_os/agency/plan_brain.py",
+        "tests/test_agency_plan_brain.py"
+      ],
+      "show": [
+        "office_os/agency/autonomy.py"
+      ],
+      "goal": "Write office_os/agency/plan_brain.py: it suggests which of Office's features should be free and which paid, and the owner decides. It changes no access and no licence. Use _read and _write from .autonomy (import inside functions) for free-or-paid.json in the private state folder. set_rule(settings, text): saves the owner's own words of who uses Office free and who pays, 500 characters at most; rule(settings) returns them or ''. suggest(settings, features, ask) -> list: features is a list of {key, title, what}; ask is a callable (prompt) -> text, a free model. The prompt gives the owner's rule first, then the features, and asks for a JSON list of {key, plan, why, risk}: plan is 'free' or 'paid', why is one plain sentence of at most 25 words, risk says what is lost if the choice is wrong. These are always free, whatever the model says, each with its fixed reason: anything whose key or title is about safety, undo, the kill switch, approvals for one person, exporting or deleting your own data, and the demo. Nobody pays to stay safe or to leave. An unknown key, a plan that is neither word, or a feature the answer left out becomes plan 'ask' with why 'Not sure, please choose'. An answer that is no JSON, or an ask that raises, gives 'ask' for all and never an exception. With no rule saved, everything outside the always-free list is 'ask'. decide(settings, key, plan, by): only by='owner' is accepted, else PermissionError; it saves the choice and the time. A saved choice always wins over a new suggestion, and suggest never asks about it again. plan_of(settings, key) -> 'free', 'paid' or 'undecided'; only the owner's decisions and the always-free list count, a suggestion never does. page(settings) -> Markdown in three short parts, Free, Paid and Waiting for you, with an empty-state line each. tests/test_agency_plan_brain.py covers each of these, among them a model that says the kill switch is paid, a broken answer, a choice by someone else, and a choice that stays after a new suggestion. Standard library only, Python 3.9, short functions with a one-line docstring, every outside call passed in, made-up data in tests, no key, personal data or real price in the repo, and say Office, never crew.",
+      "note": "Dec 31 call 'We use both.': advises only; no prices or free/paid split in defaults; the owner's rule is saved later in his own words"
     },
     {
       "key": "approvals-checklist",

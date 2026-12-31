@@ -294,8 +294,9 @@ def test_builds_that_passed_before_the_token_go_back_to_open_their_pr(office):
 def test_jobs_marked_first_in_the_job_file_jump_the_queue(office):
     plan = [{"key": f"k{i}", "title": f"Job {i}", "goal": "g", "write": [f"office_os/agency/k{i}.py"]} for i in range(3)]
     builder.seed(office, plan)
-    builder.seed(office, [dict(plan[0]), dict(plan[2], first=True)])  # k2 already queued: now marked first
-    builder.seed(office, [{"key": "new", "title": "New", "goal": "g", "write": ["office_os/agency/new.py"], "first": True}])
+    # the next read of the jobs file: k2 (already queued) is now marked first, then a new first job after it
+    builder.seed(office, [dict(plan[0]), dict(plan[2], first=True),
+                          {"key": "new", "title": "New", "goal": "g", "write": ["office_os/agency/new.py"], "first": True}])
     order = []
     while True:
         j = orchestra.claim(office, "w", lanes=("hard", "fast"))

@@ -17,3 +17,14 @@ def test_a_goal_over_the_limit_is_refused_not_cut():
     assert not builder._ok_job(job)
     job["goal"] = "x" * builder.MAX_GOAL
     assert builder._ok_job(job)
+
+
+def test_first_jobs_are_claimed_in_the_jobs_files_order(office):
+    from office_os.agency import orchestra
+    s = office
+    old = orchestra.add(s, "build", "old first job", {"goal": "g"}, ref="build:old:v1")
+    orchestra._jobs(s).update(old["id"], lambda x: dict(x, first=True, rank=5))
+    new = orchestra.add(s, "build", "next in the file", {"goal": "g"}, ref="build:new:v1")
+    orchestra._jobs(s).update(new["id"], lambda x: dict(x, first=True, rank=0))
+    got = orchestra.claim(s, "w", (orchestra.lane(new),))
+    assert got["id"] == new["id"]

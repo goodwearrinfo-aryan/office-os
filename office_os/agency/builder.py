@@ -919,7 +919,7 @@ def seed(settings, plan: Optional[List[Dict[str, Any]]] = None, version: str = "
     """Queue the build plan once. A job that is queued, running or done isn't queued again."""
     from . import orchestra
     made = []
-    for b in plan or PLAN:
+    for rank, b in enumerate(plan or PLAN):
         if not _ok_job(b):
             continue
         j = orchestra.add(settings, "build", str(b["title"])[:120],
@@ -929,12 +929,12 @@ def seed(settings, plan: Optional[List[Dict[str, Any]]] = None, version: str = "
                           ref=f"build:{b['key']}:{b.get('version') or version}")
         if j:
             made.append(j)
-        if b.get("first") is True:  # the owner wants this one ahead of the rest of the queue
-            ref = f"build:{b['key']}:{b.get('version') or version}"
+        if b.get("first") is True:  # the owner wants this one ahead of the rest of the queue,
+            ref = f"build:{b['key']}:{b.get('version') or version}"  # in the jobs file's order
             store = orchestra._jobs(settings)
             for q in store.all():
-                if q.get("ref") == ref and q["status"] == "queued" and not q.get("first"):
-                    store.update(q["id"], lambda x: dict(x, first=True))
+                if q.get("ref") == ref and q["status"] == "queued" and (not q.get("first") or q.get("rank") != rank):
+                    store.update(q["id"], lambda x, r=rank: dict(x, first=True, rank=r))
     return made
 
 

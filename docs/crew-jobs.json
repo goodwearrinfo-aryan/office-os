@@ -2,17 +2,17 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
-      "key": "basic-sample",
-      "version": "v2",
-      "title": "Basic Office: the sample office a stranger sees first",
+      "key": "basic-asks",
+      "version": "v1",
+      "title": "Basic Office: an agent asks, a person says yes or no",
       "write": [
-        "office_os/basic/sample.py"
+        "office_os/basic/asks.py"
       ],
       "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_sample.py"
+        "tests/test_accept_basic_asks.py",
+        "docs/basic-office.md"
       ],
-      "goal": "Write office_os/basic/sample.py: board(at) -> dict, the made-up office a stranger sees first. A pure function of the second at; it repeats every 60 seconds; at in the answer is the at that was asked for. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. Build it by rule, not by hand, so the numbers come out right. At the top: LOOP = 60, SLOT = 10, and AGENTS, a list of 8 tuples (id, name, group, six tasks): ada Ada, cy Cy and ed Ed in Research; ben Ben and flo Flo in Writing; di Di, gus Gus and ivy Ivy in Checks. PATTERN = ('working', 'working', 'waiting', 'idle', 'working', 'failed'). With s = at % 60, agent number n is in state PATTERN[(int(s // 10) + n) % 6]; this gives at least two working at every second and shows every state. since is at - s % 10. A working agent's lines are the last 4 of 'Step k of 10: <what it does>' for k from 1 to int(s % 10) + 1, so something moves every second. idle has task ''; waiting has a short question that needs a person, such as 'Publish the page?'; failed has the line 'The page did not load. Trying again soon'. In all other cases question is ''. Handovers: a constant table of four rows (second it starts, from id, to id, task), such as (4, 'ada', 'ben', 'Hosting prices'), always between two different groups; a row is in handovers while start <= s < start + 4. log: for each handover row that has started in this minute, newest first, at most 8, {'at': at - (s - start), 'text': 'Ada handed Hosting prices to Ben'}. Groups come in the order Research, Writing, Checks. Tasks are things anyone understands: compare hosting prices, read five sources, draft the guide, check the links. No real people, companies, products, money or web addresses. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
+      "goal": "Write office_os/basic/asks.py: the approvals of Basic Office. An agent asks a question and stops until a person says yes or no. FILE = 'asks.jsonl' in the same folder as events.jsonl, one JSON object per line, only ever added to: a question {id, agent, question, group, at} or an answer {id, yes, at}. ask(folder, agent, question, group='Your agents', now=None) -> id (uuid4 hex, 12 characters); it also calls events.add with state waiting and the question. waiting(folder) lists the unanswered ones, oldest first, as {id, agent, question, at}. answered(folder, id) is True, False or None. answer(folder, id, yes, now=None): yes must be a real bool, else ValueError; KeyError for an id nobody asked; ValueError when it was answered before; then events.add with state working and the line 'You said yes' or 'You said no'. wait(folder, id, timeout=None, sleep=time.sleep, clock=time.monotonic) looks every half second and returns the answer, or None when the time is up. No answer, a broken line or an error is never a yes. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. The first answer in the file counts, whatever comes later. Hold one threading.Lock while adding. Questions are put on one line, keys in them (sk-, ghp_, hf_, nvapi-) become [hidden], and they are cut to 200 characters; an empty one is a ValueError. Skip lines that aren't a JSON object. Import events inside the functions: from . import events. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
     },
     {
@@ -27,20 +27,6 @@
         "tests/test_accept_control_parts.py"
       ],
       "goal": "office_os/app_pause.py can't be imported, because it asks for office_os.exceptions, which doesn't exist; its test is skipped when the import fails. Fix three things. (1) Delete that import; Python's own PermissionError and ValueError are the right ones. (2) Accept real names: workers are called things like \"Nemotron #1\", and isidentifier() refuses the space and the #. After \"team:\" or \"worker:\", take any name that isn't blank, is one line and has at most 80 characters. (3) may_work(path, worker, team) gets the worker's plain name with no \"worker:\" in front. It must say no when either team:<team> or worker:<worker> is paused; today it never looks at a paused worker. An unreadable file still means no. Done when test_pausing_one_team_or_one_worker runs, not skips, and passes, and the whole suite passes. Standard library only, Python 3.9 and newer, made-up data in tests, no keys or personal data, and say Office, never crew, in any text a person reads."
-    },
-    {
-      "key": "basic-asks",
-      "version": "v1",
-      "title": "Basic Office: an agent asks, a person says yes or no",
-      "write": [
-        "office_os/basic/asks.py"
-      ],
-      "show": [
-        "tests/test_accept_basic_asks.py",
-        "docs/basic-office.md"
-      ],
-      "goal": "Write office_os/basic/asks.py: the approvals of Basic Office. An agent asks a question and stops until a person says yes or no. FILE = 'asks.jsonl' in the same folder as events.jsonl, one JSON object per line, only ever added to: a question {id, agent, question, group, at} or an answer {id, yes, at}. ask(folder, agent, question, group='Your agents', now=None) -> id (uuid4 hex, 12 characters); it also calls events.add with state waiting and the question. waiting(folder) lists the unanswered ones, oldest first, as {id, agent, question, at}. answered(folder, id) is True, False or None. answer(folder, id, yes, now=None): yes must be a real bool, else ValueError; KeyError for an id nobody asked; ValueError when it was answered before; then events.add with state working and the line 'You said yes' or 'You said no'. wait(folder, id, timeout=None, sleep=time.sleep, clock=time.monotonic) looks every half second and returns the answer, or None when the time is up. No answer, a broken line or an error is never a yes. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. The first answer in the file counts, whatever comes later. Hold one threading.Lock while adding. Questions are put on one line, keys in them (sk-, ghp_, hf_, nvapi-) become [hidden], and they are cut to 200 characters; an empty one is a ValueError. Skip lines that aren't a JSON object. Import events inside the functions: from . import events. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
     },
     {
       "key": "basic-answer-server",

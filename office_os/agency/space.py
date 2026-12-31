@@ -270,6 +270,8 @@ def start_crew(settings, after=None, env: Optional[Dict[str, str]] = None):
                              practice=_practice_numbers(pstate))
                 start_practice(settings, dict(e))
                 start_repo_check(settings, dict(e))
+                from . import gemini_check  # once per key: does the Gemini key work? one word kept
+                gemini_check.check(settings, dict(e))
             except Exception:  # nosec B110: a failed round of this never stops planning
                 pass
             try:  # Office merges its own workers' PRs only when every rule in automerge holds

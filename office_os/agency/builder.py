@@ -497,6 +497,10 @@ def _failing(write: List[str], tail: str) -> List[str]:
     A test that imports or calls a name the module doesn't have is the test's fault, so only
     the tests are rewritten; any other failure may be in either, so every file is."""
     t = tail or ""
+    if "doesn't import, so no test could load it" in t:  # the module itself is broken
+        mods = [p for p in write if not _is_test(p)]
+        if mods:
+            return ordered(mods)
     if "cannot import name" in t or "NameError" in t or "has no attribute" in t and "module" in t:
         tests = [p for p in write if _is_test(p)]
         if tests:
@@ -520,11 +524,34 @@ def quick_paths(root: Path, write: List[str], show: List[str], failed: List[str]
     return out
 
 
+def import_check(root: Path, write: List[str], limit: float = 120) -> Tuple[bool, str]:
+    """Every written module under office_os/ imports in a fresh process; on a failure, the
+    traceback's end, so the next fix sees the real error and not pytest's '1 error'."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
+           "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    for p in write:
+        if p.endswith(".py") and p.startswith("office_os/") and not _is_test(p) and (Path(root) / p).is_file():
+            mod = p[:-3].replace("/", ".")
+            mod = mod[: -len(".__init__")] if mod.endswith(".__init__") else mod
+            try:
+                out = subprocess.run([sys.executable, "-c", f"import {mod}"], cwd=str(root), env=env,  # nosec B603
+                                     capture_output=True, text=True, timeout=limit)
+            except subprocess.TimeoutExpired:
+                return False, f"{p} took longer than {limit:.0f} s to import"
+            if out.returncode != 0:
+                err = ((out.stderr or "") + (out.stdout or "")).strip()[-1500:]
+                return False, f"{p} doesn't import, so no test could load it:\n{err}"
+    return True, ""
+
+
 def check_tests(root: Path, env, write: List[str], show: List[str], failed: List[str], run=None) -> Tuple[bool, str]:
     """With OFFICE_BUILD_QUICK on, the job's own tests (and last time's failing files) run first,
     and a failure there goes straight back to the model with that short, focused output.
     A pass there still needs the whole suite, so nothing is looser; only the wait is shorter."""
     from . import smart
+    ok, why = import_check(root, write)
+    if not ok:
+        return False, why
     quick = quick_paths(root, write, show, failed) if smart.on(env, "QUICK") else []
     if quick:
         ok, tail = run_tests(root, run=run, paths=quick, stop_first=False)
@@ -573,7 +600,10 @@ def fail_note(tail: str) -> Dict[str, Any]:
     """What a failed build keeps: the failing tests' names and one short error line, scrubbed."""
     lines = (tail or "").splitlines()
     tests = [ln.split(" - ")[0].split(" ", 1)[1].strip()[:160] for ln in lines if ln.startswith(("FAILED ", "ERROR "))][:8]
-    errs = [ln.strip() for ln in lines if ln.startswith("E ") or "Error" in ln or "error" in ln]
+    summary = re.compile(r"^=*\s*(\d+ (passed|failed|skipped|errors?|xfailed|xpassed|warnings?|deselected)\b|!+ |"
+                         r"Interrupted:|ERROR |FAILED )")
+    real = [ln.strip() for ln in lines if ln.startswith("E ") and ln.strip() != "E"]
+    errs = real or [ln.strip() for ln in lines if ("Error" in ln or "error" in ln) and not summary.search(ln.strip())]
     err = errs[-1] if errs else (lines[-1].strip() if lines else "")
     return {"tests": [_SCRUB.sub("[hidden]", t) for t in tests], "error": _SCRUB.sub("[hidden]", err)[:240]}
 

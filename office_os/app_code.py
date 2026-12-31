@@ -1,4 +1,7 @@
 """Desk shows a working copy of the public Office files."""
+
+from __future__ import annotations
+
 from pathlib import Path
 import json
 

@@ -38,3 +38,11 @@ def test_own_tests_that_all_skip_fail(tmp_path):
                                           "def test_x():\n    pass\n"})
     ok, why = builder.own_check(tmp_path, ["office_os/fine.py", "tests/test_fine.py"])
     assert not ok and "didn't run and pass" in why
+
+
+def test_a_failed_build_keeps_test_names_and_one_scrubbed_line():
+    tail = ("....F\nE   AssertionError: key nvapi-" + "a" * 20 + " for me@x.org\n"
+            "FAILED tests/test_x.py::test_one - AssertionError: boom\nERROR tests/test_y.py - ImportError\n1 failed, 4 passed")
+    note = builder.fail_note(tail)
+    assert note["tests"] == ["tests/test_x.py::test_one", "tests/test_y.py"]
+    assert "nvapi" not in note["error"] and "me@x.org" not in note["error"] and len(note["error"]) <= 240

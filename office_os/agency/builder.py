@@ -511,7 +511,22 @@ def _only_code(answer: str) -> str:
 
 
 def _fast(brain, messages: List[Dict[str, str]]) -> str:
-    return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
+    # a whole file takes the fast model as long as the hard one; its 60 s default ended a quarter of builds
+    return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS,
+                      limit=BUILD_LIMIT)
+
+
+_SCRUB = re.compile(r"(sk-[A-Za-z0-9_\-]+|ghp_[A-Za-z0-9]+|hf_[A-Za-z0-9]+|nvapi-[A-Za-z0-9_\-]+|AIza[A-Za-z0-9_\-]+|"
+                    r"AKIA[A-Z0-9]{8,}|rzp_[A-Za-z0-9_]+|Bearer\s+\S+|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{10,}\b)")
+
+
+def fail_note(tail: str) -> Dict[str, Any]:
+    """What a failed build keeps: the failing tests' names and one short error line, scrubbed."""
+    lines = (tail or "").splitlines()
+    tests = [ln.split(" - ")[0].split(" ", 1)[1].strip()[:160] for ln in lines if ln.startswith(("FAILED ", "ERROR "))][:8]
+    errs = [ln.strip() for ln in lines if ln.startswith("E ") or "Error" in ln or "error" in ln]
+    err = errs[-1] if errs else (lines[-1].strip() if lines else "")
+    return {"tests": [_SCRUB.sub("[hidden]", t) for t in tests], "error": _SCRUB.sub("[hidden]", err)[:240]}
 
 
 def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None,
@@ -677,6 +692,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         if not passed:
             if tail.strip():
                 smart.remember(state, str(job.get("ref") or ""), tail)
+            store.update(job["id"], lambda j, n=fail_note(tail): dict(j, failed_tests=n))
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
         for p, text in files.items():  # the winning files, whichever try wrote them
             if not allowed(p, write):
@@ -685,6 +701,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         own_ok, own_tail = own_check(root, write)
         if not own_ok:  # a suite that passes because the job's own tests were skipped is no pass
             smart.remember(state, str(job.get("ref") or ""), own_tail)
+            store.update(job["id"], lambda j, n=fail_note(own_tail): dict(j, failed_tests=n))
             raise BuildError(own_tail.strip().splitlines()[-1] if own_tail.strip() else "the job's own files didn't check out")
         hidden: Dict[str, Any] = {}
         mode = smart.setting(e, "HIDDEN")
@@ -706,6 +723,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if not ok:
                 tail = vtail
                 smart.remember(state, str(job.get("ref") or ""), vtail)
+                store.update(job["id"], lambda j, n=fail_note(vtail): dict(j, failed_tests=n))
                 raise BuildError("the files didn't pass on a fresh copy of the code: "
                                  f"{vtail.strip().splitlines()[-1] if vtail.strip() else 'no output'}")
         token = "".join(str(e.get("OFFICE_BUILD_TOKEN") or "").split())

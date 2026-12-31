@@ -905,9 +905,13 @@ PLAN: List[Dict[str, Any]] = [
 JOBS_FILE = "docs/crew-jobs.json"  # more build jobs, read from the base branch every planning round
 
 
+MAX_GOAL = 4000  # a longer goal is refused, not cut, so no test instruction at its end is lost
+
+
 def _ok_job(b: Dict[str, Any]) -> bool:
     write = b.get("write") or []
-    return bool(isinstance(b.get("key"), str) and b.get("goal") and b.get("title") and write
+    return bool(isinstance(b.get("key"), str) and b.get("goal") and len(str(b["goal"])) <= MAX_GOAL
+                and b.get("title") and write
                 and len(write) <= MAX_FILES and all(not allowed(p, write) for p in write))
 
 
@@ -919,7 +923,7 @@ def seed(settings, plan: Optional[List[Dict[str, Any]]] = None, version: str = "
         if not _ok_job(b):
             continue
         j = orchestra.add(settings, "build", str(b["title"])[:120],
-                          {"goal": str(b["goal"])[:4000], "write": list(b["write"]),
+                          {"goal": str(b["goal"]), "write": list(b["write"]),
                            "show": [p for p in b.get("show") or [] if not allowed(p, [])][:4],
                            "title": str(b["title"])[:120], "branch": b["key"]},
                           ref=f"build:{b['key']}:{b.get('version') or version}")

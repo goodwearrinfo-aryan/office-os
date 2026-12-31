@@ -29,8 +29,8 @@ def test_the_first_screen_shows_and_starts():
 def test_what_a_reader_needs_is_there_and_nothing_private():
     t = read("README.md")
     heads = re.findall(r"^## (.+)$", t, re.M)
-    assert heads == ["Try it", "Watch your own agents", "What you see", "Free and paid", "What it never does", "Help build it", "Licence"]
-    for need in ("[LICENCE LINE]", "[TRY IT LINK]", 'watch "Scout" -- python3 my_agent.py', "claude-code", "docs/REFERENCE.md", "CONTRIBUTING.md", "Python 3.9"):
+    assert heads == ["Try it", "Watch your own agents", "Say yes or no", "What you see", "Free and paid", "What it never does", "Help build it", "Licence"]
+    for need in ("[LICENCE LINE]", "[TRY IT LINK]", 'python3 office.pyz watch "Scout" -- python3 my_agent.py', 'python3 office.pyz ask "Scout"', "claude-code", "docs/REFERENCE.md", "CONTRIBUTING.md", "Python 3.9"):
         assert need in t, need
     assert not PRIVATE.search(t) and not HYPE.search(t) and "—" not in t
     assert len(t.split()) <= 650 and max(len(x) for x in t.splitlines()) <= 400

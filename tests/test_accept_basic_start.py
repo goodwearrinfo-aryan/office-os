@@ -27,7 +27,7 @@ def world(monkeypatch, tmp_path):
     import office_os.basic as pkg
     log, busy = [], set()
 
-    def make(board, port=0, read=None):
+    def make(board, port=0, read=None, answer=None):
         if port in busy:
             raise OSError("in use")
         log.append(("board", board(), port))
@@ -65,7 +65,7 @@ def test_a_busy_port_and_no_browser(world):
 
 
 def test_your_own_agents(world):
-    assert go("mine")[0] == 0 and world.log[0][1] == {"title": "Your agents", "folder": world.home}
+    assert go("mine")[0] == 0 and {k: v for k, v in world.log[0][1].items() if k != "asks"} == {"title": "Your agents", "folder": world.home}
     world.log.clear()
     assert go("watch", "Scout", "--", "python3", "bot.py", "--port", "9")[0] == 5
     assert world.log == [("watch", world.home, "Scout", ["python3", "bot.py", "--port", "9"])]

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 DIR = Path(__file__).resolve().parents[1] / "office_os" / "basic"
-PARTS = ("__main__.py", "sample.py", "events.py", "watch.py", "terminal.py", "claude_code.py", "server.py", "page.html", "view.js", "draw.js", "pack.py")
+PARTS = ("__main__.py", "sample.py", "events.py", "asks.py", "watch.py", "terminal.py", "claude_code.py", "server.py", "page.html", "view.js", "draw.js", "pack.py")
 if not all((DIR / p).exists() for p in PARTS):
     pytest.skip("not every part of Basic Office is in yet", allow_module_level=True)
 
@@ -45,4 +45,7 @@ def test_a_stranger_sees_a_live_office(tmp_path):
     run = subprocess.run([sys.executable, str(f), "watch", "Scout", "--", sys.executable, "-c", "print('hi')"],
                          cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=30)
     assert run.returncode == 0 and "hi" in run.stdout
+    ask = subprocess.run([sys.executable, str(f), "ask", "Scout", "Go?", "--timeout", "1"], cwd=str(tmp_path), env=env,
+                         capture_output=True, text=True, timeout=30)
+    assert ask.returncode == 3, "nobody answered, so it's never a yes: " + ask.stderr
     assert [x.name for x in tmp_path.iterdir() if x.name.startswith(".office")] == [".office-basic"]

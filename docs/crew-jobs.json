@@ -46,7 +46,7 @@
     },
     {
       "key": "basic-sample",
-      "version": "v1",
+      "version": "v2",
       "title": "Basic Office: the sample office a stranger sees first",
       "write": [
         "office_os/basic/sample.py"
@@ -55,125 +55,70 @@
         "docs/basic-office.md",
         "tests/test_accept_basic_sample.py"
       ],
-      "goal": "Write office_os/basic/sample.py: board(at) -> dict, the made-up office that runs the moment someone starts Office for the first time. It is a pure function of the second: the same at gives the same board, and the story repeats every 60 seconds. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. Make it a small story people understand without any help: three groups (Research, Writing, Checks) with 8 agents that have short friendly first names. They take a topic from finding sources, to a draft, to a check, and one agent asks a person before the page is published. Write the story as a plain table at the top of the file: for each agent, rows of (start second, state, task, question, list of lines), and work out the board from the table, so a newcomer can edit the story without touching the code. Something visible changes at least every 3 seconds; the agents don't all change in the same second; at second 0 at least three are working, so the first picture is alive. One agent fails once and recovers. At least three handovers in the minute, each shown for 4 seconds, each between two different groups. The log is worked out from the same table. Lines read like real progress ('Read 3 of 5 sources'), never like filler. No real people, companies, products, money or links. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
+      "goal": "Write office_os/basic/sample.py: board(at) -> dict, the made-up office a stranger sees first. A pure function of the second at; it repeats every 60 seconds; at in the answer is the at that was asked for. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. Build it by rule, not by hand, so the numbers come out right. At the top: LOOP = 60, SLOT = 10, and AGENTS, a list of 8 tuples (id, name, group, six tasks): ada Ada, cy Cy and ed Ed in Research; ben Ben and flo Flo in Writing; di Di, gus Gus and ivy Ivy in Checks. PATTERN = ('working', 'working', 'waiting', 'idle', 'working', 'failed'). With s = at % 60, agent number n is in state PATTERN[(int(s // 10) + n) % 6]; this gives at least two working at every second and shows every state. since is at - s % 10. A working agent's lines are the last 4 of 'Step k of 10: <what it does>' for k from 1 to int(s % 10) + 1, so something moves every second. idle has task ''; waiting has a short question that needs a person, such as 'Publish the page?'; failed has the line 'The page did not load. Trying again soon'. In all other cases question is ''. Handovers: a constant table of four rows (second it starts, from id, to id, task), such as (4, 'ada', 'ben', 'Hosting prices'), always between two different groups; a row is in handovers while start <= s < start + 4. log: for each handover row that has started in this minute, newest first, at most 8, {'at': at - (s - start), 'text': 'Ada handed Hosting prices to Ben'}. Groups come in the order Research, Writing, Checks. Tasks are things anyone understands: compare hosting prices, read five sources, draft the guide, check the links. No real people, companies, products, money or web addresses. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
     },
     {
-      "key": "basic-events",
+      "key": "basic-asks",
       "version": "v1",
-      "title": "Basic Office: your own agents, kept in one small file",
+      "title": "Basic Office: an agent asks, a person says yes or no",
       "write": [
-        "office_os/basic/events.py"
+        "office_os/basic/asks.py"
       ],
       "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_events.py"
+        "tests/test_accept_basic_asks.py",
+        "docs/basic-office.md"
       ],
-      "goal": "Write office_os/basic/events.py. FILE = 'events.jsonl' and KEEP = 500. add(folder, agent, state, task='', line='', question='', group='Your agents', to='', now=None) appends one JSON line, making the folder when needed; board(folder, now=None) reads the file and returns the board. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. add: ValueError for an unknown state or an empty agent name; every text is put on one line, cut to 80 characters, and anything that looks like a key (sk-, ghp_, hf_, nvapi-, AKIA, a Bearer token) becomes [hidden] before it is written. When the file has more than KEEP * 2 lines, keep the newest KEEP by writing a new file beside it and os.replace; hold one threading.Lock for the append and the trim. board: skip lines that aren't a JSON object; an agent's task stays until a new one is given; since is when its state last changed; ids are short, stable and unique for a name; groups and agents come in the order they first appeared; to='Ben' makes a handover that shows for 5 seconds and one log line 'Ada handed Prices to Ben'; an agent that was working and hasn't been heard from for 15 minutes shows as idle with the line 'Not seen for 15 minutes'. A clock is always passed or time.time(). Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
+      "goal": "Write office_os/basic/asks.py: the approvals of Basic Office. An agent asks a question and stops until a person says yes or no. FILE = 'asks.jsonl' in the same folder as events.jsonl, one JSON object per line, only ever added to: a question {id, agent, question, group, at} or an answer {id, yes, at}. ask(folder, agent, question, group='Your agents', now=None) -> id (uuid4 hex, 12 characters); it also calls events.add with state waiting and the question. waiting(folder) lists the unanswered ones, oldest first, as {id, agent, question, at}. answered(folder, id) is True, False or None. answer(folder, id, yes, now=None): yes must be a real bool, else ValueError; KeyError for an id nobody asked; ValueError when it was answered before; then events.add with state working and the line 'You said yes' or 'You said no'. wait(folder, id, timeout=None, sleep=time.sleep, clock=time.monotonic) looks every half second and returns the answer, or None when the time is up. No answer, a broken line or an error is never a yes. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. The first answer in the file counts, whatever comes later. Hold one threading.Lock while adding. Questions are put on one line, keys in them (sk-, ghp_, hf_, nvapi-) become [hidden], and they are cut to 200 characters; an empty one is a ValueError. Skip lines that aren't a JSON object. Import events inside the functions: from . import events. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
     },
     {
-      "key": "basic-watch",
+      "key": "basic-answer-server",
       "version": "v1",
-      "title": "Basic Office: run your own agent and see it live",
-      "write": [
-        "office_os/basic/watch.py"
-      ],
-      "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_watch.py"
-      ],
-      "goal": "Write office_os/basic/watch.py: run(folder, name, command, out=None, group='Your agents') -> int. It starts the command that the person typed, as a list and never through a shell, prints its output as it comes (errors included) to out or sys.stdout, and tells the live page about it with events.add. Import events inside the function: from . import events. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. One note when it starts (state working, task = the command's words, cut to 80), one note per line of output that isn't blank, at most 5 a second so a noisy program stays fast, but always the last line of a burst before the ending; the first two lines are never dropped. At the end 'Finished' (idle) or 'Stopped with code N' (failed), and the same exit code comes back. A program that isn't there: print \"NAME wasn't found\" and return 127. An empty command is a ValueError. On KeyboardInterrupt stop the program, note 'Stopped by you' (idle) and return 130. If events.add fails, the person's program goes on untouched. Read the output with errors='replace'. Put '# nosec B404' on the subprocess import and '# nosec B603' on the call, with the reason: it runs only what the person typed on their own computer. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
-    },
-    {
-      "key": "basic-terminal",
-      "version": "v1",
-      "title": "Basic Office: watch an agent that needs a real terminal",
-      "write": [
-        "office_os/basic/terminal.py"
-      ],
-      "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_terminal.py"
-      ],
-      "goal": "Write office_os/basic/terminal.py: run(folder, name, command, group='Your agents', spawn=None, clock=time.monotonic) -> int. Tools like Claude Code, Codex and Gemini CLI draw their own screen and need a real terminal, so this starts the person's command with pty.spawn(command, master_read) and the person goes on typing in it as always, while the live page follows. spawn is pty.spawn when none is given; import pty inside the function, because Windows doesn't have it. Import events inside the function too: from . import events. Read docs/basic-office.md first. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments and words, and make every line of it pass. master_read(fd) reads with os.read(fd, 1024) and returns those very bytes, unchanged: never print, change or delay them. A copy goes to the page: decode with an incremental utf-8 decoder and errors='replace', take out escape codes (colours, cursor moves, window titles that end with BEL or ESC backslash) and other control characters, and note the newest line that isn't blank, at most once a second by clock. One note at the start (working, task = the command's words cut to 80), 'Finished' (idle) or 'Stopped with code N' (failed) at the end; turn pty.spawn's wait status into the exit code by hand, as Python 3.9 on every system allows. A program that isn't there: print \"NAME wasn't found\" and return 127. An empty command is a ValueError. If events.add fails, the terminal goes on untouched. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
-    },
-    {
-      "key": "basic-claude-code",
-      "version": "v1",
-      "title": "Basic Office: Claude Code sessions on the live page",
-      "write": [
-        "office_os/basic/claude_code.py"
-      ],
-      "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_claude_code.py"
-      ],
-      "goal": "Write office_os/basic/claude_code.py, so that someone who uses Claude Code sees each session and each helper it starts as an agent on the live page. Claude Code runs a command at each step and gives it one JSON object on standard input, with session_id, cwd and hook_event_name, plus tool_name on PreToolUse, and agent_id and agent_type when a helper is meant. note(folder, payload, now=None) turns one of those into events.add calls; import events inside the function. main(folder, stdin) reads the JSON, calls note, and always returns 0, prints nothing and hides every error, because it must never slow or stop the person's work. settings(command) returns the dict to paste into .claude/settings.json. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. A session is named '<folder name> <first 4 of the session id>', a helper '<agent type> <first 4 of its id>', all in the group Claude Code. Never store or pass on what the person wrote, what Claude wrote, a command, a path or a tool's input: only the tool's name. Say in the module's docstring that this is an independent tool, not made by Anthropic. Handle a missing cwd, session_id or type with plain words like 'Session'. An event that isn't in the list is ignored. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
-    },
-    {
-      "key": "basic-server",
-      "version": "v1",
-      "title": "Basic Office: the small server, on this computer only",
+      "title": "Basic Office: the one address that takes a press",
       "write": [
         "office_os/basic/server.py"
       ],
       "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_server.py"
+        "office_os/basic/server.py",
+        "tests/test_accept_basic_answer_server.py"
       ],
-      "goal": "Write office_os/basic/server.py: make(board, port=0, read=None) -> ThreadingHTTPServer, bound to 127.0.0.1 and nothing else. board is called for each GET /api/state and its dict goes out as JSON. read(name) gives the bytes of page.html, view.js or draw.js; by default pkgutil.get_data(__package__, name), so it also works from inside a zip file. /, /view.js and /draw.js are the only pages; everything else is 404 and there is no way to write. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. Refuse any Host that isn't 127.0.0.1 or localhost (with or without a port) with 403. Every answer carries Content-Length, Cache-Control: no-store, X-Content-Type-Options: nosniff, Referrer-Policy: no-referrer and Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'. HEAD answers like GET without a body. When board fails, answer a plain 500 with no details. Print nothing for each request (override log_message). Set daemon_threads. Do not serve forever in this file: the caller does. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
+      "goal": "Change office_os/basic/server.py, shown below, so that the page can send a person's Yes or No. make gets a new last argument answer=None, a callable answer(id, yes). Keep everything else working exactly as it does. Only POST /api/answer is new, and only when answer was given; every other POST stays 405. Because a web page on another site must never press for the person, answer 403 unless the Host is this computer, the header X-Office is '1', the Content-Type is application/json, and Origin, when there is one, is exactly 'http://' plus the Host header. Then: more than 1024 bytes is 413 (read and drop at most 64 KB first, so the browser gets the answer); a body that isn't a JSON object with id a string and yes a real true or false is 400; answer raising KeyError is 404, ValueError 409, anything else a plain 500; success is 200 with {}. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. While you're there: do_GET and do_HEAD are the same code twice, so let one method do both, and match /api/state exactly after cutting off a query. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
     },
     {
-      "key": "basic-start",
+      "key": "basic-answer-page",
       "version": "v1",
-      "title": "Basic Office: the one command",
+      "title": "Basic Office: Yes and No on the page",
+      "write": [
+        "office_os/basic/view.js",
+        "office_os/basic/draw.js"
+      ],
+      "show": [
+        "office_os/basic/draw.js",
+        "office_os/basic/view.js",
+        "tests/test_accept_basic_answer_page.py"
+      ],
+      "goal": "Change office_os/basic/view.js and office_os/basic/draw.js, both shown below, so that a person can answer an agent on the page. Keep everything else working exactly as it does. view.js: after the header, before the hands, div.asks with one div.asking per entry of board.asks (which may be missing): a p with b the agent's name, the word 'asks:' and the question, then button.yes with act 'yes', ref the id, the label 'Yes to <agent>' and the word Yes, and button.no in the same way with No. The view stays a pure function that returns trees. draw.js: a button whose tree has act and ref gets addEventListener('click', ...); nothing else does. A press sends, once per id, fetch('api/answer', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Office': '1'}, body: JSON.stringify({id, yes})}) and sets disabled = true on both buttons of that question, also after the page is drawn again a second later. When the answer isn't ok and isn't 409, or nothing answers, let the person press again. When window.OFFICE_FRAMES is set there is nobody to ask, so a press only rests the buttons. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. The page is redrawn every second with replaceChildren, so give the focus back to the same button (by act and ref) after a redraw, when document.activeElement is there. Plain JavaScript, no HTML strings.",
+      "first": true
+    },
+    {
+      "key": "basic-ask-command",
+      "version": "v1",
+      "title": "Basic Office: ask from any agent, and commands that run as they're pasted",
       "write": [
         "office_os/basic/__main__.py"
       ],
       "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_start.py"
+        "office_os/basic/__main__.py",
+        "tests/test_accept_basic_ask_command.py"
       ],
-      "goal": "Write office_os/basic/__main__.py: main(argv=None, out=print, open_page=None) -> int, the only command of Basic Office. Import the other parts (sample, events, server, watch, claude_code) inside the functions that use them, as from . import name; take __version__ from the package. With no words it starts the sample office and opens the page: seconds since the start go into sample.board. mine shows the person's own agents (events.board). watch NAME -- COMMAND... returns the code of terminal.run when sys.stdin.isatty() and the pty module can be imported, so that tools with their own screen work, and of watch.run otherwise; everything after -- belongs to the command. claude-code prints, first a sentence that names .claude/settings.json, then the settings as indented JSON whose command is this very file plus claude-code-hook, quoted with shlex.join; claude-code-hook calls claude_code.main with sys.stdin and says nothing. --port N, --no-browser, --help, --version. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. Parse argv by hand or with argparse, but never let it exit by itself: return 2 with a helpful line instead. Without --port try 4747 to 4766 in turn; with --port only that one, and return 1 with a plain sentence when it's busy. Print the address, that it is sample data, how to stop (Ctrl+C) and the next thing to try, in at most 5 short lines. open_page defaults to webbrowser.open; a browser that won't open is not an error. Ctrl+C closes the server and returns 0. The folder is the environment's OFFICE_BASIC_HOME or ~/.office-basic, and nothing is written for the sample office. End with if __name__ == '__main__': sys.exit(main()). Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
-    },
-    {
-      "key": "basic-view",
-      "version": "v1",
-      "title": "Basic Office: the live page, as a tree",
-      "write": [
-        "office_os/basic/view.js"
-      ],
-      "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_view.py"
-      ],
-      "goal": "Write office_os/basic/view.js: window.OfficeView = board => tree, a pure function. A tree is [tag, props, ...children]; a child is a string, a number, a tree, null (skipped) or a list of children; props are only class, label (aria-label), role, title-free plain attributes from the kit, never style or on... It touches nothing else: no document, no fetch, no timers, no HTML strings. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. Layout, top to bottom: main.office; header with h1 the title, span.tag 'Sample data' when sample, and a short count ('5 working, 1 needs you'); then the building, which is Office's own picture: [\"svg\", {class: \"building\", viewBox, role: \"img\", label: how many windows are lit}, ...] with a simple front (rect.front, rect.door) and one rect.win per agent on floors of four, whose class is exactly \"win lit\" when it works, \"win asks\" when it needs you, \"win stopped\" when it failed and \"win dark\" when it's free, so one look at the building tells how the office is doing; div.hands with one p.hand per handover: span.from the giver, span.what the task, span.to the receiver; div.groups with one section.group per group: h2 the name, small 'N agents, M working', then one article.agent per agent whose class adds its state. A card holds b the name, span.state the plain word (Working, Needs you, Free, Failed), small how long ('12 s', '1 min'), p.task, pre-like div.lines with one span per line, and p.ask with the question when it waits. Last, ol.log with one li per log entry. Keep the same order every time, so nothing jumps. With no agents at all, show one friendly card.empty: 'No agents yet.' and the command python3 office.pyz watch \"Scout\" -- python3 my_agent.py in a code element. Text from the board is always a plain string child, so <b> stays as written. Plain JavaScript, at most 100 lines, starting with \"use strict\";.",
-      "first": true
-    },
-    {
-      "key": "basic-page",
-      "version": "v1",
-      "title": "Basic Office: the page and the script that draws it",
-      "write": [
-        "office_os/basic/page.html",
-        "office_os/basic/draw.js"
-      ],
-      "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_page.py"
-      ],
-      "goal": "Write office_os/basic/page.html and office_os/basic/draw.js. page.html: <title>Office</title>, one inline <style>, <div id=\"office\"></div>, a <noscript> sentence, then the two scripts view.js and draw.js, nothing from another site. draw.js: builds real elements from window.OfficeView(board) with createElement, createTextNode, setAttribute and append, never HTML strings (label becomes aria-label; svg and everything inside it need createElementNS with http://www.w3.org/2000/svg), swaps them in with replaceChildren, asks fetch('api/state') again with setTimeout 1000 ms after each answer, keeps the last picture and sets the title to 'Office is not running' when no answer comes, and 'Office' when it's back. When window.OFFICE_FRAMES is a list, it plays those boards one a second in a loop and asks nobody. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. The look: this page is the picture people will judge Office by, so make it calm and beautiful. Dark by default (#07080c behind, cards #12151e, text #e8ebf5, quiet text #a4abc0) with a light version under prefers-color-scheme: light. System fonts, 14px or larger, contrast at least 4.5 to 1. Groups are wide rounded boxes side by side on a laptop and one under another below 720px (max-width query); cards in a group sit in a grid of equal height, so nothing jumps when a line changes. The building (svg.building, .front, .door, .win) stands beside the title, about 220px tall on a laptop and 120px on a phone: a plain night-blue front with windows; .lit is warm light (#ffd98a) that fades in, .asks blinks slowly in #ff6a5e, .stopped #ffd23f, .dark nearly black. State shows as a coloured edge and a small dot, never as colour alone: .working #6d95ff with a soft glow that breathes, .waiting #ff6a5e, .failed #ffd23f, .idle #3a4154. .hand is a pill that slides from left to right once with @keyframes. Lines use a monospace font, one line each, cut with an ellipsis. No movement under prefers-reduced-motion.",
+      "goal": "Change office_os/basic/__main__.py, shown below. Keep everything else working exactly as it does. 1) New command: ask NAME \"QUESTION\" [--timeout SECONDS]. It calls asks.ask and then asks.wait from . import asks, says in one line that the person answers on the page of 'python3 office.pyz mine', and returns 0 for yes, 1 for no and 3 when the time is up; so any script can write: office.pyz ask Scout \"Send it?\" && send. Anything else after ask is a helpful line and 2. 2) mine: the board gets 'asks' from asks.waiting(folder), and server.make gets answer=, which calls asks.answer(folder, id, yes). 3) The sample office can be answered too, and writes nothing: its board gets 'asks', one entry {id, agent, question, at} per agent that is waiting, with the agent's id as the id; its answer remembers the press in memory, for the current minute of the story, takes that question off the page, and puts {'at', 'text': 'You said yes to Di'} (or no) first in the log, 8 at most. Read the board with .get, because it may have no groups or log. 4) What people paste must run: the claude-code command is shlex.join([sys.executable, os.path.abspath(sys.argv[0]), 'claude-code-hook']), and the next-step line and the help say python3 office.pyz mine, never office mine. Add ask to the help. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
     },
     {
       "key": "basic-picture",
-      "version": "v1",
+      "version": "v2",
       "title": "Basic Office: the moving picture for the front page",
       "write": [
         "office_os/basic/picture.py"
@@ -182,51 +127,8 @@
         "docs/basic-office.md",
         "tests/test_accept_basic_picture.py"
       ],
-      "goal": "Write office_os/basic/picture.py: svg(boards) -> str, one self-contained moving picture of the live page, a second per board, that loops. GitHub shows an SVG in a README as an image: scripts, links, outside fonts and foreignObject don't work there, but SMIL <animate> and <animateMotion> do. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. Draw a dark rounded window (#07080c, viewBox about 1200 wide), the title, at the left a night-blue building with a door and one window per agent (rect class win, its fill animated: warm #ffd98a when it works, #ff6a5e when it needs you, #ffd23f when it failed, dark when free), one box per group and one card per agent at a fixed place, taken from the first board; every other board only changes what is on the cards. For each thing that changes, write each value once and animate it: the edge colour with <animate attributeName='stroke' calcMode='discrete'>, and each text as its own <text> whose opacity is switched with a discrete <animate>. keyTimes start at 0 and rise; dur is len(boards) + 's'; repeatCount is indefinite. Only write an <animate> where the value really changes, so the file stays under 200 KB for 60 boards. A handover is a small labelled dot that travels from one card to the other with <animateMotion>, visible only while it lasts. State words are Working, Needs you, Free and Failed, with the colours #6d95ff, #ff6a5e, #3a4154 and #ffd23f. Cut long words to fit their card. Escape every text. Give the svg role='img', a <title> and a <desc> that say what it shows. Use font-family system-ui, sans-serif. When run as a script, print svg of the 60 seconds of sample.board to standard output. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
+      "goal": "Write office_os/basic/picture.py: svg(boards) -> str, one moving picture of the office that loops, a second per board. GitHub shows an SVG in a README as an image, so no scripts, links, outside fonts or foreignObject: only SMIL <animate> and <animateMotion>. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. ValueError for an empty list. Work in this order. 1) n = len(boards). Take groups and agents from boards[0]; every agent keeps one place: groups are columns 300 wide from x = 230, cards 270 by 110, 125 apart, from y = 90. 2) A helper steps(values) keeps only the changes: [(i, v)] where i is 0 or v differs from the one before. 3) A helper animate(attr, values) returns '' when steps has one entry, else '<animate attributeName=\"ATTR\" calcMode=\"discrete\" dur=\"Ns\" repeatCount=\"indefinite\" keyTimes=\"...\" values=\"...\"/>' with N = n, keyTimes i / n with 4 decimals and exactly as many values as keyTimes. 4) A card: a rounded <rect> whose stroke is animated between #6d95ff working, #ff6a5e waiting, #3a4154 idle and #ffd23f failed; the name as text; then for each of three lines (task, newest line, state word: Working, Needs you, Free, Failed) one <text> per different value, cut to 34 characters, with opacity 1 or 0 for the first board and animate('opacity', ['1' or '0' for each board]). 5) At the left a night-blue building (rect, door) with one <rect class=\"win\"> per agent, four across, its fill animated between #ffd98a working, #ff6a5e waiting, #1a1e2a idle and #ffd23f failed. 6) For each different handover, a small <circle> with animated opacity and an <animateMotion dur=\"Ns\" repeatCount=\"indefinite\" path=\"Mx y Lx y\" calcMode=\"linear\" keyPoints=\"0;0;1;1\" keyTimes=\"0;start;end;1\"/> between the two cards' middles, where start and end are the first board's number and the last one's plus 1, over n, end at most 1. When end is 1 use keyPoints 0;0;1 and three keyTimes. Around it all: <svg xmlns viewBox role=\"img\"> with <title>, <desc>, a #07080c background and the board's title as text; font-family system-ui, sans-serif. Pass every word through html.escape. When run as a script print svg of sample.board for seconds 0 to 59. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
-    },
-    {
-      "key": "basic-pack",
-      "version": "v1",
-      "title": "Basic Office: one file to download, and a page that plays by itself",
-      "write": [
-        "office_os/basic/pack.py"
-      ],
-      "show": [
-        "docs/basic-office.md",
-        "tests/test_accept_basic_pack.py"
-      ],
-      "goal": "Write office_os/basic/pack.py. one_file(source, dest) -> Path makes office.pyz, a zip that python3 runs directly: a tiny __main__.py that imports office_basic.__main__ and calls sys.exit(main()), and the .py, .html, .js and LICENSE files of the source folder under office_basic/. Nothing else goes in: no caches, notes or hidden files. Fixed dates and sorted names, so the same source always gives the same bytes. site(source, dest, boards) -> Path makes a folder for any plain web host: index.html (page.html with a script tag for frames.js put before view.js), view.js, draw.js and frames.js, which is 'window.OFFICE_FRAMES = ' plus the boards as JSON with every < written as \\\\u003c. ValueError for no boards. Read docs/basic-office.md first: it says what a board is and what Basic Office may never do. The acceptance test shown is already in the repo and can't be edited: use exactly its names, arguments, words and shapes, and make every line of it pass. When run as a script, 'python3 -m office_os.basic.pack OUT' writes OUT/office.pyz and OUT/site from 60 seconds of sample.board and prints the two paths and sizes. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
-    },
-    {
-      "key": "front-readme",
-      "version": "v1",
-      "title": "Front page: what Office is, a moving picture, and one command",
-      "write": [
-        "docs/front/README.md"
-      ],
-      "show": [
-        "tests/test_accept_front_pages.py",
-        "docs/basic-office.md"
-      ],
-      "first": true,
-      "goal": "Write docs/front/README.md, the draft of the project's next front page on GitHub. The reader is a developer who has ten seconds and has never heard of Office. The test shown can't be edited: its headings, order, limits and must-have words are fixed, and the lines in square brackets stay exactly as they are, on a line of their own, for the owner to fill in. Start with '# Office', then one plain sentence that says what they get (all their AI agents on one live page, on their own computer), then the moving picture docs/front/office.svg with a real alt text, then two or three short lines: one file, no account, no key, nothing sent anywhere. Try it: [TRY IT LINK] for the browser, and the command python3 office.pyz with one line on where the file comes from: the latest release of this repository. Watch your own agents: the watch command, and the claude-code command for people who use Claude Code, each with one line on what they'll see. What you see: what working, needs you, free and failed mean, as a short list. Free and paid: Basic Office, the live page, is the free part; the workers that build and check, the chief of staff called Dost, approvals, the phone app, company sign-in and several customers on one install are paid, and their code can be read here; link docs/REFERENCE.md for them. What it never does: it listens only on your own computer, sends nothing, and changes nothing outside its own folder. Help build it: CONTRIBUTING.md. Licence: [LICENCE LINE]. Never write that it's open source, because it isn't. Every claim must be true of docs/basic-office.md. Short sentences, plain words, no praise of itself, no numbers of users, no emoji, no long dashes, no badges."
-    },
-    {
-      "key": "front-contributing",
-      "version": "v1",
-      "title": "Front page: how to help, and ten first issues",
-      "write": [
-        "docs/front/CONTRIBUTING.md",
-        "docs/front/first-issues.md"
-      ],
-      "show": [
-        "tests/test_accept_front_pages.py",
-        "docs/basic-office.md"
-      ],
-      "first": true,
-      "goal": "Write docs/front/CONTRIBUTING.md and docs/front/first-issues.md for someone who wants to help with Basic Office for the first time. The test shown can't be edited: its must-have words and limits are fixed, and [CONTRIBUTION TERMS] stays exactly as it is, on a line of its own, for the owner to fill in. The guide: what kind of help is wanted now (the files in office_os/basic, its words, tests, other computers and browsers), how to run it (python3 -m office_os.basic) and test it (python3 -m pytest -q), the rules that matter (standard library only, Python 3.9, one change in one pull request, read docs/basic-office.md, no pull requests written by a bot without a person who has run them), what happens after they send one (a person reads it; a first answer in a few days, never a promise of a date), and first-issues.md for where to start. Then first-issues.md: a one-line introduction and exactly ten issues, each '## ' plus a title that starts with a verb, then **What:**, **Where:** with the path in backticks, and **Done when:** with one check a newcomer can run. Pick ten real, small, different ones that one person can finish in an evening, such as: another sample story chosen with --story, a sound-free notice in the tab's title when an agent needs you, a filter by group, keyboard moves between cards, a check that it starts on Windows, a friendlier message when Python is too old, translating the page's few words, a note for one more agent tool, a high-contrast look, remembering the chosen look. Only things that fit docs/basic-office.md: it watches, it never sends."
     },
     {
       "key": "dost-practice-cases-more",

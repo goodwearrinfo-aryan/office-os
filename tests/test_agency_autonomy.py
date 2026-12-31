@@ -170,3 +170,27 @@ def test_private_jobs_come_from_a_space_secret_once(office):
     assert len(made) == 1 and made[0]["private"] and made[0]["lane"] == "hard" and made[0]["kind"] == "draft"
     assert space.seed_private_jobs(office, env) == []
     assert space.seed_private_jobs(office, {"OFFICE_PRIVATE_JOBS": "not json"}) == []
+
+
+def test_private_drafts_are_checked_by_office_and_wait_on_the_approvals_list(office):
+    from office_os.agency import checks
+    env = {"OFFICE_PRIVATE_JOBS": json.dumps([{"ref": "growth:posts", "title": "Posts", "prompt": "Write",
+                                               "facts": "Office has no customers.", "approve": True, "every": "week"}])}
+    j = space.seed_private_jobs(office, env)[0]
+    store = orchestra._jobs(office)
+    store.update(j["id"], lambda x: dict(x, status="done", output="Post one text"))
+    assert space.review_private_drafts(office, lambda p: "NO: claims a customer") == []
+    again = store.get(j["id"])
+    assert again["status"] == "queued" and "refused" in again["inputs"]["prompt"]
+    store.update(j["id"], lambda x: dict(x, status="done", output="Post one text"))
+    made = space.review_private_drafts(office, lambda p: "OK")
+    assert len(made) == 1 and "Post one text" in made[0]["summary"] and made[0]["status"] == "pending"
+    assert space.review_private_drafts(office, lambda p: "OK") == []
+    assert len(checks.listing(office, "pending")) == 1
+
+
+def test_jobs_put_first_go_before_builds(office):
+    a = orchestra.add(office, "build", "b", {"goal": "x", "write": []}, ref="build:a:1")
+    d = orchestra.add(office, "draft", "d", {"prompt": "p"}, ref="growth:d")
+    orchestra._jobs(office).update(d["id"], lambda x: dict(x, first=True, lane="hard"))
+    assert orchestra.claim(office, "w", ("hard",))["id"] == d["id"]

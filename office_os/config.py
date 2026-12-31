@@ -143,6 +143,18 @@ class Settings:
         return [py, str(cli)]
 
     @property
+    def mini_installed(self) -> bool:
+        """The mini worker is optional; most installs have only the brain."""
+        try:
+            return self.mini_data.is_dir()
+        except OSError:
+            return False
+
+    @property
+    def mini_data(self) -> Path:
+        return self.mini_root / "data"
+
+    @property
     def mini_inbox(self) -> Path:
         return self.mini_root / "data" / "office-inbox"
 
@@ -159,14 +171,14 @@ class Settings:
         return self.mini_root / "STOP"
 
 
-def _read_token_file(path: Optional[str]) -> Optional[str]:
-    """Read the API token from a file, so it never has to sit in a plist or a shell rc."""
+def _read_token_file(path: Optional[str], name: str = "OFFICE_OS_TOKEN_FILE") -> Optional[str]:
+    """Read a secret from a file, so it never has to sit in a plist or a shell rc."""
     if not path:
         return None
     try:
         token = Path(path).expanduser().read_text().strip()
     except OSError as exc:
-        raise ValueError(f"can't read OFFICE_OS_TOKEN_FILE: {exc}")
+        raise ValueError(f"can't read {name}: {exc}")
     return token or None
 
 
@@ -234,7 +246,8 @@ def _load_sso(env: Mapping[str, str]) -> Optional[SSOConfig]:
         return None
     if mode != "proxy":
         raise ValueError(f"OFFICE_OS_SSO must be 'proxy' or 'off', got {mode!r}")
-    secret = env.get("OFFICE_OS_SSO_SECRET") or _read_token_file(env.get("OFFICE_OS_SSO_SECRET_FILE")) or ""
+    secret = env.get("OFFICE_OS_SSO_SECRET") or _read_token_file(
+        env.get("OFFICE_OS_SSO_SECRET_FILE"), "OFFICE_OS_SSO_SECRET_FILE") or ""
     if len(secret) < MIN_SSO_SECRET:
         raise ValueError("OFFICE_OS_SSO=proxy needs OFFICE_OS_SSO_SECRET (or _FILE) of "
                          f"{MIN_SSO_SECRET}+ characters, which only the proxy adds to requests")

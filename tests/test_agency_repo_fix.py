@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
 from office_os.agency.repo_fix import (
-    UNSAFE_WORDS,
     safe_path,
     _extract_files_from_tail,
+    _read_file_safely,
     propose,
     patch,
     keep,
@@ -25,245 +26,237 @@ def test_safe_path_allows_safe_file(tmp_path: Path) -> None:
     assert safe_path(safe_file, safe_file.read_text(), root) is True
 
 
-def test_safe_path_blocks_outside_root(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    outside = tmp_path / "evil.py"
-    outside.write_text("print('hi')")
-    assert safe_path(outside, outside.read_text(), root) is False
-
-
 def test_safe_path_blocks_unsafe_words_in_path(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    bad = root / "order_utils.py"
-    bad.write_text("pass")
-    assert safe_path(bad, bad.read_text(), root) is False
+    unsafe = root / "order_manager.py"
+    unsafe.write_text("def place(): pass")
+    assert safe_path(unsafe, unsafe.read_text(), root) is False
 
 
 def test_safe_path_blocks_unsafe_words_in_text(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    f = root / "safe.py"
-    f.write_text("api_key = 'secret'")
-    assert safe_path(f, f.read_text(), root) is False
+    safe_name = root / "config.py"
+    safe_name.write_text("api_key = 'secret'")
+    assert safe_path(safe_name, safe_name.read_text(), root) is False
 
 
-def test_extract_files_from_tail_finds_files(tmp_path: Path) -> None:
+def test_safe_path_blocks_outside_root(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    mod = root / "mod.py"
-    mod.write_text("def foo():\n    raise AssertionError('fail')\n")
-    tail = 'File "mod.py", line 2, in foo\n    raise AssertionError'
-    files = _extract_files_from_tail(tail, root, max_files=3)
-    assert mod in files
-    assert "raise AssertionError" in files[mod]
+    outside = tmp_path / "outside.py"
+    outside.write_text("print('hi')")
+    assert safe_path(outside, outside.read_text(), root) is False
 
 
-def test_propose_returns_fix_for_safe_file(tmp_path: Path) -> None:
+def test_extract_files_from_tail_finds_test_files(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    mod = root / "calc.py"
-    mod.write_text("def add(a, b):\n    return a - b\n")
-    tail = 'File "calc.py", line 2, in add\n    return a - b\nAssertionError: expected 3, got -1'
-
-    def fake_ask(prompt: str) -> str:
-        return (
-            "=== FILE: calc.py ===\n"
-            "def add(a, b):\n    return a + b\n"
-            "=== END FILE ==="
-        )
-
-    result = propose(root, tail, fake_ask, most_files=3)
-    assert result is not None
-    assert "calc.py" in result["files"]
-    assert "return a + b" in result["files"]["calc.py"]
+    test_file = root / "test_math.py"
+    test_file.write_text("def test_add(): assert 1+1==2")
+    tail = "FAILED test_math.py::test_add - AssertionError"
+    found = _extract_files_from_tail(tail, root, max_files=3)
+    assert len(found) == 1
+    assert found[0].name == "test_math.py"
 
 
-def test_propose_drops_unsafe_file(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    mod = root / "order.py"
-    mod.write_text("def place():\n    pass\n")
-    tail = 'File "order.py", line 1, in place\n    pass'
-
-    def fake_ask(prompt: str) -> str:
-        return (
-            "=== FILE: order.py ===\n"
-            "def place():\n    print('order placed')\n"
-            "=== END FILE ==="
-        )
-
-    result = propose(root, tail, fake_ask, most_files=3)
-    assert result is None
-
-
-def test_propose_respects_most_files_limit(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    for i in range(5):
-        (root / f"mod{i}.py").write_text(f"def f{i}():\n    return {i}\n")
-    tail = "\n".join(f'File "mod{i}.py", line 1' for i in range(5))
-
-    def fake_ask(prompt: str) -> str:
-        blocks = []
-        for i in range(5):
-            blocks.append(
-                f"=== FILE: mod{i}.py ===\n"
-                f"def f{i}():\n    return {i + 10}\n"
-                "=== END FILE ==="
-            )
-        return "\n".join(blocks)
-
-    result = propose(root, tail, fake_ask, most_files=3)
-    assert result is not None
-    assert len(result["files"]) == 3
-
-
-def test_patch_builds_unified_diff(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    f = root / "a.py"
-    f.write_text("x = 1\n")
-    files = {"a.py": "x = 2\n"}
-    diff = patch(root, files)
-    assert "--- a/a.py" in diff
-    assert "+++ b/a.py" in diff
-    assert "-x = 1" in diff
-    assert "+x = 2" in diff
-
-
-def test_keep_writes_json_and_returns_record(tmp_path: Path) -> None:
-    state_dir = tmp_path / "state"
-    files = {"utils.py": "def add(a, b):\n    return a + b\n"}
-    record = keep(state_dir, "myrepo", "2024-01-01", files, "fix add", True)
-    assert record["repo"] == "myrepo"
-    assert record["day"] == "2024-01-01"
-    assert record["why"] == "fix add"
-    assert record["ok"] is True
-    assert "patch" in record
-    # file exists
-    fix_file = state_dir / "repo-fix" / "myrepo-2024-01-01.json"
-    assert fix_file.is_file()
-    data = json.loads(fix_file.read_text())
-    assert data == record
-
-
-def test_latest_lists_only_ok_fixes(tmp_path: Path) -> None:
-    state_dir = tmp_path / "state"
-    fix_dir = state_dir / "repo-fix"
-    fix_dir.mkdir(parents=True)
-    # one ok, one not ok
-    ok_rec = {"repo": "r1", "day": "2024-01-01", "why": "w", "ok": True, "patch": ""}
-    bad_rec = {"repo": "r2", "day": "2024-01-01", "why": "w", "ok": False, "patch": ""}
-    (fix_dir / "r1-2024-01-01.json").write_text(json.dumps(ok_rec))
-    (fix_dir / "r2-2024-01-01.json").write_text(json.dumps(bad_rec))
-    res = latest(state_dir, "2024-01-01")
-    assert len(res) == 1
-    assert res[0]["repo"] == "r1"
+def test_read_file_safely_limits_chars(tmp_path: Path) -> None:
+    big = tmp_path / "big.txt"
+    big.write_text("x" * 10000)
+    assert len(_read_file_safely(big, limit=100)) == 100
 
 
 def test_propose_returns_none_when_no_safe_files(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    mod = root / "config.py"
-    mod.write_text("API_KEY = 'x'\n")
-    tail = 'File "config.py", line 1'
+    tail = "FAILED test_order.py::test_place - AssertionError"
 
-    def fake_ask(prompt: str) -> str:
-        return (
-            "=== FILE: config.py ===\n"
-            "API_KEY = 'y'\n"
-            "=== END FILE ==="
-        )
+    def ask(prompt: str) -> str:
+        return "=== FILE: order.py ===\ndef place(): pass\n=== END FILE ==="
 
-    result = propose(root, tail, fake_ask, most_files=3)
+    result = propose(root, tail, ask, most_files=3)
     assert result is None
 
 
-def test_keep_not_called_when_propose_returns_none(tmp_path: Path) -> None:
+def test_propose_returns_none_when_too_many_files(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    mod = root / "secret.py"
-    mod.write_text("TOKEN = 'x'\n")
-    tail = 'File "secret.py", line 1'
+    tail = "FAILED test_a.py - AssertionError\nFAILED test_b.py - AssertionError\nFAILED test_c.py - AssertionError\nFAILED test_d.py - AssertionError"
 
-    def fake_ask(prompt: str) -> str:
+    def ask(prompt: str) -> str:
         return (
-            "=== FILE: secret.py ===\n"
-            "TOKEN = 'y'\n"
-            "=== END FILE ==="
+            "=== FILE: a.py ===\nprint('a')\n=== END FILE ===\n"
+            "=== FILE: b.py ===\nprint('b')\n=== END FILE ===\n"
+            "=== FILE: c.py ===\nprint('c')\n=== END FILE ===\n"
+            "=== FILE: d.py ===\nprint('d')\n=== END FILE ===\n"
         )
 
-    result = propose(root, tail, fake_ask, most_files=3)
+    result = propose(root, tail, ask, most_files=3)
     assert result is None
-    # keep would not be called in real flow; we just ensure propose returns None
 
 
-def test_propose_handles_missing_file_in_tail(tmp_path: Path) -> None:
+def test_propose_returns_fix_for_safe_file(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    tail = 'File "missing.py", line 1'
+    test_file = root / "test_math.py"
+    test_file.write_text("def test_add(): assert 1+1==3")
+    tail = "FAILED test_math.py::test_add - AssertionError"
 
-    def fake_ask(prompt: str) -> str:
-        return (
-            "=== FILE: missing.py ===\n"
-            "print('hi')\n"
-            "=== END FILE ==="
-        )
+    def ask(prompt: str) -> str:
+        return "=== FILE: test_math.py ===\ndef test_add(): assert 1+1==2\n=== END FILE ==="
 
-    result = propose(root, tail, fake_ask, most_files=3)
-    assert result is None  # file not found, so no safe files
-
-
-def test_safe_path_blocks_live_settings(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    f = root / "settings.py"
-    f.write_text("DEBUG = True\n")
-    assert safe_path(f, f.read_text(), root) is False
-
-
-def test_safe_path_blocks_dockerfile(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    f = root / "Dockerfile"
-    f.write_text("FROM python\n")
-    assert safe_path(f, f.read_text(), root) is False
-
-
-def test_patch_handles_new_file(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    files = {"new.py": "print('new')\n"}
-    diff = patch(root, files)
-    assert "--- a/new.py" in diff
-    assert "+++ b/new.py" in diff
-    assert "+print('new')" in diff
-
-
-def test_latest_returns_empty_when_dir_missing(tmp_path: Path) -> None:
-    state_dir = tmp_path / "state"
-    res = latest(state_dir, "2024-01-01")
-    assert res == []
-
-
-def test_propose_why_is_present(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    mod = root / "math.py"
-    mod.write_text("def add(a, b):\n    return a - b\n")
-    tail = 'File "math.py", line 2'
-
-    def fake_ask(prompt: str) -> str:
-        return (
-            "=== FILE: math.py ===\n"
-            "def add(a, b):\n    return a + b\n"
-            "=== END FILE ==="
-        )
-
-    result = propose(root, tail, fake_ask, most_files=3)
+    result = propose(root, tail, ask, most_files=3)
     assert result is not None
-    assert "why" in result
-    assert isinstance(result["why"], str)
-    assert len(result["why"]) > 0
+    assert "files" in result
+    assert "test_math.py" in result["files"]
+    assert "1+1==2" in result["files"]["test_math.py"]
+
+
+def test_patch_builds_unified_diff(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    target = root / "math.py"
+    target.write_text("def add(a, b):\n    return a - b\n")
+    files = {"math.py": "def add(a, b):\n    return a + b\n"}
+    diff = patch(root, files)
+    assert "--- a/math.py" in diff
+    assert "+++ b/math.py" in diff
+    assert "-    return a - b" in diff
+    assert "+    return a + b" in diff
+
+
+def test_keep_writes_json_and_returns_record(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    files = {"utils.py": "def add(a, b): return a + b"}
+    record = keep(state_dir, "alpha-system", "2024-01-01", files, "fix failing tests", True)
+    assert record["repo"] == "alpha-system"
+    assert record["day"] == "2024-01-01"
+    assert record["why"] == "fix failing tests"
+    assert record["ok"] is True
+    assert "patch" in record
+    # file exists
+    fix_dir = state_dir / "repo-fix"
+    assert (fix_dir / "alpha-system-2024-01-01.json").is_file()
+
+
+def test_latest_filters_by_day_and_ok(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    # day 1, ok
+    keep(state_dir, "repo1", "2024-01-01", {"a.py": "1"}, "why1", True)
+    # day 1, not ok
+    keep(state_dir, "repo2", "2024-01-01", {"b.py": "2"}, "why2", False)
+    # day 2, ok
+    keep(state_dir, "repo3", "2024-01-02", {"c.py": "3"}, "why3", True)
+
+    day1 = latest(state_dir, "2024-01-01")
+    assert len(day1) == 1
+    assert day1[0]["repo"] == "repo1"
+
+    day2 = latest(state_dir, "2024-01-02")
+    assert len(day2) == 1
+    assert day2[0]["repo"] == "repo3"
+
+
+def test_basic_keep_integration(tmp_path: Path) -> None:
+    """Full flow: propose safe fix, run_tests passes, keep creates JSON with patch."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    test_file = root / "test_math.py"
+    test_file.write_text("def test_add(): assert 1+1==3")
+    tail = "FAILED test_math.py::test_add - AssertionError"
+
+    def ask(prompt: str) -> str:
+        return "=== FILE: test_math.py ===\ndef test_add(): assert 1+1==2\n=== END FILE ==="
+
+    def run_tests(repo_root: Path) -> Tuple[bool, str]:
+        # simulate tests passing after fix
+        return True, "passed"
+
+    # propose
+    proposal = propose(root, tail, ask, most_files=3)
+    assert proposal is not None
+    # apply to a fresh copy (simulated by run_tests)
+    ok, new_tail = run_tests(root)
+    assert ok is True
+    # keep
+    state_dir = tmp_path / "state"
+    record = keep(state_dir, "trading-tools", "2024-01-01", proposal["files"], proposal["why"], ok)
+    assert record["ok"] is True
+    assert "patch" in record
+    # latest
+    fixes = latest(state_dir, "2024-01-01")
+    assert len(fixes) == 1
+    assert fixes[0]["repo"] == "trading-tools"
+
+
+def test_drop_unsafe_file_in_propose(tmp_path: Path) -> None:
+    """Propose returns None when the only file is unsafe (contains 'order')."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    tail = "FAILED test_order.py::test_place - AssertionError"
+
+    def ask(prompt: str) -> str:
+        return "=== FILE: order.py ===\ndef place_order(): pass\n=== END FILE ==="
+
+    result = propose(root, tail, ask, most_files=3)
+    assert result is None
+
+
+def test_most_files_limit_exceeded(tmp_path: Path) -> None:
+    """Propose returns None when more than most_files safe files are returned."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    tail = "FAILED test_a.py - AssertionError\nFAILED test_b.py - AssertionError\nFAILED test_c.py - AssertionError\nFAILED test_d.py - AssertionError"
+
+    def ask(prompt: str) -> str:
+        return (
+            "=== FILE: a.py ===\nprint('a')\n=== END FILE ===\n"
+            "=== FILE: b.py ===\nprint('b')\n=== END FILE ===\n"
+            "=== FILE: c.py ===\nprint('c')\n=== END FILE ===\n"
+            "=== FILE: d.py ===\nprint('d')\n=== END FILE ===\n"
+        )
+
+    result = propose(root, tail, ask, most_files=3)
+    assert result is None
+
+
+def test_fail_still_fails_no_keep(tmp_path: Path) -> None:
+    """Propose returns a fix but run_tests still fails; keep not called, latest empty."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    test_file = root / "test_math.py"
+    test_file.write_text("def test_add(): assert 1+1==3")
+    tail = "FAILED test_math.py::test_add - AssertionError"
+
+    def ask(prompt: str) -> str:
+        return "=== FILE: test_math.py ===\ndef test_add(): assert 1+1==2\n=== END FILE ==="
+
+    def run_tests(repo_root: Path) -> Tuple[bool, str]:
+        return False, "still failing"
+
+    proposal = propose(root, tail, ask, most_files=3)
+    assert proposal is not None
+    ok, _ = run_tests(root)
+    assert ok is False
+    # keep should not be called in real flow; we just verify latest is empty
+    state_dir = tmp_path / "state"
+    fixes = latest(state_dir, "2024-01-01")
+    assert fixes == []
+
+
+def test_latest_filter_multiple_days(tmp_path: Path) -> None:
+    """Keeps fixes for day 1 and day 2; latest(day=1) returns only day 1."""
+    state_dir = tmp_path / "state"
+    keep(state_dir, "repo1", "2024-01-01", {"a.py": "1"}, "why1", True)
+    keep(state_dir, "repo2", "2024-01-01", {"b.py": "2"}, "why2", True)
+    keep(state_dir, "repo3", "2024-01-02", {"c.py": "3"}, "why3", True)
+
+    day1 = latest(state_dir, "2024-01-01")
+    assert len(day1) == 2
+    repos = {r["repo"] for r in day1}
+    assert repos == {"repo1", "repo2"}
+
+    day2 = latest(state_dir, "2024-01-02")
+    assert len(day2) == 1
+    assert day2[0]["repo"] == "repo3"

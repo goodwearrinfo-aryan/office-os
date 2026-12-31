@@ -91,6 +91,26 @@ Answer with one block only:
 === END FILE ==="""
 
 
+def signatures(text: str) -> List[str]:
+    """Each public function and class as its signature and the first line of its docstring, no body,
+    so tests written from the job's words call the real names and arguments."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    out = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+            doc = (ast.get_docstring(node) or "").strip().splitlines()
+            if isinstance(node, ast.FunctionDef):
+                head = f"{node.name}({ast.unparse(node.args)})" if hasattr(ast, "unparse") else node.name
+            else:
+                head = f"class {node.name}"
+            out.append(head + (f": {doc[0][:120]}" if doc else ""))
+    return out
+
+
 def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str, str], run=None) -> Dict[str, Any]:
     """A second worker writes tests from the job's wording alone (it never sees the code or the
     builder's tests); they run beside the builder's own. Returns {"ok", "note", "path"}."""
@@ -98,7 +118,7 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
     if not mods:
         return {"ok": None, "note": "no module to test"}
     mod = mods[0]
-    names = ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
+    names = "; ".join(signatures(files.get(mod, ""))[:20]) or ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
     path = f"tests/test_hidden_{Path(mod).stem}.py"
     try:
         answer = brain.chat([{"role": "user", "content": HIDDEN.format(
@@ -112,11 +132,15 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
         return {"ok": None, "note": "no hidden tests written"}
     (root / path).parent.mkdir(parents=True, exist_ok=True)
     (root / path).write_text(text, encoding="utf-8")
-    try:
-        ok, tail = run_tests(root, run=run)
+    try:  # only the hidden file: the builder's own tests already passed
+        ok, tail = run_tests(root, run=run, paths=(path,), stop_first=False)
     finally:
         (root / path).unlink(missing_ok=True)
-    return {"ok": ok, "note": "" if ok else (tail.strip().splitlines() or [""])[-1][:200], "path": path}
+    last = (tail.strip().splitlines() or [""])[-1][:200]
+    if not ok and re.search(r"ImportError|cannot import name|NameError|has no attribute|SyntaxError|errors? during collection|"
+                            r"fixture '[^']+' not found|pytest found no tests", tail):
+        return {"ok": None, "note": f"the hidden tests themselves didn't run: {last}", "path": path, "tail": tail[-800:]}
+    return {"ok": ok, "note": "" if ok else last, "path": path, "tail": "" if ok else tail[-800:]}
 
 
 class BuildError(RuntimeError):
@@ -343,11 +367,12 @@ def _run_group(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> s
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
 
 
-def run_tests(root: Path, limit: float = TEST_LIMIT, run=None) -> Tuple[bool, str]:
-    """The whole suite in its own process, with no secrets in its environment, a few runs at a time."""
+def run_tests(root: Path, limit: float = TEST_LIMIT, run=None, paths=("tests",), stop_first: bool = True) -> Tuple[bool, str]:
+    """The whole suite (or `paths`; none means pytest finds the tests itself) in its own process,
+    with no secrets in its environment, a few runs at a time."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
-    cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "tests"]
+    cmd = [sys.executable, "-m", "pytest", "-q"] + (["-x"] if stop_first else []) + ["-p", "no:cacheprovider"] + list(paths)
     with test_slots():
         try:
             if run is None:

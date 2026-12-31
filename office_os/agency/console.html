@@ -80,5 +80,7 @@ document.addEventListener("click", async (ev) => {
 });
 $("token-form").addEventListener("submit", (ev) => { ev.preventDefault(); const t = $("token").value.trim(); if (!t) return;
   sessionStorage.setItem("oos-token" + BASE, t); $("token").value = ""; $("token-form").hidden = true; refresh(); });
-refresh(); setInterval(refresh, 15000);
+// Redrawing would wipe words someone is still typing.
+const typing = () => [...document.querySelectorAll('input[id^="said-"]')].some((i) => i.value || i === document.activeElement);
+refresh(); setInterval(() => { if (!typing()) refresh(); }, 15000);
 </script></body></html>

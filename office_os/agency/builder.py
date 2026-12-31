@@ -91,6 +91,26 @@ Answer with one block only:
 === END FILE ==="""
 
 
+def signatures(text: str) -> List[str]:
+    """Each public function and class as its signature and the first line of its docstring, no body,
+    so tests written from the job's words call the real names and arguments."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    out = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+            doc = (ast.get_docstring(node) or "").strip().splitlines()
+            if isinstance(node, ast.FunctionDef):
+                head = f"{node.name}({ast.unparse(node.args)})" if hasattr(ast, "unparse") else node.name
+            else:
+                head = f"class {node.name}"
+            out.append(head + (f": {doc[0][:120]}" if doc else ""))
+    return out
+
+
 def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str, str], run=None) -> Dict[str, Any]:
     """A second worker writes tests from the job's wording alone (it never sees the code or the
     builder's tests); they run beside the builder's own. Returns {"ok", "note", "path"}."""
@@ -98,7 +118,7 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
     if not mods:
         return {"ok": None, "note": "no module to test"}
     mod = mods[0]
-    names = ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
+    names = "; ".join(signatures(files.get(mod, ""))[:20]) or ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
     path = f"tests/test_hidden_{Path(mod).stem}.py"
     try:
         answer = brain.chat([{"role": "user", "content": HIDDEN.format(

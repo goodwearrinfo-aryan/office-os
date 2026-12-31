@@ -1,6 +1,6 @@
 """The Office app on the Hugging Face Space: one page at /app/, next to Dost's chat.
 
-It joins the pieces Office's workers built (app_work, app_live, app_approvals, app_guard,
+It joins the pieces Office's workers built (app_work, app_tree, app_words, app_live, app_approvals, app_guard,
 app_results, app_shell, app_install, app_icon and the files in webapp/) to Office's own records.
 
   /app/                       the page; /app sends you there, so every address on it is relative
@@ -16,20 +16,22 @@ A yes here records the decision. It sends, pays, merges and deploys nothing by i
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import auth, dost, dost_chat, dost_docs, dost_routines, dost_trust, space_dost
+from . import app_words, auth, dost, dost_chat, dost_docs, dost_routines, dost_trust, space_dost
 from .config import Settings
 
 WEB = Path(__file__).with_name("webapp")
-NAMES = ("chat", "work", "terminals", "approvals", "results", "schedules", "settings")
-STYLES = ("layout.css", "look.css")
-SCRIPTS = ("client.js", "dom.js") + tuple(f"screen_{n}.js" for n in NAMES) + ("main.js",)
+NAMES = ("chat", "map", "control", "work", "terminals", "approvals", "results", "schedules", "tools", "settings")
+STYLES = ("layout.css", "look.css", "fleet.css")
+SCRIPTS = ("client.js", "dom.js", "fleet.js") + tuple(f"screen_{n}.js" for n in NAMES) + ("main.js",)
 KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 HANDOFF = ("books and gst", "messages to customers", "building and testing")
 MAX_BODY = 64 * 1024
+SEEN = 1800  # a worker with no line in the log for this long reads "Not seen lately"
 BOOT = time.time()  # when this process started: a job that began earlier lost its terminal in a restart
 WATCH_ONLY = "You can watch each worker here. Typing in a terminal isn't open yet."
 JSON = "application/json"
@@ -84,8 +86,81 @@ def work(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
     from . import app_work
     from .agency import orchestra
     jobs = _jobs(settings)
-    return app_work.snapshot(jobs, orchestra.activity(settings, 400), _workers(settings, jobs),
-                             time.time() if now is None else now, frozen=frozen(settings))
+    out = app_work.snapshot(jobs, orchestra.activity(settings, 400), _workers(settings, jobs),
+                            time.time() if now is None else now, frozen=frozen(settings))
+    for row in (r for group in out["jobs"].values() for r in group):
+        row["title"] = app_words.title(row.get("title"))
+        if row.get("why"):
+            row["why"] = app_words.why(row["why"])
+    return out
+
+
+def _plain(note: Any) -> str:
+    """A log line as it is, unless it's a model's own error, which gets plain words."""
+    text = str(note or "")
+    return app_words.why(text) if "s limit)" in text or re.search(r"answered \d", text) else text
+
+
+def control(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
+    """Mission control: every agent from Office's own records, the handovers and what waits for a yes."""
+    from . import app_tree
+    from .agency import company, orchestra, space
+    now = time.time() if now is None else now
+    jobs = [dict(j, title=app_words.title(j.get("title"))) for j in _jobs(settings)]
+    log = [dict(a, note=_plain(a.get("note"))) for a in orchestra.activity(settings, 1500)
+           if now - float(a.get("ts") or 0) < 86400]
+    status = space.company_status(settings)
+    nodes: List[Dict[str, Any]] = []
+    for n in app_tree.nodes(status, jobs, log, [], None, now, SEEN):
+        # a try is a part of its worker's job, and a worker who leads two teams is still one worker
+        if n["kind"] != "try" and all(n["id"] != seen["id"] for seen in nodes):
+            nodes.append(n)
+    if any(n["kind"] == "helper" for n in nodes):
+        at = next(i for i, n in enumerate(nodes) if n["kind"] == "helper")
+        nodes.insert(at, dict(nodes[0], id="team:Helpers", name="Helpers", kind="team", parent="dost"))
+        for n in nodes[at + 1:]:
+            if n["kind"] == "helper":
+                n["parent"] = "team:Helpers"
+    counted = company.numbers(jobs, company.day(now), now=now)
+    goals = {g.get("team"): g for g in status["today"]}
+    for n in nodes:
+        t = next((t for t in status["teams"] if n["kind"] == "team" and t["team"] == n["name"]), None)
+        if t:
+            got, aim = counted.get(t["team"]), (goals.get(t["team"]) or {}).get("target")
+            n["title"] = t["goal"][:1].upper() + t["goal"][1:]
+            n["doing"] = f"Today, {t['number']}: {got if got is None else round(got)}".replace("None", "no number yet") \
+                + (f", goal {round(aim)}" if aim is not None else "")
+    return {"nodes": nodes, "frozen": frozen(settings), "at": _clock(now),
+            "gate": [{"id": c["ref"], "title": c["title"]} for c in _cards(settings)],
+            "handovers": [{"job": h["job"], "title": app_words.title(h["title"]), "from": h["from"], "to": h["to"], "at": h["at"]}
+                          for h in status["handovers"]]}
+
+
+def tools(settings: Settings) -> Dict[str, Any]:
+    """What the old dashboard shows, one table per tool. Only to look at: its uploads and buttons are still there."""
+    from .agency import space
+
+    def pairs(got: Dict[str, Any]) -> List[List[Any]]:
+        return [[str(k).replace("_", " ").capitalize(), v if isinstance(v, (str, int, float)) else json.dumps(v, default=str)]
+                for k, v in got.items()]
+    each: List[Tuple[str, str, Callable[[], str], List[str], Callable[[], List[List[Any]]]]] = [
+        ("models", "Models at work", lambda: space.models_now(settings),
+         ["When", "Worker", "Model", "Job", "Status", "Note"], lambda: [r[:5] + [_plain(r[5])] for r in space.activity_rows(settings)]),
+        ("releases", "Releases", lambda: "", space.RELEASE_COLUMNS, lambda: space.release_rows(settings)),
+        ("whatsapp", "WhatsApp agent", lambda: "", ["What", "Now"], lambda: pairs(space.whatsapp_summary(settings))),
+        ("pipelines", "Agent pipelines", lambda: "", ["#", "Pipeline", "Status", "Brain calls", "Note"], lambda: space.run_rows(settings)),
+        ("triggers", "Pipeline schedules", lambda: "", ["#", "Name", "Kind", "When", "Next", "Pipeline", "Runs", "On"],
+         lambda: space.trigger_rows(settings)),
+        ("leads", "Sales leads", lambda: "", space.LEAD_COLUMNS, lambda: space.lead_rows(settings)),
+        ("n8n", "n8n upkeep", lambda: "", ["What", "Now"], lambda: pairs(space.n8n_summary(settings))),
+        ("browser", "Browser log", lambda: "", ["When", "Action", "Where", "Result"], lambda: space.browser_rows(settings))]
+    out = []
+    for key, name, line, columns, rows in each:
+        try:
+            out.append({"id": key, "name": name, "line": line(), "columns": columns, "rows": rows()[:100]})
+        except Exception:  # one tool that can't be read mustn't hide the others
+            out.append({"id": key, "name": name, "line": "Office couldn't read this one just now.", "columns": columns, "rows": []})
+    return {"tools": out}
 
 
 def terminals(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
@@ -100,6 +175,8 @@ def terminals(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]
     out = [dict(app_terminal_view.view(j, log, seen=0, boot=BOOT, limit=80), mine=False) for j in live[:24] + ended[:6]]
     for t in out:
         t["state"] = {"done": "finished"}.get(t["state"], t["state"])
+        t["title"] = app_words.title(t.get("title"))
+        t["lines"] = [dict(ln, text=_plain(ln.get("text"))) for ln in t["lines"]]
     return {"terminals": out, "why_not": WATCH_ONLY}
 
 
@@ -158,7 +235,9 @@ def _docs(settings: Settings, text: bool = False) -> List[Dict[str, Any]]:
 def results(settings: Settings) -> Dict[str, Any]:
     from . import app_results
     rows = app_results.listing(_jobs(settings), _docs(settings))[:100]
-    return {"rows": [dict({k: v for k, v in r.items() if k != "at"}, when=_clock(r["at"])) for r in rows], "open": None}
+    shown = [dict({k: v for k, v in r.items() if k != "at"}, when=_clock(r["at"])) for r in rows]
+    names = {t["ref"]: t["name"] for t in app_words.tidy([{"ref": r["ref"], "name": r["title"], "when": r["when"]} for r in shown])}
+    return {"rows": [dict(r, title=names[r["ref"]]) for r in shown if r["ref"] in names], "open": None}
 
 
 def result(settings: Settings, ref: str) -> Dict[str, Any]:
@@ -309,7 +388,8 @@ def _api(settings: Settings, method: str, name: str, raw: bytes, headers: Dict[s
               "via": "session" if owner else "token", "signed_in_at": time.time()}
     if method == "GET":
         views: Dict[str, Callable[[], Dict[str, Any]]] = {
-            "work": lambda: work(settings), "approvals": lambda: approvals(settings, can),
+            "work": lambda: work(settings), "control": lambda: control(settings), "tools": lambda: tools(settings),
+            "approvals": lambda: approvals(settings, can),
             "chat": lambda: {"can": can, "messages": [
                 {"role": "owner" if m["role"] == "owner" else "dost", "text": m["text"]} for m in dost_chat.history(settings)]},
             "terminals": lambda: terminals(settings), "results": lambda: results(settings), "schedules": lambda: schedules(settings, can),

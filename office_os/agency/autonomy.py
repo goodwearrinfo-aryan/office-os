@@ -37,9 +37,10 @@ GOALS = [  # the owner may change these in the app; customer names and prices st
     "January: builds that really pass, judged by hidden tests",
     "February: one agency on a free two-week pilot, on a model whose terms allow customers",
     "March: three agencies paying each month",
+    "Assistant habits, each proved by a check: proof before done (no check means not checked); a handover note that the next worker finishes from; one question list with suggested answers, never asking twice; short reports, result first, under 40 words; honest about limits, passing to a stronger model after set failed tries; every fixed fault leaves a test that failed before; next job picked by the owner's goals and deadlines, with a one-line why; every change has a way back, and what can't be undone waits for the owner. Check what already exists first and propose jobs only for what is missing",
 ]
 QUALITY_GOAL = GOALS[3]
-GOALS_VERSION = "2026-12-31-stars"  # what retries and missing tests serve
+GOALS_VERSION = "2026-12-31-habits"  # what retries and missing tests serve
 REACHES_PEOPLE = re.compile(r"\b(send|sends|sending|post|posts|posting|publish|email|e-mail|whatsapp|sms|tweet|message (?:a|the) (?:client|customer|agency))\b", re.I)
 STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
 SLOW_FOR = 1800       # how long the crew stays slowed after a stall

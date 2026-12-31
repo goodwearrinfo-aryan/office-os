@@ -1726,6 +1726,33 @@
       "first": true
     },
     {
+      "key": "app-words",
+      "version": "v1",
+      "title": "Office app: plain words instead of machine lines",
+      "write": [
+        "office_os/app_words.py"
+      ],
+      "show": [
+        "tests/test_accept_app_words.py"
+      ],
+      "goal": "Write office_os/app_words.py, Python 3.9, standard library only, with 'from __future__ import annotations' as the first line after the docstring. Three pure functions that turn Office's machine lines into words its owner reads in the app. title(text): text without spaces at its ends and without a leading 'Crew:' in any case, the rest starting with a capital letter; other text only loses the spaces at its ends; when nothing is left after 'Crew:' return the text as it was; None gives ''. why(text): the first that fits, looked for anywhere in the text: 's limit)' gives 'The model was too slow, so the job goes to the next worker.'; 'tests still fail' or 'tests fail' gives 'The code didn't pass its tests yet.'; 'answered 429' gives 'The strong model was busy, so the quick one took over.'; the word answered followed by a space and any 5xx number gives 'The strong model had a fault, so the quick one took over.'; anything else comes back unchanged, and None gives ''. tidy(rows): rows are dicts with ref, name and when, newest first. Return a new list of new dicts and leave the given ones as they were. Every name goes through title(). Rows named 'Changelog line for PR #N' become one row at the place of the first, which keeps the first row's ref and when; its name lists the PR numbers once each, in order: with one number 'Changelog line for PR #N', with two 'Changelog lines for PR #207 and #65', with three '#9, #8 and #7', with more the first three and the count: 'Changelog lines for PR #9, #8, #7 and 2 more'. At most 80 lines. The test tests/test_accept_app_words.py is already in the repo, can't be edited, and every case for this file must pass. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-screen-tools",
+      "version": "v1",
+      "title": "Office app: the Tools page, so the old dashboard lives in the app",
+      "write": [
+        "office_os/webapp/screen_tools.js"
+      ],
+      "show": [
+        "tests/test_accept_app_tools.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_tools.js, window.OfficeScreens.tools = (data, ui) => tree. data.tools is a list of {id, name, line, columns, rows}: columns is a list of names and rows a list of lists of cells. ui.open is the id of the open tool, or null. Return one div.col. With no tool open, or an id that isn't in the list: h1 'Tools', a p.s 'Everything else Office does, in one place.', then ul.list with one li per tool, in order, each a button button.row act tool ref the id, with b the name and small the line when it isn't empty; with no tools a p 'No tools yet.' instead of the list. With a tool open: first button.btn act close 'All tools', then h1 the tool's name, a p.s with its line when it isn't empty, and either p 'Nothing here yet.' when it has no rows, or div.tablebox around a table: thead with one tr of th, one per column, and tbody with one tr per row and one td per cell. A cell that is null or undefined shows as an empty string; a 0 shows as 0. Write plain JavaScript, at most 60 lines, starting with \"use strict\"; and window.OfficeScreens = window.OfficeScreens || {};. The screen is a pure function that returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). Text from data is always a plain string child, so <b> stays as written. Use class names exactly as given; never a style prop. The test tests/test_accept_app_tools.py is already in the repo, can't be edited, and every case for this file must pass. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
       "key": "basic-sample",
       "version": "v1",
       "title": "Basic Office: the sample office a stranger sees first",

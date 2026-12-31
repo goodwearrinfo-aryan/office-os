@@ -223,6 +223,36 @@
       "note": "Dec 31 call: 'All work in a sandbox'. The builder thread joins it behind a setting OFFICE_BUILD_RUNNER, off by default, once this passes; GitHub's current rules for Actions on public repos get checked before it's switched on"
     },
     {
+      "key": "job-fixtures",
+      "version": "v1",
+      "first": true,
+      "title": "Made-up test data that mirrors the shape of Office's real jobs",
+      "write": [
+        "office_os/agency/fixtures.py",
+        "tests/test_agency_fixtures.py"
+      ],
+      "show": [
+        "office_os/agency/orchestra.py"
+      ],
+      "goal": "Add office_os/agency/fixtures.py so Office's tests can use job records shaped like the real ones without any real content. shape(jobs) -> {fields: {name: type name}, kinds: {kind: count}, statuses: {status: count}, tiers: {tier: count}, sizes: {field: [min, max] length}} from a list of job dicts; it keeps only field names, type names, counts and lengths, never a value. fake(shape, n, seed=0) -> n job dicts with the same fields and types, kinds, statuses and tiers drawn in the same shares (random.Random(seed)), text made of plain made-up words cut to the same lengths, ids from 1, times from a fixed start an hour apart, and refs like build:fake-<n>:v1. No value from the input ever appears in the output: no title, goal, error, name, email, key or link. save_shape(settings, shape) and load_shape(settings) keep the shape in the private state as fixture-shape.json (temporary file, then swap). main(argv): shape OUT.json reads the live job list through orchestra._jobs(settings).all(); fake SHAPE.json N prints JSON. Tests with made-up jobs: the shape has no input value; fake keeps the shares within one job for n=100; the same seed gives the same output; a title holding an email and a key-like string never shows in shape or fake output; an empty list gives an empty shape and fake gives []. Standard library only, Python 3.9 and newer, made-up data in tests, no network in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Dec 31 call, item 12"
+    },
+    {
+      "key": "rollback-press",
+      "version": "v1",
+      "first": true,
+      "title": "One press puts the live Office back on the last version that passed",
+      "write": [
+        "office_os/agency/rollback.py",
+        "tests/test_agency_rollback.py"
+      ],
+      "show": [
+        "office_os/agency/store.py"
+      ],
+      "goal": "Add office_os/agency/rollback.py: the owner presses once and the live Office goes back to the last version that passed; nothing happens without that press. Versions live in the private state as versions.json: record(settings, commit, tests_passed, tests_failed, now) adds {commit, at, passed, failed} for each start, newest last, keeping 50. commit is 7 to 40 lower-case hex characters, else ValueError. advice(settings) -> {now, back_to, why} or {}: back_to is the newest earlier version with failed == 0 that differs from now; why is one plain sentence. ask(settings, now) -> a request {id, back_to, asked_at, state: 'waiting'} kept in rollback.json, or ValueError 'Nothing to go back to'. press(settings, id, by, now): only by == 'owner' and only a waiting request no older than 15 minutes; it sets state 'pressed' and returns it; anything else raises PermissionError or ValueError with a plain reason. pending(settings) -> the pressed request not yet done, or None: the start-up code reads this and pins back_to; it is never acted on here. done(settings, id, ok, now) marks it 'done' or 'failed'. Nothing here runs git, touches the network or deletes a version. tool(settings) -> {id: 'rollback', name: 'Go back', line, rows} for the app: the current version, the one it would go back to, and the request's state. Tests with tmp state: record and the 50 limit; a bad commit refused; advice skips failed versions and the current one; ask without a good version refused; press by another name refused; an old request refused; pending after press; done; no request means pending is None. Standard library only, Python 3.9 and newer, made-up data in tests, no network in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Dec 31 call, item 13: rollback-advice only advises. The press is the owner's; the Space start-up reads pending() once this passes"
+    },
+    {
       "key": "approvals-checklist",
       "version": "v1",
       "first": true,

@@ -392,6 +392,48 @@ def run_tests(root: Path, limit: float = TEST_LIMIT, run=None, paths=("tests",),
     return out.returncode == 0, tail
 
 
+IMPORT_SKIP = re.compile(r"could not import|No module named|ImportError|cannot import|ModuleNotFoundError", re.I)
+
+
+def own_check(root: Path, write: List[str], run=None, limit: float = 120) -> Tuple[bool, str]:
+    """A build passes only when its own files import and its own tests really ran.
+    Every written module under office_os/ must import in a fresh process, and the job's own
+    test files, when it writes any, must give at least one 'passed' and no skip caused by an
+    import failure. A skip a test declares for another reason (a missing optional program) stays,
+    and its line is kept in the returned text."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
+           "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    go = run or (lambda cmd, **kw: subprocess.run(cmd, **kw))  # nosec B603
+    for p in write:
+        if p.endswith(".py") and p.startswith("office_os/") and not _is_test(p):
+            mod = p[:-3].replace("/", ".")
+            if mod.endswith(".__init__"):
+                mod = mod[: -len(".__init__")]
+            try:
+                out = go([sys.executable, "-c", f"import {mod}"], cwd=str(root), env=env,
+                         capture_output=True, text=True, timeout=limit)
+            except subprocess.TimeoutExpired:
+                return False, f"{p} took longer than {limit:.0f} s to import"
+            if out.returncode != 0:
+                err = ((out.stderr or "") + (out.stdout or "")).strip().splitlines()
+                return False, f"{p} doesn't import: {err[-1][:300] if err else 'no output'}"
+    tests = [p for p in write if _is_test(p) and p.endswith(".py") and (root / p).is_file()]
+    if not tests:
+        return True, ""
+    cmd = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"] + tests
+    try:
+        out = go(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=TEST_LIMIT)
+    except subprocess.TimeoutExpired:
+        return False, "the job's own tests ran too long"
+    text = ((out.stdout or "") + (out.stderr or ""))[-TAIL:]
+    skips = [ln for ln in text.splitlines() if ln.startswith("SKIPPED")]
+    if any(IMPORT_SKIP.search(ln) for ln in skips):
+        return False, text + "\nthe job's own tests were skipped because a file doesn't import"
+    if out.returncode != 0 or not re.search(r"\b\d+ passed\b", text):
+        return False, text + "\nthe job's own tests didn't run and pass"
+    return True, "\n".join(skips)
+
+
 def _shown(root: Path, paths: List[str]) -> str:
     out, left = [], SHOW_CHARS
     for p in paths:
@@ -636,6 +678,14 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if tail.strip():
                 smart.remember(state, str(job.get("ref") or ""), tail)
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
+        for p, text in files.items():  # the winning files, whichever try wrote them
+            if not allowed(p, write):
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_text(text, encoding="utf-8")
+        own_ok, own_tail = own_check(root, write)
+        if not own_ok:  # a suite that passes because the job's own tests were skipped is no pass
+            smart.remember(state, str(job.get("ref") or ""), own_tail)
+            raise BuildError(own_tail.strip().splitlines()[-1] if own_tail.strip() else "the job's own files didn't check out")
         hidden: Dict[str, Any] = {}
         mode = smart.setting(e, "HIDDEN")
         if mode in ("measure", "on"):  # tests written from the job's words by another worker

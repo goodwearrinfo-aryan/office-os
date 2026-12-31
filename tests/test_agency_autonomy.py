@@ -83,14 +83,30 @@ def test_own_jobs_stop_at_the_day_cap_and_when_enough_wait(office):
     assert len(autonomy.find_work(office, now=1000.0 + 86400, modules=mods, tests=[])) >= 1
 
 
-def test_the_watchdog_notices_a_stall_hands_jobs_on_and_slows_down(office):
+def test_the_watchdog_notices_a_stall_hands_jobs_on_but_keeps_every_worker(office):
     _build(office, "waiting", "queued")
     _build(office, "old", "done", finished_at=0.0)
     assert autonomy.heal(office, now=10.0) == []          # starts watching
     handed = []
     why = autonomy.heal(office, now=10.0 + 3700, reap=lambda: handed.append(1) or [1, 2])
     assert why and "an hour" in why[0] and handed
-    assert autonomy.slowed(office, now=10.0 + 3800) and not autonomy.slowed(office, now=10.0 + 3700 + 1900)
+    assert not autonomy.slowed(office, now=10.0 + 3800)  # fewer workers would only make the next stall likelier
+    assert autonomy.heal(office, now=10.0 + 3800) == []  # one stall counts once an hour, not on every tick
+    assert autonomy.heal(office, now=10.0 + 3700 + 3700)  # still nothing finished an hour later
+
+
+def test_a_failed_build_counts_as_the_workers_moving(office):
+    _build(office, "waiting", "queued")
+    assert autonomy.heal(office, now=10.0) == []
+    _build(office, "tried", "failed", error="tests failed", finished_at=3000.0)
+    assert autonomy.heal(office, now=10.0 + 3700) == []
+
+
+def test_refusals_still_slow_the_workers_down(office):
+    for i in range(5):
+        _build(office, f"r{i}", "failed", error="NIM answered 400", finished_at=100.0 + i)
+    assert autonomy.heal(office, now=200.0)
+    assert autonomy.slowed(office, now=300.0)
 
 
 def test_the_watchdog_notices_a_run_of_refusals(office):

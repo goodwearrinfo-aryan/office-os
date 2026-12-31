@@ -26,24 +26,24 @@
 <form id="search-form" style="margin-top:10px"><input id="q" placeholder="Search tasks" style="width:260px"> <button>Search</button></form>
 <table id="search" style="margin-top:6px"></table>
 <form id="token-form" hidden style="margin-top:10px">
-  <span class="muted">This server is open beyond this Mac, so reading needs a token.</span>
+  <span class="muted">This needs a token. Deciding a request needs one with the approve scope.</span>
   <input id="token" type="password" placeholder="oos_…" autocomplete="off" style="width:260px"> <button>Use token</button>
 </form>
 
 <div class="grid">
-  <section style="grid-column: 1 / -1"><h2>Dost: ready for you</h2><div class="counts" id="dost-counts"></div><table id="dost-ready"></table><table id="dost-drafts" style="margin-top:8px"></table></section>
+  <section class="dost" hidden style="grid-column: 1 / -1"><h2>Dost: ready for you</h2><div class="counts" id="dost-counts"></div><table id="dost-ready"></table><table id="dost-drafts" style="margin-top:8px"></table></section>
   <section><h2>Health</h2><table id="checks"></table></section>
   <section><h2>Brain tasks</h2><div class="counts" id="counts"></div></section>
   <section><h2>Needs you</h2><table id="needs"></table></section>
-  <section><h2>Mini worker</h2><div id="mini"></div><table id="mini-recent"></table></section>
+  <section id="mini-section" hidden><h2>Mini worker</h2><div id="mini"></div><table id="mini-recent"></table></section>
   <section><h2>Agents</h2><table id="agents"></table></section>
   <section><h2>Last 24 hours</h2><div id="tput"></div><table id="tput-agents"></table></section>
-  <section><h2>Duet requests</h2><table id="approvals"></table><table id="decided" style="margin-top:8px"></table></section>
+  <section><h2>Duet requests</h2><div id="decide-msg" class="bad"></div><table id="approvals"></table><table id="decided" style="margin-top:8px"></table></section>
   <section><h2>Your rules</h2><table id="rules"></table></section>
-  <section style="grid-column: 1 / -1"><h2>Recent tasks</h2><table id="tasks"></table></section>
-  <section><h2>Dost tasks</h2><table id="dost-tasks"></table></section>
-  <section><h2>Dost scheduled tasks and watches</h2><table id="dost-routines"></table></section>
-  <section style="grid-column: 1 / -1"><h2>Dost's brief</h2><pre id="dost-brief"></pre></section>
+  <section style="grid-column: 1 / -1"><h2>Recent tasks</h2><table id="tasks"></table><pre id="report" hidden style="margin-top:10px"></pre></section>
+  <section class="dost" hidden><h2>Dost tasks</h2><table id="dost-tasks"></table></section>
+  <section class="dost" hidden><h2>Dost scheduled tasks and watches</h2><table id="dost-routines"></table></section>
+  <section class="dost" hidden style="grid-column: 1 / -1"><h2>Dost's brief</h2><pre id="dost-brief"></pre></section>
   <section style="grid-column: 1 / -1"><h2>Latest brief</h2><pre id="brief"></pre></section>
   <section style="grid-column: 1 / -1"><h2>Office OS activity</h2><table id="audit"></table></section>
 </div>
@@ -70,6 +70,35 @@ async function get(path) {
   if (!r.ok) throw new Error(path + " " + r.status);
   return r.json();
 }
+async function post(path, body) {
+  const r = await fetch(BASE + path, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers()), body: JSON.stringify(body) });
+  if (r.status === 401) { $("token-form").hidden = false; throw new Error("deciding needs a token with the approve scope"); }
+  const out = await r.json().catch(() => ({})); if (!r.ok) throw new Error(out.error || String(r.status)); return out;
+}
+// A request waiting for a yes or no. The person's own words go with the decision.
+function decider(tr, id) {
+  const td = document.createElement("td"), said = document.createElement("input");
+  said.placeholder = "Your words, e.g. yes, go ahead"; said.className = "said"; td.appendChild(said);
+  [["Approve", "approve"], ["Decline", "decline"]].forEach(([label, verb]) => {
+    const b = document.createElement("button"); b.textContent = label; b.style.marginLeft = "4px";
+    b.addEventListener("click", async () => {
+      const words = said.value.trim();
+      if (words.length < 2) { $("decide-msg").textContent = "Write a few words of your own to decide this."; return; }
+      try { await post("/api/approvals/" + id + "/" + verb, { owner_said: words }); $("decide-msg").textContent = ""; said.value = ""; refresh(); }
+      catch (e) { $("decide-msg").textContent = e.message; }
+    });
+    td.appendChild(b);
+  });
+  tr.appendChild(td);
+}
+// Redrawing the page would wipe words someone is still typing.
+function typing() { return [...document.querySelectorAll("input.said")].some((i) => i.value || i === document.activeElement); }
+async function showReport(id) {
+  const box = $("report");
+  try { const t = await get("/api/tasks/" + encodeURIComponent(id)); box.textContent = t.report_text || t.result || t.body; }
+  catch (e) { box.textContent = e.message; }
+  box.hidden = false;
+}
 function when(ts) { return ts ? new Date(ts * 1000).toLocaleString() : "–"; }
 
 async function refresh() {
@@ -79,6 +108,7 @@ async function refresh() {
     rows($("checks"), ["Check", "State", "Why"], h.checks, (tr, c) => { cell(tr, c.name); cell(tr, c.ok ? "ok" : "problem", c.ok ? "ok" : "bad"); cell(tr, c.reason); });
     const counts = $("counts"); counts.replaceChildren();
     Object.entries((h.brain && h.brain.tasks) || {}).forEach(([k, v]) => { const d = document.createElement("div"); const b = document.createElement("b"); b.textContent = v; d.appendChild(b); d.append(k.toLowerCase().replace("_", " ")); counts.appendChild(d); });
+    $("mini-section").hidden = !h.mini_installed;
     const m = h.mini; $("mini").textContent = m ? `${m.paused ? "Paused (STOP file)" : "Running"} · ${m.waiting} waiting · ${m.answered} answered` : "not found";
   } catch (e) { $("stamp").textContent = "Can't reach the API: " + e.message; }
   try {
@@ -91,7 +121,11 @@ async function refresh() {
   } catch (e) { rows($("needs"), ["Needs you"], [], () => {}); }
   try {
     const t = await get("/api/tasks?limit=15");
-    rows($("tasks"), ["Task", "Status", "Category", "Agent", "Updated"], t, (tr, x) => { cell(tr, x.title); cell(tr, x.status, x.status === "FAILED" ? "bad" : ""); cell(tr, x.category); cell(tr, x.assigned_to); cell(tr, ago(x.updated_at)); });
+    rows($("tasks"), ["Task", "Status", "Category", "Agent", "Updated"], t, (tr, x) => {
+      const td = document.createElement("td"), open = document.createElement("a");
+      open.href = "#report"; open.textContent = x.title; open.addEventListener("click", (ev) => { ev.preventDefault(); showReport(x.task_id); });
+      td.appendChild(open); tr.appendChild(td);
+      cell(tr, x.status, x.status === "FAILED" ? "bad" : ""); cell(tr, x.category); cell(tr, x.assigned_to); cell(tr, ago(x.updated_at)); });
   } catch (e) {}
   try {
     const q = await get("/api/mini?limit=8");
@@ -108,7 +142,7 @@ async function refresh() {
   } catch (e) {}
   try {
     const a = await get("/api/approvals?recent=5");
-    rows($("approvals"), ["Waiting", "Asked by", "Age"], a.pending, (tr, x) => { cell(tr, x.summary); cell(tr, x.requested_by); cell(tr, ago(x.created_at)); });
+    rows($("approvals"), ["Waiting", "Asked by", "Age", "Your answer"], a.pending, (tr, x) => { cell(tr, x.summary); cell(tr, x.requested_by); cell(tr, ago(x.created_at)); decider(tr, x.id); });
     rows($("decided"), ["Decided", "Answer", "When"], a.recent, (tr, x) => { cell(tr, x.summary); cell(tr, x.status, /^APPROVED$/i.test(x.status) ? "ok" : /^DECLINED$/i.test(x.status) ? "bad" : ""); cell(tr, ago(x.decided_at || x.created_at)); });
   } catch (e) {}
   try {
@@ -121,9 +155,11 @@ async function refresh() {
     rows($("audit"), ["When", "Who", "Via", "Tool", "Result"], au, (tr, x) => { cell(tr, when(x.ts)); cell(tr, x.who); cell(tr, x.via); cell(tr, x.tool); cell(tr, x.ok ? "ok" : (x.error || "failed"), x.ok ? "ok" : "bad"); });
   } catch (e) {}
   try { const b = await get("/api/brief"); $("brief").textContent = b.text; } catch (e) { $("brief").textContent = "No brief yet."; }
+  let dost = 0;   // Dost's sections show only once Dost has something in them
   // Dost's Tasks page. Read-only here: answers and approvals go through Dost, with the owner's words.
   try {
     const d = await get("/api/dost/board?done_limit=5");
+    dost += Object.values(d.counts || {}).reduce((a, b) => a + b, 0);
     const dc = $("dost-counts"); dc.replaceChildren();
     [["ready", "ready for you"], ["working", "working"], ["waiting", "waiting"], ["stopped", "stopped"], ["done", "done lately"]].forEach(([k, label]) => {
       const div = document.createElement("div"); const b = document.createElement("b"); b.textContent = (d.counts || {})[k] || 0; div.appendChild(b); div.append(label); dc.appendChild(div); });
@@ -135,14 +171,17 @@ async function refresh() {
   } catch (e) { rows($("dost-ready"), ["Dost"], [], () => {}); }
   try {
     const dr = await get("/api/dost/drafts?status=waiting&limit=10");
+    dost += dr.length;
     rows($("dost-drafts"), ["Draft waiting for your yes", "To", "Text"], dr, (tr, x) => { cell(tr, "#" + x.id + " " + x.kind + (x.subject ? ": " + x.subject : "")); cell(tr, x.to_addr); cell(tr, x.body.length > 160 ? x.body.slice(0, 159) + "…" : x.body); });
   } catch (e) {}
   try {
     const ro = await get("/api/dost/routines");
     const items = [].concat(ro.scheduled, ro.watches, ro.reminders.map((r) => ({ kind: "reminder", name: r.text, schedule: r.when, next: r.when })));
+    dost += items.length;
     rows($("dost-routines"), ["What", "Kind", "When", "Next"], items, (tr, x) => { cell(tr, x.name); cell(tr, x.kind); cell(tr, x.schedule); cell(tr, x.next); });
   } catch (e) {}
   try { const db = await get("/api/dost/brief"); $("dost-brief").textContent = db.text; } catch (e) { $("dost-brief").textContent = "No brief yet."; }
+  document.querySelectorAll(".dost").forEach((s) => { s.hidden = !dost; });
 }
 $("search-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -157,7 +196,7 @@ $("token-form").addEventListener("submit", (ev) => {
   const t = $("token").value.trim(); if (!t) return;
   sessionStorage.setItem("oos-token" + BASE, t); $("token").value = ""; $("token-form").hidden = true; refresh();
 });
-refresh(); setInterval(refresh, 30000);
+refresh(); setInterval(() => { if (!typing()) refresh(); }, 10000);
 </script>
 </body>
 </html>

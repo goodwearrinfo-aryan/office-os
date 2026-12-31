@@ -30,6 +30,15 @@ declining go through Duet's own CLI and need the `approve` scope plus the
 owner's words. It never trades, sends or deletes.
 Standard library only, Python 3.9+.
 
+## Licence: free to read, paid to use
+
+Anyone may read this code on GitHub for free. Running, copying, changing,
+hosting or selling it, for a business or for yourself, needs a paid licence
+from Aryan Agarwal. To ask for one,
+[open an issue](https://github.com/goodwearrinfo-aryan/office-os/issues/new).
+Issues are public, so leave out anything private. The setup steps below are
+for licence holders. The full terms are in [LICENSE](LICENSE).
+
 ## Quick start
 
 ```

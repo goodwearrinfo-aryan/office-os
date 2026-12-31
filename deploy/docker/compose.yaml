@@ -1,12 +1,16 @@
 # Office OS behind single sign-on, for a Linux host.
 #
 #   1. Put the shared secret in ./secrets/sso_secret (32+ random characters):
-#        openssl rand -hex 32 > secrets/sso_secret && chmod 600 secrets/sso_secret
+#        openssl rand -hex 32 > secrets/sso_secret
+#      Then: chmod 700 secrets && chmod 444 secrets/*   (the containers run as
+#      other users, so 600 files make Office OS stop at start)
 #   2. Fill in the OIDC settings in oauth2-proxy.yaml (issuer, client id) and put
 #      the client secret and a cookie secret in ./secrets/. Any OIDC provider works: Okta, Entra ID, Google,
 #      Keycloak. For SAML, use a SAML-capable proxy instead; Office OS only needs
 #      the three headers.
-#   3. docker compose up -d, then give people roles:
+#   3. Point at the brain's data. Its own compose file keeps it in a volume:
+#        export OFFICE_TREE_HOST=$(docker volume inspect office_office-data -f '{{.Mountpoint}}')
+#   4. docker compose up -d, then give people roles:
 #        docker compose exec office-os office-os role set group office-admins admin
 #
 # Only oauth2-proxy is published. Office OS listens on the internal network and

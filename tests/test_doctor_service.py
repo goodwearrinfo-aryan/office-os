@@ -26,7 +26,7 @@ def test_doctor_failures(tmp_path):
     s = config.load({"HOME": str(tmp_path), "OFFICE_OS_TOKEN": "short", "OFFICE_OS_HOST": "0.0.0.0"})
     lv = levels(doctor.run(s, check_port=False))
     assert lv["brain_db"] == "fail" and lv["token"] == "fail" and lv["host"] == "warn"
-    assert lv["mini_inbox"] == "fail"  # ~/ai-office/data missing entirely
+    assert lv["mini_inbox"] == "ok"  # no mini worker here at all: it's optional
 
 
 def test_doctor_brain_without_duet(tmp_path):

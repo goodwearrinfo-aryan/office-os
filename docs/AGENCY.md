@@ -6,10 +6,14 @@ theirs was used; their offerings were read from their public pages only.
 
 | Agency | What they sell (their own pages) |
 |---|---|
-| Satva Solutions | n8n and AI automation for accounting and ERP: AP/AR, invoices, bank reconciliation, close, expenses, reports; QuickBooks, Xero, Zoho Books, SAP, NetSuite, Odoo and more; hosted and supported |
-| InfyOm Technologies | self-hosted n8n setup, monitoring, backups and upkeep; 300+ app integrations; voice and WhatsApp agents |
-| AI Garage | n8n builds the client owns; a WhatsApp agent that asks a person before each action |
-| RisonAI Tech | LLM agents and multi-agent systems, WhatsApp Business chatbots, RAG, custom CRMs, agent workflows with approval checkpoints |
+| Agency A | n8n and AI automation for accounting and ERP: AP/AR, invoices, bank reconciliation, close, expenses, reports; QuickBooks, Xero, Zoho Books, SAP, NetSuite, Odoo and more; hosted and supported |
+| Agency B | self-hosted n8n setup, monitoring, backups and upkeep; 300+ app integrations; voice and WhatsApp agents |
+| Agency D | n8n builds the client owns; a WhatsApp agent that asks a person before each action |
+| Agency C | LLM agents and multi-agent systems, WhatsApp Business chatbots, RAG, custom CRMs, agent workflows with approval checkpoints |
+
+The firms go by letters because this repo is public. To have `compare-daily`
+re-read their pages, put `{"Agency A": "https://..."}` in
+`<state>/agency/compare-pages.json`, which stays with Office's private state.
 
 ## The rule: nothing runs without a yes
 
@@ -78,7 +82,7 @@ as proof passed.
 | whatsapp | 23 passed | **ahead**: covers all 7 of theirs, adds 7 | nothing |
 | accounting | 66 passed | **ahead**: covers all 8 of theirs, adds 9 | nothing |
 | pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
-| n8n | 25 passed | not ahead yet: covers 11 of their 12 and adds 7 | hosting it for the client (Satva hosts; ours runs on the client's own server) |
+| n8n | 25 passed | not ahead yet: covers 11 of their 12 and adds 7 | hosting it for the client (Agency A hosts; ours runs on the client's own server) |
 | sales | 11 passed | **ahead**: covers all 5 of theirs, adds 7 | voice booking (ours books by text); their pages list little detail |
 | d2c | 10 passed | **ahead**: covers both of theirs, adds 7 | their pages name e-commerce and Shopify automation with no detail, so this is a thin comparison |
 

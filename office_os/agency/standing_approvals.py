@@ -1,99 +1,118 @@
-"""Standing approvals: small, safe kinds a person can leave switched on.
+"""Standing approvals for small, repeatable actions.
 
-Only the kinds in SMALL (build-branch work) may ever be standing. Anything
-in NEVER is refused everywhere, always. State lives in one JSON file whose
-path the caller passes in. Past approvals never switch anything on by
-themselves: nothing here reads them.
+Only the owner can switch kinds on/off. Kinds must be in SMALL and must not
+contain any NEVER word. Auto-approval applies only when the check's action is
+enabled, contains no NEVER word, and the source is not the approver ('office').
 """
 from __future__ import annotations
 
 import json
-import time
-from typing import Any, Callable, Dict, List
+import os
+from typing import Any, Dict, List, Optional
 
 SMALL = ("merge_into_build_branch", "requeue_build", "retry_build", "rerun_tests")
-NEVER = ("publish", "post", "send", "message", "delete", "pay", "spend", "money",
-         "merge_into_main", "go_live", "secret", "account", "approval_rules", "freeze")
+NEVER = (
+    "publish", "post", "send", "message", "delete", "pay", "spend", "money",
+    "merge_into_main", "go_live", "secret", "account", "approval_rules", "freeze"
+)
+APPROVER = "office"
 
 
-class StandingApprovalError(RuntimeError):
+class StandingError(RuntimeError):
     pass
 
 
+def _contains_never(text: str) -> bool:
+    """Return True if any NEVER word appears in text (case-insensitive)."""
+    lowered = text.lower()
+    return any(word.lower() in lowered for word in NEVER)
+
+
 def _load(path: str) -> Dict[str, Any]:
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return {"on": {}, "log": []}
-    if not isinstance(data, dict):
-        raise StandingApprovalError("standing approvals file is not a JSON object")
-    data.setdefault("on", {})
-    data.setdefault("log", [])
-    return data
+    if not os.path.exists(path):
+        return {"enabled": [], "log": []}
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
 
 
 def _save(path: str, data: Dict[str, Any]) -> None:
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-
-
-def _has_never(text: str) -> bool:
-    low = str(text or "").lower()
-    return any(word in low for word in NEVER)
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
 
 def switch(path: str, kind: str, on: bool, by: str) -> None:
-    """Turn a small kind on or off; only the owner may, and NEVER kinds never."""
+    """Turn a standing approval kind on or off.
+
+    Raises StandingError if:
+    - by is not 'owner'
+    - kind contains a NEVER word
+    - kind is not in SMALL
+    """
     if by != "owner":
-        raise StandingApprovalError("only the owner can switch a standing approval")
+        raise StandingError("only the owner can switch")
+    if _contains_never(kind):
+        raise StandingError(f"kind '{kind}' contains a forbidden word")
     if kind not in SMALL:
-        raise StandingApprovalError(f"'{kind}' is not a kind that can be standing")
-    if _has_never(kind):
-        raise StandingApprovalError(f"'{kind}' contains a word Office never auto-approves")
+        raise StandingError(f"kind '{kind}' is not a small standing approval")
+
     data = _load(path)
+    enabled: List[str] = data.setdefault("enabled", [])
     if on:
-        data["on"][kind] = True
+        if kind not in enabled:
+            enabled.append(kind)
     else:
-        if not data["on"].pop(kind, None):
-            raise StandingApprovalError(f"'{kind}' is not switched on, so it cannot be switched off")
+        if kind in enabled:
+            enabled.remove(kind)
     _save(path, data)
 
 
 def kinds(path: str) -> List[str]:
-    """List the kinds currently switched on."""
-    return sorted(_load(path)["on"])
+    """Return the list of kinds that are currently switched on."""
+    data = _load(path)
+    return list(data.get("enabled", []))
 
 
 def may_auto(check: Dict[str, Any], path: str) -> bool:
-    """True only for a switched-on kind, with no NEVER word and a different source."""
-    action = str(check.get("action", ""))
-    if action not in kinds(path):
+    """Return True if the check qualifies for standing approval."""
+    action = check.get("action", "")
+    summary = check.get("summary", "")
+    source = check.get("source", "")
+
+    if source == APPROVER:
         return False
-    if _has_never(action) or _has_never(check.get("summary", "")):
+    if _contains_never(action) or _contains_never(summary):
         return False
-    return check.get("source") != "office"
+    enabled = kinds(path)
+    return action in enabled
 
 
-def auto(check: Dict[str, Any], path: str, decide: Callable[..., Any],
-         now: Callable[[], float] = time.time) -> Any:
-    """Approve a check through the injected decide and log it for undo."""
-    n = check.get("id")
+def auto(check: Dict[str, Any], path: str, decide: Any, now: int) -> Dict[str, Any]:
+    """Approve the check via standing approval and log it.
+
+    Raises StandingError if the check does not qualify.
+    """
     if not may_auto(check, path):
-        raise StandingApprovalError("this check is not allowed a standing approval")
-    result = decide(n, True, "standing approval", "office")
+        raise StandingError("check does not qualify for standing approval")
+
+    n = check["id"]
+    kind = check["action"]
+    decide(n, True, "standing approval", APPROVER)
+
+    entry = {"id": n, "kind": kind, "at": now, "undo": True}
     data = _load(path)
-    data["log"].append({"id": n, "kind": check.get("action"), "at": now(), "undo": False})
+    log: List[Dict[str, Any]] = data.setdefault("log", [])
+    log.append(entry)
     _save(path, data)
-    return result
+    return entry
 
 
-def undo(path: str, n: Any, undo_fn: Callable[[Any], Any]) -> Any:
-    """Undo an auto approval through the injected undo_fn and mark it undone."""
+def undo(path: str, n: int, undo_fn: Any) -> None:
+    """Call undo_fn(n) and mark the log entry as undone."""
     data = _load(path)
-    for entry in data["log"]:
-        if entry["id"] == n and not entry["undo"]:
-            entry["undo"] = True
-            _save(path, data)
-            return undo_fn(n)
-    raise StandingApprovalError(f"no standing approval for check #{n} to undo")
+    log: List[Dict[str, Any]] = data.get("log", [])
+    for entry in log:
+        if entry.get("id") == n:
+            undo_fn(n)
+            entry["undo"] = False
+            break
+    _save(path, data)

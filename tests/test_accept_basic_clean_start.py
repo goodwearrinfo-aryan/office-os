@@ -45,6 +45,17 @@ def test_a_stranger_sees_a_live_office(tmp_path):
     run = subprocess.run([sys.executable, str(f), "watch", "Scout", "--", sys.executable, "-c", "print('hi')"],
                          cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=30)
     assert run.returncode == 0 and "hi" in run.stdout
+    assert [x.name for x in tmp_path.iterdir() if x.name.startswith(".office")] == [".office-basic"]
+
+
+# Waits for the job basic-ask-command: until __main__.py knows `ask ... --timeout`, this one step
+# is expected to fail. The mark switches itself off when the command lands; then delete it.
+@pytest.mark.xfail("--timeout" not in (DIR / "__main__.py").read_text(encoding="utf-8"),
+                   reason="waits for the job basic-ask-command", strict=True)
+def test_an_unanswered_ask_is_never_a_yes(tmp_path):
+    from office_os.basic import pack
+    f = pack.one_file(DIR, tmp_path / "office.pyz")
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1", "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
     ask = subprocess.run([sys.executable, str(f), "ask", "Scout", "Go?", "--timeout", "1"], cwd=str(tmp_path), env=env,
                          capture_output=True, text=True, timeout=30)
     assert ask.returncode == 3, "nobody answered, so it's never a yes: " + ask.stderr

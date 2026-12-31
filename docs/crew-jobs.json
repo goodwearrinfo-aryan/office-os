@@ -2,20 +2,6 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
-      "key": "basic-asks",
-      "version": "v1",
-      "title": "Basic Office: an agent asks, a person says yes or no",
-      "write": [
-        "office_os/basic/asks.py"
-      ],
-      "show": [
-        "tests/test_accept_basic_asks.py",
-        "docs/basic-office.md"
-      ],
-      "goal": "Write office_os/basic/asks.py: the approvals of Basic Office. An agent asks a question and stops until a person says yes or no. FILE = 'asks.jsonl' in the same folder as events.jsonl, one JSON object per line, only ever added to: a question {id, agent, question, group, at} or an answer {id, yes, at}. ask(folder, agent, question, group='Your agents', now=None) -> id (uuid4 hex, 12 characters); it also calls events.add with state waiting and the question. waiting(folder) lists the unanswered ones, oldest first, as {id, agent, question, at}. answered(folder, id) is True, False or None. answer(folder, id, yes, now=None): yes must be a real bool, else ValueError; KeyError for an id nobody asked; ValueError when it was answered before; then events.add with state working and the line 'You said yes' or 'You said no'. wait(folder, id, timeout=None, sleep=time.sleep, clock=time.monotonic) looks every half second and returns the answer, or None when the time is up. No answer, a broken line or an error is never a yes. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. The first answer in the file counts, whatever comes later. Hold one threading.Lock while adding. Questions are put on one line, keys in them (sk-, ghp_, hf_, nvapi-) become [hidden], and they are cut to 200 characters; an empty one is a ValueError. Skip lines that aren't a JSON object. Import events inside the functions: from . import events. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
-      "first": true
-    },
-    {
       "key": "app-pause-loads",
       "version": "v1",
       "first": true,
@@ -43,6 +29,20 @@
       "first": true
     },
     {
+      "key": "basic-ask-command",
+      "version": "v1",
+      "title": "Basic Office: ask from any agent, and commands that run as they're pasted",
+      "write": [
+        "office_os/basic/__main__.py"
+      ],
+      "show": [
+        "office_os/basic/__main__.py",
+        "tests/test_accept_basic_ask_command.py"
+      ],
+      "goal": "Change office_os/basic/__main__.py, shown below. Keep everything else working exactly as it does. 1) New command: ask NAME \"QUESTION\" [--timeout SECONDS]. It calls asks.ask and then asks.wait from . import asks, says in one line that the person answers on the page of 'python3 office.pyz mine', and returns 0 for yes, 1 for no and 3 when the time is up; so any script can write: office.pyz ask Scout \"Send it?\" && send. Anything else after ask is a helpful line and 2. 2) mine: the board gets 'asks' from asks.waiting(folder), and server.make gets answer=, which calls asks.answer(folder, id, yes). 3) The sample office can be answered too, and writes nothing: its board gets 'asks', one entry {id, agent, question, at} per agent that is waiting, with the agent's id as the id; its answer remembers the press in memory, for the current minute of the story, takes that question off the page, and puts {'at', 'text': 'You said yes to Di'} (or no) first in the log, 8 at most. Read the board with .get, because it may have no groups or log. 4) What people paste must run: the claude-code command is shlex.join([sys.executable, os.path.abspath(sys.argv[0]), 'claude-code-hook']), and the next-step line and the help say python3 office.pyz mine, never office mine. Add ask to the help. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
+      "first": true
+    },
+    {
       "key": "basic-answer-page",
       "version": "v1",
       "title": "Basic Office: Yes and No on the page",
@@ -56,20 +56,6 @@
         "tests/test_accept_basic_answer_page.py"
       ],
       "goal": "Change office_os/basic/view.js and office_os/basic/draw.js, both shown below, so that a person can answer an agent on the page. Keep everything else working exactly as it does. view.js: after the header, before the hands, div.asks with one div.asking per entry of board.asks (which may be missing): a p with b the agent's name, the word 'asks:' and the question, then button.yes with act 'yes', ref the id, the label 'Yes to <agent>' and the word Yes, and button.no in the same way with No. The view stays a pure function that returns trees. draw.js: a button whose tree has act and ref gets addEventListener('click', ...); nothing else does. A press sends, once per id, fetch('api/answer', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Office': '1'}, body: JSON.stringify({id, yes})}) and sets disabled = true on both buttons of that question, also after the page is drawn again a second later. When the answer isn't ok and isn't 409, or nothing answers, let the person press again. When window.OFFICE_FRAMES is set there is nobody to ask, so a press only rests the buttons. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. The page is redrawn every second with replaceChildren, so give the focus back to the same button (by act and ref) after a redraw, when document.activeElement is there. Plain JavaScript, no HTML strings.",
-      "first": true
-    },
-    {
-      "key": "basic-ask-command",
-      "version": "v1",
-      "title": "Basic Office: ask from any agent, and commands that run as they're pasted",
-      "write": [
-        "office_os/basic/__main__.py"
-      ],
-      "show": [
-        "office_os/basic/__main__.py",
-        "tests/test_accept_basic_ask_command.py"
-      ],
-      "goal": "Change office_os/basic/__main__.py, shown below. Keep everything else working exactly as it does. 1) New command: ask NAME \"QUESTION\" [--timeout SECONDS]. It calls asks.ask and then asks.wait from . import asks, says in one line that the person answers on the page of 'python3 office.pyz mine', and returns 0 for yes, 1 for no and 3 when the time is up; so any script can write: office.pyz ask Scout \"Send it?\" && send. Anything else after ask is a helpful line and 2. 2) mine: the board gets 'asks' from asks.waiting(folder), and server.make gets answer=, which calls asks.answer(folder, id, yes). 3) The sample office can be answered too, and writes nothing: its board gets 'asks', one entry {id, agent, question, at} per agent that is waiting, with the agent's id as the id; its answer remembers the press in memory, for the current minute of the story, takes that question off the page, and puts {'at', 'text': 'You said yes to Di'} (or no) first in the log, 8 at most. Read the board with .get, because it may have no groups or log. 4) What people paste must run: the claude-code command is shlex.join([sys.executable, os.path.abspath(sys.argv[0]), 'claude-code-hook']), and the next-step line and the help say python3 office.pyz mine, never office mine. Add ask to the help. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
     },
     {

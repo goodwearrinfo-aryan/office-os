@@ -68,3 +68,28 @@ def test_quick_check_fails_fast_and_a_quick_pass_still_needs_the_whole_suite(tmp
     assert not ok and run.cmds[1][-1] == "tests"  # the whole suite decides
     run = Runs(0)
     assert builder.check_tests(tmp_path, {}, ["tests/test_a.py"], [], [], run=run)[0] and run.cmds[0][-1] == "tests"
+
+
+def test_a_load_error_keeps_its_real_line_not_pytests_count():
+    tail = ("==================================== ERRORS ====================================\n"
+            "_______________ ERROR collecting tests/test_agency_pay_links.py _______________\n"
+            "tests/test_agency_pay_links.py:3: in <module>\n    from office_os.agency.pay_links import make\n"
+            "E   ImportError: cannot import name 'make' from 'office_os.agency.pay_links'\n"
+            "=========================== short test summary info ============================\n"
+            "ERROR tests/test_agency_pay_links.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n"
+            "12 skipped, 1 error in 3.10s\n")
+    note = builder.fail_note(tail)
+    assert note["tests"] == ["tests/test_agency_pay_links.py"] and note["error"].startswith("E   ImportError: cannot import name 'make'")
+
+
+def test_a_module_that_doesnt_import_is_reported_with_its_traceback_before_any_test_run(tmp_path):
+    (tmp_path / "office_os").mkdir()
+    (tmp_path / "office_os/__init__.py").write_text("")
+    (tmp_path / "office_os/broken.py").write_text("x = undefined_name\n")
+    (tmp_path / "office_os/fine.py").write_text("y = 1\n")
+    assert builder.import_check(tmp_path, ["office_os/fine.py", "tests/test_fine.py"]) == (True, "")
+    ok, why = builder.import_check(tmp_path, ["office_os/fine.py", "office_os/broken.py"])
+    assert not ok and "office_os/broken.py doesn't import" in why and "NameError" in why
+    run = Runs()  # no test run is started at all
+    assert builder.check_tests(tmp_path, {}, ["office_os/broken.py"], [], [], run=run)[0] is False and run.cmds == []
+    assert builder._failing(["office_os/broken.py", "tests/test_broken.py"], why) == ["office_os/broken.py"]

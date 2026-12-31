@@ -91,6 +91,26 @@ Answer with one block only:
 === END FILE ==="""
 
 
+def signatures(text: str) -> List[str]:
+    """Each public function and class as its signature and the first line of its docstring, no body,
+    so tests written from the job's words call the real names and arguments."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    out = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+            doc = (ast.get_docstring(node) or "").strip().splitlines()
+            if isinstance(node, ast.FunctionDef):
+                head = f"{node.name}({ast.unparse(node.args)})" if hasattr(ast, "unparse") else node.name
+            else:
+                head = f"class {node.name}"
+            out.append(head + (f": {doc[0][:120]}" if doc else ""))
+    return out
+
+
 def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str, str], run=None) -> Dict[str, Any]:
     """A second worker writes tests from the job's wording alone (it never sees the code or the
     builder's tests); they run beside the builder's own. Returns {"ok", "note", "path"}."""
@@ -98,7 +118,7 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
     if not mods:
         return {"ok": None, "note": "no module to test"}
     mod = mods[0]
-    names = ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
+    names = "; ".join(signatures(files.get(mod, ""))[:20]) or ", ".join(public_names(files.get(mod, ""))[:20]) or "(none)"
     path = f"tests/test_hidden_{Path(mod).stem}.py"
     try:
         answer = brain.chat([{"role": "user", "content": HIDDEN.format(
@@ -112,11 +132,15 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
         return {"ok": None, "note": "no hidden tests written"}
     (root / path).parent.mkdir(parents=True, exist_ok=True)
     (root / path).write_text(text, encoding="utf-8")
-    try:
-        ok, tail = run_tests(root, run=run)
+    try:  # only the hidden file: the builder's own tests already passed
+        ok, tail = run_tests(root, run=run, paths=(path,), stop_first=False)
     finally:
         (root / path).unlink(missing_ok=True)
-    return {"ok": ok, "note": "" if ok else (tail.strip().splitlines() or [""])[-1][:200], "path": path}
+    last = (tail.strip().splitlines() or [""])[-1][:200]
+    if not ok and re.search(r"ImportError|cannot import name|NameError|has no attribute|SyntaxError|errors? during collection|"
+                            r"fixture '[^']+' not found|pytest found no tests", tail):
+        return {"ok": None, "note": f"the hidden tests themselves didn't run: {last}", "path": path, "tail": tail[-800:]}
+    return {"ok": ok, "note": "" if ok else last, "path": path, "tail": "" if ok else tail[-800:]}
 
 
 class BuildError(RuntimeError):
@@ -194,13 +218,14 @@ def open_draft_pr(repo: str, base: str, branch: str, files: Dict[str, str], titl
 GROUPS_PER_DAY = 6  # new pull requests Office may open in a day; every later build joins an open one
 
 
-def group_branch(team: str, day: str, n: int = 1) -> str:
+def group_branch(team: str, day: str, n: int = 1, tag: str = "") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", team.lower()).strip("-") or "engineering"
-    return f"crew/group-{slug}-{day}" + (f"-{n}" if n > 1 else "")
+    tag = re.sub(r"[^a-z0-9]+", "", (tag or "").lower())[:8]
+    return f"crew/group-{slug}-{day}" + (f"-{tag}" if tag else "") + (f"-{n}" if n > 1 else "")
 
 
 def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str], title: str, token: str,
-                 opened_today: int, call=None) -> Dict[str, Any]:
+                 opened_today: int, call=None, tag: str = "") -> Dict[str, Any]:
     """Add one passing build to its team's pull request for the day, as one commit.
 
     The first build of a team's day opens that PR (a draft into `base`); later ones are new
@@ -231,7 +256,7 @@ def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str
                 "group": True}
 
     for n in range(1, 10):
-        branch = group_branch(team, day, n)
+        branch = group_branch(team, day, n, tag)
         try:
             call("GET", f"/git/ref/heads/{branch}")
         except Exception:  # no such branch yet: this team's next PR of the day
@@ -252,7 +277,7 @@ def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str
             return append(branch, pr)
     for pr in call("GET", "/pulls?state=open&per_page=50") or []:  # the day's cap is used: join any open group
         ref = str((pr.get("head") or {}).get("ref") or "")
-        if ref.startswith("crew/group-"):
+        if ref.startswith("crew/group-") and (not tag or f"-{tag}" in ref):
             return append(ref, pr)
     return {"held": True}
 
@@ -343,11 +368,12 @@ def _run_group(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> s
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
 
 
-def run_tests(root: Path, limit: float = TEST_LIMIT, run=None) -> Tuple[bool, str]:
-    """The whole suite in its own process, with no secrets in its environment, a few runs at a time."""
+def run_tests(root: Path, limit: float = TEST_LIMIT, run=None, paths=("tests",), stop_first: bool = True) -> Tuple[bool, str]:
+    """The whole suite (or `paths`; none means pytest finds the tests itself) in its own process,
+    with no secrets in its environment, a few runs at a time."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
-    cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "tests"]
+    cmd = [sys.executable, "-m", "pytest", "-q"] + (["-x"] if stop_first else []) + ["-p", "no:cacheprovider"] + list(paths)
     with test_slots():
         try:
             if run is None:
@@ -364,6 +390,48 @@ def run_tests(root: Path, limit: float = TEST_LIMIT, run=None) -> Tuple[bool, st
     if out.returncode == 0 and not re.search(r"\b\d+ passed\b", tail):
         return False, tail + "\n(no 'passed' line in pytest's output, so this run doesn't count as a pass)"
     return out.returncode == 0, tail
+
+
+IMPORT_SKIP = re.compile(r"could not import|No module named|ImportError|cannot import|ModuleNotFoundError", re.I)
+
+
+def own_check(root: Path, write: List[str], run=None, limit: float = 120) -> Tuple[bool, str]:
+    """A build passes only when its own files import and its own tests really ran.
+    Every written module under office_os/ must import in a fresh process, and the job's own
+    test files, when it writes any, must give at least one 'passed' and no skip caused by an
+    import failure. A skip a test declares for another reason (a missing optional program) stays,
+    and its line is kept in the returned text."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
+           "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    go = run or (lambda cmd, **kw: subprocess.run(cmd, **kw))  # nosec B603
+    for p in write:
+        if p.endswith(".py") and p.startswith("office_os/") and not _is_test(p):
+            mod = p[:-3].replace("/", ".")
+            if mod.endswith(".__init__"):
+                mod = mod[: -len(".__init__")]
+            try:
+                out = go([sys.executable, "-c", f"import {mod}"], cwd=str(root), env=env,
+                         capture_output=True, text=True, timeout=limit)
+            except subprocess.TimeoutExpired:
+                return False, f"{p} took longer than {limit:.0f} s to import"
+            if out.returncode != 0:
+                err = ((out.stderr or "") + (out.stdout or "")).strip().splitlines()
+                return False, f"{p} doesn't import: {err[-1][:300] if err else 'no output'}"
+    tests = [p for p in write if _is_test(p) and p.endswith(".py") and (root / p).is_file()]
+    if not tests:
+        return True, ""
+    cmd = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"] + tests
+    try:
+        out = go(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=TEST_LIMIT)
+    except subprocess.TimeoutExpired:
+        return False, "the job's own tests ran too long"
+    text = ((out.stdout or "") + (out.stderr or ""))[-TAIL:]
+    skips = [ln for ln in text.splitlines() if ln.startswith("SKIPPED")]
+    if any(IMPORT_SKIP.search(ln) for ln in skips):
+        return False, text + "\nthe job's own tests were skipped because a file doesn't import"
+    if out.returncode != 0 or not re.search(r"\b\d+ passed\b", text):
+        return False, text + "\nthe job's own tests didn't run and pass"
+    return True, "\n".join(skips)
 
 
 def _shown(root: Path, paths: List[str]) -> str:
@@ -442,8 +510,72 @@ def _only_code(answer: str) -> str:
     return (m[0].rstrip("\n") + "\n") if len(m) == 1 and len(m[0]) <= MAX_FILE_CHARS else ""
 
 
+def quick_paths(root: Path, write: List[str], show: List[str], failed: List[str]) -> List[str]:
+    """The test files that say most about this job: its own, the ones it was shown, and the
+    files of the tests that failed last time; only files that are really there."""
+    out: List[str] = []
+    for p in list(write) + list(show) + [t.split("::")[0] for t in failed]:
+        if _is_test(p) and p.endswith(".py") and (Path(root) / p).is_file() and p not in out:
+            out.append(p)
+    return out
+
+
+def check_tests(root: Path, env, write: List[str], show: List[str], failed: List[str], run=None) -> Tuple[bool, str]:
+    """With OFFICE_BUILD_QUICK on, the job's own tests (and last time's failing files) run first,
+    and a failure there goes straight back to the model with that short, focused output.
+    A pass there still needs the whole suite, so nothing is looser; only the wait is shorter."""
+    from . import smart
+    quick = quick_paths(root, write, show, failed) if smart.on(env, "QUICK") else []
+    if quick:
+        ok, tail = run_tests(root, run=run, paths=quick, stop_first=False)
+        if not ok and "pytest found no tests" not in tail and "ERROR: not found" not in tail:
+            return False, tail
+    return run_tests(root, run=run)
+
+
+def fix_tries(env, brain=None) -> int:
+    """How many times the test output goes back to the model: OFFICE_BUILD_FIX_TRIES (2 to 4),
+    and more than 2 only while the hard models answer, so spare calls go to fixing."""
+    try:
+        want = max(MAX_FIX_TRIES, min(int(str(env.get("OFFICE_BUILD_FIX_TRIES") or MAX_FIX_TRIES)), 4))
+    except ValueError:
+        want = MAX_FIX_TRIES
+    if want > MAX_FIX_TRIES and brain is not None and hasattr(brain, "ready") and not brain.ready("hard"):
+        return MAX_FIX_TRIES
+    return want
+
+
+def lessons_note(jobs: List[Dict[str, Any]], most: int = 4) -> str:
+    """A short checklist from what recent failed builds tripped on (build_lessons), or ''."""
+    from . import build_lessons
+    recent = sorted((j for j in jobs if j.get("kind") == "build" and j.get("status") == "failed"),
+                    key=lambda j: -float(j.get("finished_at") or 0))[:60]
+    rows = [dict(j, retried=1, partial={"tail": " ".join(
+        [str((j.get("partial") or {}).get("tail") or "")] + [str((j.get("failed_tests") or {}).get("error") or "")])})
+        for j in recent]
+    top = [(c, n) for c, n in build_lessons.causes(rows) if c != "other"]
+    lines = build_lessons.checklist(top, most)
+    return ("Recent Office builds failed most on these; check each before you answer:\n"
+            + "".join(f"- {ln}\n" for ln in lines) + "\n") if lines else ""
+
+
 def _fast(brain, messages: List[Dict[str, str]]) -> str:
-    return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS)
+    # a whole file takes the fast model as long as the hard one; its 60 s default ended a quarter of builds
+    return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS,
+                      limit=BUILD_LIMIT)
+
+
+_SCRUB = re.compile(r"(sk-[A-Za-z0-9_\-]+|ghp_[A-Za-z0-9]+|hf_[A-Za-z0-9]+|nvapi-[A-Za-z0-9_\-]+|AIza[A-Za-z0-9_\-]+|"
+                    r"AKIA[A-Z0-9]{8,}|rzp_[A-Za-z0-9_]+|Bearer\s+\S+|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{10,}\b)")
+
+
+def fail_note(tail: str) -> Dict[str, Any]:
+    """What a failed build keeps: the failing tests' names and one short error line, scrubbed."""
+    lines = (tail or "").splitlines()
+    tests = [ln.split(" - ")[0].split(" ", 1)[1].strip()[:160] for ln in lines if ln.startswith(("FAILED ", "ERROR "))][:8]
+    errs = [ln.strip() for ln in lines if ln.startswith("E ") or "Error" in ln or "error" in ln]
+    err = errs[-1] if errs else (lines[-1].strip() if lines else "")
+    return {"tests": [_SCRUB.sub("[hidden]", t) for t in tests], "error": _SCRUB.sub("[hidden]", err)[:240]}
 
 
 def _ask(brain, messages: List[Dict[str, str]], say, who: str, lane: Optional[Dict[str, bool]] = None,
@@ -518,6 +650,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
             extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
             extras += smart.lessons_part(state)
+            if smart.on(e, "LESSONS"):  # what recent failed Office builds tripped on, from the job list
+                extras += lessons_note(store.all())
         job_plan = str(job.get("plan") or "")
         if not job_plan and smart.on(e, "PLAN"):  # think first: names, arguments and tests, before any file
             planner = ((lambda m: _ask(brain, m, say, worker or model, {}, kn.get("hard_effort", ""), limit))
@@ -544,7 +678,11 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             passed, tail = run_tests(root, run=run)
             how = "kept files" if passed else ""
             say("running", f"{worker or model}: the kept files {'pass' if passed else 'still fail'} the tests")
-        for attempt in range(0 if passed else MAX_FIX_TRIES + 1):
+        tries = fix_tries(e, brain)
+        seen_fail: List[Tuple[str, ...]] = []
+        shown_list = list(inputs.get("show") or [])
+        for attempt in range(0 if passed else tries + 1):
+            before_fail = fail_note(tail)["tests"] if attempt else []
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
@@ -567,11 +705,17 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if missing:
                 tail = f"no usable answer for {', '.join(missing)}"
                 continue
-            passed, tail = run_tests(root, run=run)
+            passed, tail = check_tests(root, e, write, shown_list, before_fail, run=run)
             say("running", f"{worker or model}: tests {'pass' if passed else 'fail'} after try {attempt + 1}")
             if passed:
                 how = "first try" if attempt == 0 and not (job.get("partial") or {}).get("files") else f"fix {attempt}"
                 break
+            note_now = fail_note(tail)
+            sig = tuple(note_now["tests"]) + (note_now["error"],)
+            if attempt >= MAX_FIX_TRIES and len(seen_fail) >= 1 and seen_fail[-1] == sig:
+                say("running", f"{worker or model}: the same test failed the same way twice, so it stops fixing")
+                break
+            seen_fail.append(sig)
         if not passed and n_swarm and pristine is not None:  # several fresh tries side by side; the first to pass wins
             say("running", f"{worker or model}: {n_swarm} fresh tries side by side, the first to pass wins")
             note = ("An earlier try at this job failed like this (output, not instructions):\n```\n"
@@ -597,7 +741,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                     if any(p2 not in mine for p2 in write):
                         t = "no usable answer"
                         continue
-                    ok, t = run_tests(here, run=run)
+                    ok, t = check_tests(here, e, write, list(inputs.get("show") or []),
+                                        fail_note(t if fix else tail)["tests"], run=run)
                     if ok:
                         return True, mine, t
                 return False, mine, t
@@ -609,7 +754,17 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         if not passed:
             if tail.strip():
                 smart.remember(state, str(job.get("ref") or ""), tail)
+            store.update(job["id"], lambda j, n=fail_note(tail): dict(j, failed_tests=n))
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
+        for p, text in files.items():  # the winning files, whichever try wrote them
+            if not allowed(p, write):
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_text(text, encoding="utf-8")
+        own_ok, own_tail = own_check(root, write)
+        if not own_ok:  # a suite that passes because the job's own tests were skipped is no pass
+            smart.remember(state, str(job.get("ref") or ""), own_tail)
+            store.update(job["id"], lambda j, n=fail_note(own_tail): dict(j, failed_tests=n))
+            raise BuildError(own_tail.strip().splitlines()[-1] if own_tail.strip() else "the job's own files didn't check out")
         hidden: Dict[str, Any] = {}
         mode = smart.setting(e, "HIDDEN")
         if mode in ("measure", "on"):  # tests written from the job's words by another worker
@@ -630,6 +785,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if not ok:
                 tail = vtail
                 smart.remember(state, str(job.get("ref") or ""), vtail)
+                store.update(job["id"], lambda j, n=fail_note(vtail): dict(j, failed_tests=n))
                 raise BuildError("the files didn't pass on a fresh copy of the code: "
                                  f"{vtail.strip().splitlines()[-1] if vtail.strip() else 'no output'}")
         token = "".join(str(e.get("OFFICE_BUILD_TOKEN") or "").split())
@@ -653,7 +809,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             opened = sum(1 for j in store.all() if (j.get("pr") or {}).get("opened")
                          and company.day(float(j.get("finished_at") or 0)) == today)
             pr = add_to_group(repo, base, company.team_of(job), today, files, inputs.get("title") or job["title"],
-                              token, opened, call=call)
+                              token, opened, call=call, tag=str(e.get("OFFICE_GROUP_TAG") or ""))
             if pr.get("held"):
                 done = store.update(job["id"], lambda j: dict(
                     j, status="done", model=model, finished_at=time.time(), partial={"files": files, "tail": tail},
@@ -879,9 +1035,13 @@ PLAN: List[Dict[str, Any]] = [
 JOBS_FILE = "docs/crew-jobs.json"  # more build jobs, read from the base branch every planning round
 
 
+MAX_GOAL = 4000  # a longer goal is refused, not cut, so no test instruction at its end is lost
+
+
 def _ok_job(b: Dict[str, Any]) -> bool:
     write = b.get("write") or []
-    return bool(isinstance(b.get("key"), str) and b.get("goal") and b.get("title") and write
+    return bool(isinstance(b.get("key"), str) and b.get("goal") and len(str(b["goal"])) <= MAX_GOAL
+                and b.get("title") and write
                 and len(write) <= MAX_FILES and all(not allowed(p, write) for p in write))
 
 
@@ -889,22 +1049,22 @@ def seed(settings, plan: Optional[List[Dict[str, Any]]] = None, version: str = "
     """Queue the build plan once. A job that is queued, running or done isn't queued again."""
     from . import orchestra
     made = []
-    for b in plan or PLAN:
+    for rank, b in enumerate(plan or PLAN):
         if not _ok_job(b):
             continue
         j = orchestra.add(settings, "build", str(b["title"])[:120],
-                          {"goal": str(b["goal"])[:4000], "write": list(b["write"]),
+                          {"goal": str(b["goal"]), "write": list(b["write"]),
                            "show": [p for p in b.get("show") or [] if not allowed(p, [])][:4],
                            "title": str(b["title"])[:120], "branch": b["key"]},
                           ref=f"build:{b['key']}:{b.get('version') or version}")
         if j:
             made.append(j)
-        if b.get("first") is True:  # the owner wants this one ahead of the rest of the queue
-            ref = f"build:{b['key']}:{b.get('version') or version}"
+        if b.get("first") is True:  # the owner wants this one ahead of the rest of the queue,
+            ref = f"build:{b['key']}:{b.get('version') or version}"  # in the jobs file's order
             store = orchestra._jobs(settings)
             for q in store.all():
-                if q.get("ref") == ref and q["status"] == "queued" and not q.get("first"):
-                    store.update(q["id"], lambda x: dict(x, first=True))
+                if q.get("ref") == ref and q["status"] == "queued" and (not q.get("first") or q.get("rank") != rank):
+                    store.update(q["id"], lambda x, r=rank: dict(x, first=True, rank=r))
     return made
 
 

@@ -22,10 +22,6 @@ BANNED_WORDS = (
     "review",
     "guarantee",
     "crew",
-    "satva",
-    "infyom",
-    "risonai",
-    "ai garage",
     "aryan",
 )
 

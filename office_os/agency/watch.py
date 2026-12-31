@@ -1,6 +1,6 @@
 """Keep comparing: re-read the agencies' public pages and say what changed.
 
-`check` fetches each agency page named in comparison.SOURCES, reduces it to
+`check` fetches each page in comparison.SOURCES and PAGES_FILE, reduces it to
 its readable lines, and compares them with the last copy kept in
 <state>/agency/watch/. New lines that mention a service word (agent, n8n,
 WhatsApp, voice, ERP and so on) are reported as possible new offerings, so the
@@ -50,12 +50,28 @@ def readable_lines(page: str) -> List[str]:
     return out
 
 
+# {"Agency A": "https://..."}: private, in <state>/agency/, never in this repo.
+PAGES_FILE = "compare-pages.json"
+
+
+def pages(settings) -> Dict[str, str]:
+    """The pages to re-read: the ones in the code, then the owner's private list."""
+    out = dict(comparison.SOURCES)
+    try:
+        mine = json.loads((Path(agency_root(settings)) / PAGES_FILE).read_text())
+    except (OSError, ValueError):
+        return out
+    if isinstance(mine, dict):
+        out.update({str(k): v for k, v in mine.items() if isinstance(v, str)})
+    return out
+
+
 def check(settings, fetch: Optional[Fetch] = None, now: Optional[float] = None) -> List[Dict]:
     fetch = fetch or _fetch
     folder = Path(agency_root(settings)) / "watch"
     folder.mkdir(parents=True, exist_ok=True)
     results = []
-    for agency, url in comparison.SOURCES.items():
+    for agency, url in pages(settings).items():
         if not url.startswith("https://"):
             results.append({"agency": agency, "status": "no page to watch"})
             continue

@@ -83,14 +83,30 @@ def test_own_jobs_stop_at_the_day_cap_and_when_enough_wait(office):
     assert len(autonomy.find_work(office, now=1000.0 + 86400, modules=mods, tests=[])) >= 1
 
 
-def test_the_watchdog_notices_a_stall_hands_jobs_on_and_slows_down(office):
+def test_the_watchdog_notices_a_stall_hands_jobs_on_but_keeps_every_worker(office):
     _build(office, "waiting", "queued")
     _build(office, "old", "done", finished_at=0.0)
     assert autonomy.heal(office, now=10.0) == []          # starts watching
     handed = []
     why = autonomy.heal(office, now=10.0 + 3700, reap=lambda: handed.append(1) or [1, 2])
     assert why and "an hour" in why[0] and handed
-    assert autonomy.slowed(office, now=10.0 + 3800) and not autonomy.slowed(office, now=10.0 + 3700 + 1900)
+    assert not autonomy.slowed(office, now=10.0 + 3800)  # fewer workers would only make the next stall likelier
+    assert autonomy.heal(office, now=10.0 + 3800) == []  # one stall counts once an hour, not on every tick
+    assert autonomy.heal(office, now=10.0 + 3700 + 3700)  # still nothing finished an hour later
+
+
+def test_a_failed_build_counts_as_the_workers_moving(office):
+    _build(office, "waiting", "queued")
+    assert autonomy.heal(office, now=10.0) == []
+    _build(office, "tried", "failed", error="tests failed", finished_at=3000.0)
+    assert autonomy.heal(office, now=10.0 + 3700) == []
+
+
+def test_refusals_still_slow_the_workers_down(office):
+    for i in range(5):
+        _build(office, f"r{i}", "failed", error="NIM answered 400", finished_at=100.0 + i)
+    assert autonomy.heal(office, now=200.0)
+    assert autonomy.slowed(office, now=300.0)
 
 
 def test_the_watchdog_notices_a_run_of_refusals(office):
@@ -170,3 +186,27 @@ def test_private_jobs_come_from_a_space_secret_once(office):
     assert len(made) == 1 and made[0]["private"] and made[0]["lane"] == "hard" and made[0]["kind"] == "draft"
     assert space.seed_private_jobs(office, env) == []
     assert space.seed_private_jobs(office, {"OFFICE_PRIVATE_JOBS": "not json"}) == []
+
+
+def test_private_drafts_are_checked_by_office_and_wait_on_the_approvals_list(office):
+    from office_os.agency import checks
+    env = {"OFFICE_PRIVATE_JOBS": json.dumps([{"ref": "growth:posts", "title": "Posts", "prompt": "Write",
+                                               "facts": "Office has no customers.", "approve": True, "every": "week"}])}
+    j = space.seed_private_jobs(office, env)[0]
+    store = orchestra._jobs(office)
+    store.update(j["id"], lambda x: dict(x, status="done", output="Post one text"))
+    assert space.review_private_drafts(office, lambda p: "NO: claims a customer") == []
+    again = store.get(j["id"])
+    assert again["status"] == "queued" and "refused" in again["inputs"]["prompt"]
+    store.update(j["id"], lambda x: dict(x, status="done", output="Post one text"))
+    made = space.review_private_drafts(office, lambda p: "OK")
+    assert len(made) == 1 and "Post one text" in made[0]["summary"] and made[0]["status"] == "pending"
+    assert space.review_private_drafts(office, lambda p: "OK") == []
+    assert len(checks.listing(office, "pending")) == 1
+
+
+def test_jobs_put_first_go_before_builds(office):
+    a = orchestra.add(office, "build", "b", {"goal": "x", "write": []}, ref="build:a:1")
+    d = orchestra.add(office, "draft", "d", {"prompt": "p"}, ref="growth:d")
+    orchestra._jobs(office).update(d["id"], lambda x: dict(x, first=True, lane="hard"))
+    assert orchestra.claim(office, "w", ("hard",))["id"] == d["id"]

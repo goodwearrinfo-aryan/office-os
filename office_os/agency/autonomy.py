@@ -37,9 +37,11 @@ GOALS = [  # the owner may change these in the app; customer names and prices st
     "January: builds that really pass, judged by hidden tests",
     "February: one agency on a free two-week pilot, on a model whose terms allow customers",
     "March: three agencies paying each month",
+    "Assistant habits, each proved by a check: proof before done (no check means not checked); a handover note that the next worker finishes from; one question list with suggested answers, never asking twice; short reports, result first, under 40 words; honest about limits, passing to a stronger model after set failed tries; every fixed fault leaves a test that failed before; next job picked by the owner's goals and deadlines, with a one-line why; every change has a way back, and what can't be undone waits for the owner. Check what already exists first and propose jobs only for what is missing",
+    "The 100 ideas are goals, not jobs: check each against what exists and the build list before proposing a job for the missing part only, starting with idea 1 (self-fix loop), 11 (try it in the browser), 21 (one goal in, finished work out), 31 (undo everything) and 41 (order to cash)",
 ]
 QUALITY_GOAL = GOALS[3]
-GOALS_VERSION = "2026-12-31-stars"  # what retries and missing tests serve
+GOALS_VERSION = "2026-12-31-ideas"  # what retries and missing tests serve
 REACHES_PEOPLE = re.compile(r"\b(send|sends|sending|post|posts|posting|publish|email|e-mail|whatsapp|sms|tweet|message (?:a|the) (?:client|customer|agency))\b", re.I)
 STALL_AFTER = 3600    # jobs wait and nothing finished for an hour: a stall
 SLOW_FOR = 1800       # how long the crew stays slowed after a stall
@@ -301,27 +303,40 @@ def heal(settings, now: Optional[float] = None, reap: Optional[Callable[[], List
     now = time.time() if now is None else now
     jobs = [j for j in orchestra._jobs(settings).all() if j.get("kind") == "build"]
     waiting = any(j["status"] == "queued" for j in jobs)
-    last_done = max((float(j.get("finished_at") or 0) for j in jobs if j["status"] == "done"), default=0.0)
-    started = float(_read(settings, "heal.json").get("watching_since") or now)
+    # any finished build, passed or failed, shows the workers are moving
+    last_done = max((float(j.get("finished_at") or 0) for j in jobs if j["status"] in ("done", "failed")), default=0.0)
+    old = _read(settings, "heal.json")
+    started = float(old.get("watching_since") or now)
+    last_heal = float(old.get("at") or 0)  # a stall counts once an hour, not again on every tick
     recent = sorted((j for j in jobs if j["status"] in ("done", "failed") and j.get("finished_at")),
                     key=lambda j: -float(j["finished_at"]))[:6]
     refused = [j for j in recent if j["status"] == "failed" and REFUSALS.search(str(j.get("error") or ""))]
     why = []
-    if waiting and now - max(last_done, started) >= STALL_AFTER:
+    stalled = waiting and now - max(last_done, started, last_heal) >= STALL_AFTER
+    if stalled:
         why.append("jobs wait but no build has finished for an hour")
-    if len(recent) >= 4 and len(refused) >= len(recent) - 1:
+    refusing = len(recent) >= 4 and len(refused) >= len(recent) - 1
+    if refusing:
         why.append("the last builds stopped on model refusals or a full server")
     state = {"watching_since": started}
     if why:
         back = (reap or (lambda: []))()
-        state.update(slow_until=now + SLOW_FOR, last=why, at=now)
+        state.update(last=why, at=now)
+        # only refusals slow the workers down; a stall just hands stuck jobs on, because fewer
+        # workers would make the next stall more likely
+        if refusing:
+            state["slow_until"] = now + SLOW_FOR
+        elif old.get("slow_until"):
+            state["slow_until"] = old["slow_until"]
         log = _read(settings, "heal-log.json").get("events", [])[-49:]
         log.append({"at": now, "why": why, "handed_on": len(back)})
         _write(settings, "heal-log.json", {"events": log})
         orchestra.log(settings, {"kind": "crew"}, "running",
-                      "Watchdog: " + "; ".join(why) + f". Handed on {len(back)} stuck job(s) and slowed down for 30 minutes.")
+                      "Watchdog: " + "; ".join(why) + f". Handed on {len(back)} stuck job(s)"
+                      + (" and slowed down for 30 minutes." if refusing else "."))
     else:
-        old = _read(settings, "heal.json")
+        if old.get("at"):
+            state.update(last=old.get("last"), at=old["at"])
         if old.get("slow_until"):
             state["slow_until"] = old["slow_until"]
     _write(settings, "heal.json", state)

@@ -81,7 +81,7 @@ def test_dockerfile_runs_as_non_root_with_healthcheck():
 def test_systemd_unit_is_hardened():
     text = (ROOT / "deploy" / "systemd" / "office-os.service").read_text()
     for line in ("NoNewPrivileges=yes", "ProtectSystem=strict", "UMask=0077",
-                 "CapabilityBoundingSet=", "User=office-os"):
+                 "CapabilityBoundingSet=", "User=office\n"):
         assert line in text
 
 

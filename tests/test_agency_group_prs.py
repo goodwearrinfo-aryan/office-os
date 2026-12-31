@@ -88,7 +88,7 @@ def test_hidden_tests_are_written_from_the_words_alone_and_run_beside_the_builde
         raise AssertionError("not used")
     import office_os.agency.builder as b
     real = b.run_tests
-    b.run_tests = lambda root, run=None: (seen.append((root / path).read_text()) or (True, "2 passed"))
+    b.run_tests = lambda root, run=None, **kw: (seen.append((root / path).read_text()) or (True, "2 passed"))
     try:
         out = b.hidden_check(brain, tmp_path, "f returns 1", ["office_os/agency/m.py", "tests/test_agency_m.py"],
                              {"office_os/agency/m.py": "def f():\n    return 1\n"})
@@ -97,3 +97,30 @@ def test_hidden_tests_are_written_from_the_words_alone_and_run_beside_the_builde
     assert out["ok"] is True and "assert f() == 1" in seen[0] and not (tmp_path / path).exists()
     prompt = brain.calls[0]["messages"][0]["content"]
     assert "return 1" not in prompt and "f" in prompt
+
+
+def test_hidden_tests_that_cannot_run_are_not_counted_as_a_failure(tmp_path):
+    from office_os.agency.brain import ScriptedBrain
+    import office_os.agency.builder as b
+    path = "tests/test_hidden_m.py"
+    brain = ScriptedBrain([f"=== FILE: {path} ===\nfrom office_os.agency.m import g\n=== END FILE ==="])
+    got = {}
+    real = b.run_tests
+
+    def fake(root, run=None, **kw):
+        got.update(kw)
+        return False, "ImportError: cannot import name 'g'\n1 error in 0.1s"
+    b.run_tests = fake
+    try:
+        out = b.hidden_check(brain, tmp_path, "f returns 1", ["office_os/agency/m.py"], {"office_os/agency/m.py": "def f():\n    return 1\n"})
+    finally:
+        b.run_tests = real
+    assert out["ok"] is None and "didn't run" in out["note"] and got["paths"] == (path,) and got["stop_first"] is False
+
+
+def test_a_group_tag_sends_new_builds_to_fresh_branches():
+    gh = GitHub(prs=[{"number": 7, "head": {"ref": "crew/group-product-2026-12-31"}, "html_url": "u"}],
+                branches={"crew/group-product-2026-12-31": "p1"})
+    got = builder.add_to_group("o/r", "claude/crew-builds", "Product", "2026-12-31", {"a.py": "x"}, "A", "t", 0,
+                               call=gh, tag="b")
+    assert got["branch"] == "crew/group-product-2026-12-31-b" and got["opened"] and gh.refs["crew/group-product-2026-12-31"] == "p1"

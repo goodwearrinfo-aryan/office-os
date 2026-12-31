@@ -2,49 +2,6 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
-      "key": "approvals-checklist",
-      "version": "v1",
-      "first": true,
-      "title": "Product: one Approvals checklist, select all, one click, with plain words for each row",
-      "write": [
-        "office_os/agency/approvals_batch.py",
-        "tests/test_agency_approvals_batch.py"
-      ],
-      "show": [
-        "office_os/agency/checks.py"
-      ],
-      "goal": "Add office_os/agency/approvals_batch.py for the app's Approvals page. rows(checks) takes the pending checks (dicts with id, source, action, args, summary, risk) and returns one row each: {id, what_happens (one plain sentence from action and summary), full_text (the whole summary), kind, risky, copy_open} where kind is one of public_post, delete, money, merge_main, message, other, read from the action and summary words (post/publish -> public_post; delete/remove -> delete; pay/spend/money/refund -> money; merge_into_main or 'merge to main' -> merge_main; send/email/message -> message). For a public_post row, copy_open is {'label': 'Copy and open LinkedIn', 'text': the full post text, 'url': 'https://www.linkedin.com/feed/'} so the owner copies the post and posts it himself; Office never posts it; for other rows copy_open is None. warning(rows, ids) gives one line for the ticked ids that counts the risky kinds, like '2 public posts, 1 merge to main', or '' when none. approve_many(ids, rows, decide, owner_said, by) approves each ticked id by calling the injected decide(n, True, owner_said, by) once per id, skips ids that are not in rows, and returns {approved: [...], skipped: [...]}; it refuses (returns everything skipped) when by is not 'owner', and it never approves a row whose source equals by. Tests in tests/test_agency_approvals_batch.py with made-up checks: plain sentences, kinds, the warning line, select all, a non-owner is refused, unknown ids are skipped, decide is called once per approved id. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
-      "note": "Owner on Dec 31 call: all approvals in one checklist, select all, one click; the app thread joins it to the Approvals screen"
-    },
-    {
-      "key": "standing-approvals",
-      "version": "v1",
-      "first": true,
-      "title": "Quality: standing approvals the owner switches on for small, undoable kinds only",
-      "write": [
-        "office_os/agency/standing_approvals.py",
-        "tests/test_agency_standing_approvals.py"
-      ],
-      "show": [
-        "office_os/agency/checks.py"
-      ],
-      "goal": "Add office_os/agency/standing_approvals.py. SMALL = ('merge_into_build_branch', 'requeue_build', 'retry_build', 'rerun_tests') are the only kinds that can ever be standing. NEVER = ('publish', 'post', 'send', 'message', 'delete', 'pay', 'spend', 'money', 'merge_into_main', 'go_live', 'secret', 'account', 'approval_rules', 'freeze'). State lives in a JSON file whose path is passed in. switch(path, kind, on, by) turns a kind on or off: it refuses unless by == 'owner', refuses any kind not in SMALL, and refuses any kind containing a NEVER word; it never adds to SMALL. kinds(path) lists the kinds switched on. may_auto(check, path) is True only when the check's action is a switched-on kind, the action and summary contain no NEVER word, and check['source'] is not the worker that would approve it. auto(check, path, decide, now) approves through the injected decide(n, True, 'standing approval', 'office') and appends {id, kind, at, undo: True} to a log; undo(path, n, undo_fn) calls the injected undo_fn(n) and marks it undone. Past approvals never switch anything on by themselves: nothing in this module reads them. Tests in tests/test_agency_standing_approvals.py: only the owner can switch; a NEVER kind and a kind outside SMALL are refused; a worker can't approve its own item; auto logs and undo works; switching off stops auto. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
-      "note": "Owner on Dec 31 call: some things Office may approve itself once he approved the kind; joins the approval advisor later"
-    },
-    {
-      "key": "ai-news-digest",
-      "version": "v1",
-      "first": true,
-      "title": "Growth: pick today's AI news and new AI research from free public feeds, with their sources",
-      "write": [
-        "office_os/agency/news_digest.py",
-        "tests/test_agency_news_digest.py"
-      ],
-      "show": [],
-      "goal": "Add office_os/agency/news_digest.py. parse(feed_xml) reads an RSS 2.0 or Atom feed with xml.etree.ElementTree and returns items {title, url, summary, published} (summary is the feed's own text with tags removed, at most 1500 characters; published as a UTC ISO string or ''). pick(items, now, kind, most) keeps items from the last 36 hours, drops duplicates by url and by near-identical title, and returns at most most items, newest first; kind 'news' keeps at most 2, kind 'research' at most 1. as_job(item, kind) returns {ref: 'growth:linkedin-<kind>:<url hash 10 chars>', title, prompt, facts} where facts is the item's title, url and summary only, and prompt asks for one LinkedIn post of 60 to 150 words in plain English, in the writer's own words (no copied sentence longer than 8 words), that explains the item simply, names the source with its url at the end, adds no fact that is not in the facts, and has no emoji, hashtags or em dashes; research posts explain the paper for a non-expert. When pick returns nothing, there is no post that day. Tests in tests/test_agency_news_digest.py with made-up feed strings: RSS and Atom parse, old items are dropped, duplicates are dropped, the caps hold, the job's facts hold only the item. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
-      "note": "Owner on Dec 31 call: 1-2 AI news posts a day, AI research 2 times a week; each waits for his yes in the app"
-    },
-    {
       "key": "basic-sample",
       "version": "v2",
       "title": "Basic Office: the sample office a stranger sees first",
@@ -129,6 +86,49 @@
       ],
       "goal": "Write office_os/basic/picture.py: svg(boards) -> str, one moving picture of the office that loops, a second per board. GitHub shows an SVG in a README as an image, so no scripts, links, outside fonts or foreignObject: only SMIL <animate> and <animateMotion>. The test shown is already in the repo and can't be edited: use exactly its names, arguments, words and numbers, and make every line of it pass. ValueError for an empty list. Work in this order. 1) n = len(boards). Take groups and agents from boards[0]; every agent keeps one place: groups are columns 300 wide from x = 230, cards 270 by 110, 125 apart, from y = 90. 2) A helper steps(values) keeps only the changes: [(i, v)] where i is 0 or v differs from the one before. 3) A helper animate(attr, values) returns '' when steps has one entry, else '<animate attributeName=\"ATTR\" calcMode=\"discrete\" dur=\"Ns\" repeatCount=\"indefinite\" keyTimes=\"...\" values=\"...\"/>' with N = n, keyTimes i / n with 4 decimals and exactly as many values as keyTimes. 4) A card: a rounded <rect> whose stroke is animated between #6d95ff working, #ff6a5e waiting, #3a4154 idle and #ffd23f failed; the name as text; then for each of three lines (task, newest line, state word: Working, Needs you, Free, Failed) one <text> per different value, cut to 34 characters, with opacity 1 or 0 for the first board and animate('opacity', ['1' or '0' for each board]). 5) At the left a night-blue building (rect, door) with one <rect class=\"win\"> per agent, four across, its fill animated between #ffd98a working, #ff6a5e waiting, #1a1e2a idle and #ffd23f failed. 6) For each different handover, a small <circle> with animated opacity and an <animateMotion dur=\"Ns\" repeatCount=\"indefinite\" path=\"Mx y Lx y\" calcMode=\"linear\" keyPoints=\"0;0;1;1\" keyTimes=\"0;start;end;1\"/> between the two cards' middles, where start and end are the first board's number and the last one's plus 1, over n, end at most 1. When end is 1 use keyPoints 0;0;1 and three keyTimes. Around it all: <svg xmlns viewBox role=\"img\"> with <title>, <desc>, a #07080c background and the board's title as text; font-family system-ui, sans-serif. Pass every word through html.escape. When run as a script print svg of sample.board for seconds 0 to 59. Standard library only, Python 3.9, short functions with a one-line docstring, no import from the rest of Office.",
       "first": true
+    },
+    {
+      "key": "approvals-checklist",
+      "version": "v1",
+      "first": true,
+      "title": "Product: one Approvals checklist, select all, one click, with plain words for each row",
+      "write": [
+        "office_os/agency/approvals_batch.py",
+        "tests/test_agency_approvals_batch.py"
+      ],
+      "show": [
+        "office_os/agency/checks.py"
+      ],
+      "goal": "Add office_os/agency/approvals_batch.py for the app's Approvals page. rows(checks) takes the pending checks (dicts with id, source, action, args, summary, risk) and returns one row each: {id, what_happens (one plain sentence from action and summary), full_text (the whole summary), kind, risky, copy_open} where kind is one of public_post, delete, money, merge_main, message, other, read from the action and summary words (post/publish -> public_post; delete/remove -> delete; pay/spend/money/refund -> money; merge_into_main or 'merge to main' -> merge_main; send/email/message -> message). For a public_post row, copy_open is {'label': 'Copy and open LinkedIn', 'text': the full post text, 'url': 'https://www.linkedin.com/feed/'} so the owner copies the post and posts it himself; Office never posts it; for other rows copy_open is None. warning(rows, ids) gives one line for the ticked ids that counts the risky kinds, like '2 public posts, 1 merge to main', or '' when none. approve_many(ids, rows, decide, owner_said, by) approves each ticked id by calling the injected decide(n, True, owner_said, by) once per id, skips ids that are not in rows, and returns {approved: [...], skipped: [...]}; it refuses (returns everything skipped) when by is not 'owner', and it never approves a row whose source equals by. Tests in tests/test_agency_approvals_batch.py with made-up checks: plain sentences, kinds, the warning line, select all, a non-owner is refused, unknown ids are skipped, decide is called once per approved id. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Owner on Dec 31 call: all approvals in one checklist, select all, one click; the app thread joins it to the Approvals screen"
+    },
+    {
+      "key": "standing-approvals",
+      "version": "v1",
+      "first": true,
+      "title": "Quality: standing approvals the owner switches on for small, undoable kinds only",
+      "write": [
+        "office_os/agency/standing_approvals.py",
+        "tests/test_agency_standing_approvals.py"
+      ],
+      "show": [
+        "office_os/agency/checks.py"
+      ],
+      "goal": "Add office_os/agency/standing_approvals.py. SMALL = ('merge_into_build_branch', 'requeue_build', 'retry_build', 'rerun_tests') are the only kinds that can ever be standing. NEVER = ('publish', 'post', 'send', 'message', 'delete', 'pay', 'spend', 'money', 'merge_into_main', 'go_live', 'secret', 'account', 'approval_rules', 'freeze'). State lives in a JSON file whose path is passed in. switch(path, kind, on, by) turns a kind on or off: it refuses unless by == 'owner', refuses any kind not in SMALL, and refuses any kind containing a NEVER word; it never adds to SMALL. kinds(path) lists the kinds switched on. may_auto(check, path) is True only when the check's action is a switched-on kind, the action and summary contain no NEVER word, and check['source'] is not the worker that would approve it. auto(check, path, decide, now) approves through the injected decide(n, True, 'standing approval', 'office') and appends {id, kind, at, undo: True} to a log; undo(path, n, undo_fn) calls the injected undo_fn(n) and marks it undone. Past approvals never switch anything on by themselves: nothing in this module reads them. Tests in tests/test_agency_standing_approvals.py: only the owner can switch; a NEVER kind and a kind outside SMALL are refused; a worker can't approve its own item; auto logs and undo works; switching off stops auto. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Owner on Dec 31 call: some things Office may approve itself once he approved the kind; joins the approval advisor later"
+    },
+    {
+      "key": "ai-news-digest",
+      "version": "v1",
+      "first": true,
+      "title": "Growth: pick today's AI news and new AI research from free public feeds, with their sources",
+      "write": [
+        "office_os/agency/news_digest.py",
+        "tests/test_agency_news_digest.py"
+      ],
+      "show": [],
+      "goal": "Add office_os/agency/news_digest.py. parse(feed_xml) reads an RSS 2.0 or Atom feed with xml.etree.ElementTree and returns items {title, url, summary, published} (summary is the feed's own text with tags removed, at most 1500 characters; published as a UTC ISO string or ''). pick(items, now, kind, most) keeps items from the last 36 hours, drops duplicates by url and by near-identical title, and returns at most most items, newest first; kind 'news' keeps at most 2, kind 'research' at most 1. as_job(item, kind) returns {ref: 'growth:linkedin-<kind>:<url hash 10 chars>', title, prompt, facts} where facts is the item's title, url and summary only, and prompt asks for one LinkedIn post of 60 to 150 words in plain English, in the writer's own words (no copied sentence longer than 8 words), that explains the item simply, names the source with its url at the end, adds no fact that is not in the facts, and has no emoji, hashtags or em dashes; research posts explain the paper for a non-expert. When pick returns nothing, there is no post that day. Tests in tests/test_agency_news_digest.py with made-up feed strings: RSS and Atom parse, old items are dropped, duplicates are dropped, the caps hold, the job's facts hold only the item. Standard library only, every outside call injected, made-up data in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Owner on Dec 31 call: 1-2 AI news posts a day, AI research 2 times a week; each waits for his yes in the app"
     },
     {
       "key": "dost-practice-cases-more",

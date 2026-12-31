@@ -218,13 +218,14 @@ def open_draft_pr(repo: str, base: str, branch: str, files: Dict[str, str], titl
 GROUPS_PER_DAY = 6  # new pull requests Office may open in a day; every later build joins an open one
 
 
-def group_branch(team: str, day: str, n: int = 1) -> str:
+def group_branch(team: str, day: str, n: int = 1, tag: str = "") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", team.lower()).strip("-") or "engineering"
-    return f"crew/group-{slug}-{day}" + (f"-{n}" if n > 1 else "")
+    tag = re.sub(r"[^a-z0-9]+", "", (tag or "").lower())[:8]
+    return f"crew/group-{slug}-{day}" + (f"-{tag}" if tag else "") + (f"-{n}" if n > 1 else "")
 
 
 def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str], title: str, token: str,
-                 opened_today: int, call=None) -> Dict[str, Any]:
+                 opened_today: int, call=None, tag: str = "") -> Dict[str, Any]:
     """Add one passing build to its team's pull request for the day, as one commit.
 
     The first build of a team's day opens that PR (a draft into `base`); later ones are new
@@ -255,7 +256,7 @@ def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str
                 "group": True}
 
     for n in range(1, 10):
-        branch = group_branch(team, day, n)
+        branch = group_branch(team, day, n, tag)
         try:
             call("GET", f"/git/ref/heads/{branch}")
         except Exception:  # no such branch yet: this team's next PR of the day
@@ -276,7 +277,7 @@ def add_to_group(repo: str, base: str, team: str, day: str, files: Dict[str, str
             return append(branch, pr)
     for pr in call("GET", "/pulls?state=open&per_page=50") or []:  # the day's cap is used: join any open group
         ref = str((pr.get("head") or {}).get("ref") or "")
-        if ref.startswith("crew/group-"):
+        if ref.startswith("crew/group-") and (not tag or f"-{tag}" in ref):
             return append(ref, pr)
     return {"held": True}
 
@@ -678,7 +679,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             opened = sum(1 for j in store.all() if (j.get("pr") or {}).get("opened")
                          and company.day(float(j.get("finished_at") or 0)) == today)
             pr = add_to_group(repo, base, company.team_of(job), today, files, inputs.get("title") or job["title"],
-                              token, opened, call=call)
+                              token, opened, call=call, tag=str(e.get("OFFICE_GROUP_TAG") or ""))
             if pr.get("held"):
                 done = store.update(job["id"], lambda j: dict(
                     j, status="done", model=model, finished_at=time.time(), partial={"files": files, "tail": tail},

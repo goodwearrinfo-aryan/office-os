@@ -116,3 +116,11 @@ def test_hidden_tests_that_cannot_run_are_not_counted_as_a_failure(tmp_path):
     finally:
         b.run_tests = real
     assert out["ok"] is None and "didn't run" in out["note"] and got["paths"] == (path,) and got["stop_first"] is False
+
+
+def test_a_group_tag_sends_new_builds_to_fresh_branches():
+    gh = GitHub(prs=[{"number": 7, "head": {"ref": "crew/group-product-2026-12-31"}, "html_url": "u"}],
+                branches={"crew/group-product-2026-12-31": "p1"})
+    got = builder.add_to_group("o/r", "claude/crew-builds", "Product", "2026-12-31", {"a.py": "x"}, "A", "t", 0,
+                               call=gh, tag="b")
+    assert got["branch"] == "crew/group-product-2026-12-31-b" and got["opened"] and gh.refs["crew/group-product-2026-12-31"] == "p1"

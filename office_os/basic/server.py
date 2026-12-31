@@ -1,128 +1,170 @@
-import http.server
+"""Basic Office server: read-only, localhost only, no external deps."""
 import json
 import pkgutil
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from typing import Callable, Optional, Dict, Any
 
 
-def make(board, port=0, read=None):
-    """Return a ThreadingHTTPServer bound to 127.0.0.1:port."""
+def make(board: Callable[[], Dict[str, Any]], port: int = 0,
+         read: Optional[Callable[[str], bytes]] = None,
+         answer: Optional[Callable[[str, bool], None]] = None) -> ThreadingHTTPServer:
+    """Create a ThreadingHTTPServer bound to 127.0.0.1:port serving board and static files."""
     if read is None:
-        read = lambda name: pkgutil.get_data(__package__, name)
+        def read(name: str) -> bytes:
+            data = pkgutil.get_data(__package__, name)
+            return data if data is not None else b""
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        """Handle Basic Office HTTP requests."""
+    class Handler(BaseHTTPRequestHandler):
+        """Request handler for Basic Office server."""
 
-        def _host_ok(self):
-            """Return True if Host is 127.0.0.1 or localhost."""
+        def log_message(self, format: str, *args: Any) -> None:
+            """Suppress request logging."""
+            pass
+
+        def _check_host(self) -> bool:
+            """Return True if Host header is localhost or 127.0.0.1."""
             host = self.headers.get("Host", "")
-            hostname = host.split(":")[0]
-            return hostname in ("127.0.0.1", "localhost")
+            host = host.split(":")[0].lower()
+            return host in ("127.0.0.1", "localhost")
 
-        def _send_standard_headers(self, body_len):
-            """Send required headers for every response."""
-            self.send_header("Content-Length", str(body_len))
+        def _check_answer_origin(self) -> bool:
+            """Return True if all answer endpoint checks pass."""
+            host = self.headers.get("Host", "")
+            host_no_port = host.split(":")[0].lower()
+            if host_no_port not in ("127.0.0.1", "localhost", "[::1]"):
+                return False
+            if self.headers.get("X-Office") != "1":
+                return False
+            if self.headers.get("Content-Type") != "application/json":
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None:
+                if origin != "http://" + host:
+                    return False
+            return True
+
+        def _send_headers(self, content_type: str, body: bytes) -> None:
+            """Send standard headers and Content-Length."""
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header(
-                "Content-Security-Policy",
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-            )
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                             "frame-ancestors 'none'; base-uri 'none'")
 
-        def _send_error(self, status, body=b""):
-            """Send error response with standard headers."""
+        def _respond(self, status: int, content_type: str, body: bytes) -> None:
+            """Send response with standard headers."""
             self.send_response(status)
-            self._send_standard_headers(len(body))
+            self._send_headers(content_type, body)
             self.end_headers()
-            if body:
+            if self.command != "HEAD":
                 self.wfile.write(body)
 
-        def _serve_static(self, path, content_type):
-            """Serve a static file (GET or HEAD)."""
-            data = read(path)
-            if data is None:
-                self._send_error(404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self._send_standard_headers(len(data))
-            self.end_headers()
-            if self.command == "GET":
-                self.wfile.write(data)
+        def _forbidden(self) -> None:
+            """Send 403 response."""
+            self._respond(403, "text/plain; charset=utf-8", b"Forbidden")
 
-        def do_GET(self):
-            """Handle GET requests."""
-            if not self._host_ok():
-                self._send_error(403)
+        def _not_found(self) -> None:
+            """Send 404 response."""
+            self._respond(404, "text/plain; charset=utf-8", b"Not Found")
+
+        def _method_not_allowed(self) -> None:
+            """Send 405 response."""
+            self._respond(405, "text/plain; charset=utf-8", b"Method Not Allowed")
+
+        def _server_error(self) -> None:
+            """Send 500 response."""
+            self._respond(500, "text/plain; charset=utf-8", b"Internal Server Error")
+
+        def _handle_get_head(self) -> None:
+            """Handle GET and HEAD requests."""
+            if not self._check_host():
+                self._forbidden()
                 return
 
             path = self.path.split("?")[0]
-
             if path == "/":
-                self._serve_static("page.html", "text/html; charset=utf-8")
+                body = read("page.html")
+                self._respond(200, "text/html; charset=utf-8", body)
             elif path == "/view.js":
-                self._serve_static("view.js", "text/javascript; charset=utf-8")
+                body = read("view.js")
+                self._respond(200, "text/javascript; charset=utf-8", body)
             elif path == "/draw.js":
-                self._serve_static("draw.js", "text/javascript; charset=utf-8")
+                body = read("draw.js")
+                self._respond(200, "text/javascript; charset=utf-8", body)
             elif path == "/api/state":
                 try:
-                    state = board()
-                    body = json.dumps(state).encode("utf-8")
+                    data = board()
+                    body = json.dumps(data, separators=(",", ":")).encode("utf-8")
+                    self._respond(200, "application/json", body)
                 except Exception:
-                    self._send_error(500)
+                    self._server_error()
+            else:
+                self._not_found()
+
+        def do_GET(self) -> None:
+            """Handle GET requests."""
+            self._handle_get_head()
+
+        def do_HEAD(self) -> None:
+            """Handle HEAD requests."""
+            self._handle_get_head()
+
+        def do_POST(self) -> None:
+            """Handle POST requests."""
+            if not self._check_host():
+                self._forbidden()
+                return
+
+            if self.path == "/api/answer" and answer is not None:
+                if not self._check_answer_origin():
+                    self._forbidden()
                     return
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self._send_standard_headers(len(body))
-                self.end_headers()
-                self.wfile.write(body)
+
+                content_length = int(self.headers.get("Content-Length", 0))
+                if content_length > 1024:
+                    # Read and drop up to 64 KB
+                    self.rfile.read(min(content_length, 64 * 1024))
+                    self._respond(413, "text/plain; charset=utf-8", b"Payload Too Large")
+                    return
+
+                try:
+                    body = self.rfile.read(content_length).decode("utf-8")
+                    payload = json.loads(body)
+                except Exception:
+                    self._respond(400, "text/plain; charset=utf-8", b"Bad Request")
+                    return
+
+                if not isinstance(payload, dict):
+                    self._respond(400, "text/plain; charset=utf-8", b"Bad Request")
+                    return
+                id_val = payload.get("id")
+                yes_val = payload.get("yes")
+                if not isinstance(id_val, str) or not isinstance(yes_val, bool):
+                    self._respond(400, "text/plain; charset=utf-8", b"Bad Request")
+                    return
+
+                try:
+                    answer(id_val, yes_val)
+                except KeyError:
+                    self._respond(404, "text/plain; charset=utf-8", b"Not Found")
+                    return
+                except ValueError:
+                    self._respond(409, "text/plain; charset=utf-8", b"Conflict")
+                    return
+                except Exception:
+                    self._server_error()
+                    return
+
+                self._respond(200, "application/json", b"{}")
             else:
-                self._send_error(404)
+                self._method_not_allowed()
 
-        def do_HEAD(self):
-            """Handle HEAD requests (same headers as GET, no body)."""
-            if not self._host_ok():
-                self._send_error(403)
-                return
+    # Attach answer to the handler class so it's accessible in do_POST
+    Handler.answer = answer
 
-            path = self.path.split("?")[0]
-
-            if path == "/":
-                self._serve_static("page.html", "text/html; charset=utf-8")
-            elif path == "/view.js":
-                self._serve_static("view.js", "text/javascript; charset=utf-8")
-            elif path == "/draw.js":
-                self._serve_static("draw.js", "text/javascript; charset=utf-8")
-            elif path == "/api/state":
-                # HEAD for /api/state: just headers, no body
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self._send_standard_headers(0)
-                self.end_headers()
-            else:
-                self._send_error(404)
-
-        def do_POST(self):
-            """Handle POST requests (only /api/state allowed, returns 405)."""
-            if not self._host_ok():
-                self._send_error(403)
-                return
-
-            path = self.path.split("?")[0]
-
-            if path == "/api/state":
-                self._send_error(405)
-            else:
-                self._send_error(404)
-
-        def log_message(self, format, *args):
-            """Override to print nothing."""
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     return server
-
-
-def read(name):
-    """Return the bytes of a resource file; defaults to pkgutil.get_data."""
-    return pkgutil.get_data(__package__, name)

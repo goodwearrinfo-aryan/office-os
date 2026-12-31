@@ -11,6 +11,9 @@ from office_os.agency.space_sync import StateSync
 S = space.settings_for_space()
 SYNC = StateSync(S.state)
 SYNC.pull()
+# Dost's chat (/dost): bring back its own data before anything opens it; see office_os/space_dost.py
+from office_os import space_dost  # noqa: E402
+space_dost.restore(S)
 # Office's own workers: every free NIM model the key may use, working in parallel in the
 # background, with an orchestrator handing out jobs by difficulty. Nothing is sent or merged.
 CREW = space.start_crew(S, after=lambda _r: SYNC.push("crew"))
@@ -435,4 +438,10 @@ with gr.Blocks(title="Office") as demo:
     gr.Button("Run due jobs", visible=False).click(run_jobs, None, jobs, api_name="run_jobs")
 
 if __name__ == "__main__":
-    demo.launch(allowed_paths=[EDITOR], pwa=True, css=CSS)
+    demo.launch(allowed_paths=[EDITOR], pwa=True, css=CSS, prevent_thread_lock=True, ssr_mode=False)
+    # Dost's chat page and API on the same server, at /dost; the owner's own while the Space is private
+    space_dost.start(demo.app, S, after=lambda reason: SYNC.push(reason))
+    # The Office app at /app/, under the same rule
+    from office_os import space_app
+    space_app.start(demo.app, S, after=lambda reason: SYNC.push(reason))
+    demo.block_thread()

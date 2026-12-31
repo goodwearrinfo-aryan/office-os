@@ -8,6 +8,15 @@ import pytest
 from office_os.agency import brain as B
 from office_os.agency import builder, orchestra
 from office_os.agency.brain import Brain, BudgetExceeded, RateGate
+from office_os.agency import smart
+
+
+@pytest.fixture(autouse=True)
+def plain_builds(monkeypatch):
+    """These tests cover the plain build loop; the smart parts (plan, skills, swarm, fresh-copy check)
+    are switched on one at a time in their own tests."""
+    monkeypatch.setattr(smart, "DEFAULTS", {"PLAN": "off", "SKILLS": "off", "VERIFY": "off", "SWARM": "0",
+                                            "SWARM_THREADS": "off", "GROUPS": "off", "HIDDEN": "off"})
 
 
 def tarball(files):
@@ -325,3 +334,122 @@ def test_failed_and_waiting_builds_are_not_sent_back_when_their_job_was_queued_a
     store.update(waiting["id"], lambda x: dict(x, status="done", ref="build:job-board:t", partial={"files": kept},
                                                output="Tests pass. Add OFFICE_BUILD_TOKEN so Office can open the draft PR."))
     assert builder.requeue_waiting_for_token(office) == []
+
+
+SKILL = "keywords: board, office_os/agency\nWrite small functions.\n"
+PLAN = "NAMES:\npost()\nTESTS:\ntest_post calls post() and checks 1\nEDGE: none"
+
+
+def _smart(monkeypatch, **on):
+    d = {"PLAN": "off", "SKILLS": "off", "VERIFY": "off", "SWARM": "0", "SWARM_THREADS": "off"}
+    d.update(on)
+    monkeypatch.setattr(smart, "DEFAULTS", d)
+
+
+def test_the_worker_plans_names_and_tests_first_and_every_file_prompt_carries_the_plan(office, monkeypatch):
+    _smart(monkeypatch, PLAN="on")
+    j = _job(office)
+    brain = Brainy([PLAN, GOOD, GOOD])
+    done = builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(SOURCE), run=Run(0))
+    assert done["status"] == "done" and done["how"] == "first try"
+    assert "NAMES" in brain.asked[0][0][0]["content"] and brain.asked[0][1]["tier"] == "fast"
+    assert all("Plan for this job" in a[0][0]["content"] for a in brain.asked[1:])
+    assert orchestra._jobs(office).get(j["id"])["plan"].startswith("NAMES")
+
+
+def test_skills_matching_the_job_and_past_failures_go_into_the_prompt(office, monkeypatch):
+    _smart(monkeypatch, SKILLS="on")
+    from office_os.agency.store import agency_root
+    smart.remember(agency_root(office), "build:x:v1", "E   ImportError: cannot import name 'money'")
+    j = _job(office)
+    brain = Brainy([GOOD, GOOD])
+    src = dict(SOURCE, **{"docs/skills/board.md": SKILL, "docs/skills/other.md": "keywords: shopify\nNo.\n"})
+    builder.run_build(office, brain, j, "w1", env={}, get=lambda url: tarball(src), run=Run(0))
+    ask = brain.asked[0][0][0]["content"]
+    assert "Write small functions." in ask and "No." not in ask
+    assert "import only names that exist" in ask
+
+
+def test_a_failed_build_is_remembered_by_its_cause(office, monkeypatch):
+    _smart(monkeypatch, SKILLS="on")
+    from office_os.agency.store import agency_root
+    j = _job(office)
+    builder.run_build(office, Brainy([GOOD] * 6), j, "w1", env={}, get=lambda url: tarball(SOURCE),
+                      run=Run(1, 1, 1))
+    assert smart.lessons(agency_root(office)) == [("assert", 1)]
+
+
+def test_a_build_that_passes_only_in_the_worker_is_not_sent_as_a_pr(office, monkeypatch):
+    _smart(monkeypatch, VERIFY="on")
+    j = _job(office)
+    calls = []
+    done = builder.run_build(office, Brainy([GOOD, GOOD]), j, "w1", env={"OFFICE_BUILD_TOKEN": "ghp_t"},
+                             get=lambda url: tarball(SOURCE), call=lambda *a: calls.append(a), run=Run(0, 1))
+    assert done["status"] == "queued" and "fresh copy" in done["error"] and not calls
+
+
+def test_when_fixes_fail_a_swarm_of_fresh_tries_runs_and_the_first_to_pass_wins(office, monkeypatch):
+    _smart(monkeypatch, SWARM="2")
+    j = _job(office)
+    orchestra._jobs(office).update(j["id"], lambda x: dict(x, tries=2))
+    j = orchestra._jobs(office).get(j["id"])
+    # the main try and its two fixes fail; fresh try 1 fails twice; fresh try 2 passes
+    done = builder.run_build(office, Brainy([GOOD] * 20), j, "w1", env={}, get=lambda url: tarball(SOURCE),
+                             run=Run(1, 1, 1, 1, 1, 0))
+    assert done["status"] == "done" and done["how"] == "swarm"
+
+
+def test_pass_rates_count_first_tries_apart_from_the_rest():
+    jobs = [{"kind": "build", "status": "done", "how": "first try", "finished_at": 5},
+            {"kind": "build", "status": "done", "how": "fix 1", "finished_at": 5},
+            {"kind": "build", "status": "failed", "finished_at": 5},
+            {"kind": "build", "status": "done", "how": "first try", "finished_at": 1},
+            {"kind": "pr_review", "status": "done", "finished_at": 5}]
+    r = smart.pass_rates(jobs, since=2)
+    assert (r["finished"], r["passed"], r["first_try"]) == (3, 2, 1)
+    assert r["pass_rate"] == 0.667 and r["first_try_rate"] == 0.333
+
+
+def test_the_swarm_settings_stay_inside_limits():
+    assert smart.swarm_size({"OFFICE_BUILD_SWARM": "9"}) == 4
+    assert smart.swarm_size({"OFFICE_BUILD_SWARM": "x"}) == 0
+    assert smart.cause("E   SyntaxError: invalid") == "syntax" and smart.cause("") == "other"
+
+
+def test_test_runs_leave_no_process_behind_and_time_out_cleanly(tmp_path):
+    import os
+    import signal
+    mark = tmp_path / "child.pid"
+    script = tmp_path / "spawn.py"
+    script.write_text("import subprocess, sys, time\n"
+                      f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                      f"open({str(mark)!r}, 'w').write(str(p.pid))\n"
+                      "time.sleep(60)\n")
+    import sys
+    with pytest.raises(subprocess.TimeoutExpired):
+        builder._run_group([sys.executable, str(script)], str(tmp_path), dict(os.environ), limit=2)
+    child = int(mark.read_text())
+    import time
+    for _ in range(50):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        try:
+            if open(f"/proc/{child}/stat").read().split()[2] == "Z":
+                break
+        except OSError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(child, signal.SIGKILL)
+        raise AssertionError("the grandchild was left running")
+
+
+def test_a_zero_exit_without_a_passed_line_is_not_a_pass(tmp_path):
+    ok, tail = builder.run_tests(tmp_path, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", ""))
+    assert not ok and "doesn't count as a pass" in tail
+
+
+def test_only_a_few_test_runs_go_at_once():
+    assert builder.test_slots()._value <= 8

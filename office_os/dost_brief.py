@@ -32,6 +32,7 @@ import os
 import re
 import time
 from datetime import datetime, tzinfo
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from . import dost
@@ -103,6 +104,9 @@ def _office(settings: Settings, now: float) -> Dict[str, Any]:
     """The brain's side, read-only. A brain that can't be read is reported, not fatal."""
     from .brain import BrainUnavailable
     from .status import needs_you
+    if os.environ.get("SPACE_ID") and not Path(settings.brain_db).is_file():
+        # on the Hugging Face Space there is no office brain: nothing to report, nothing broken
+        return {"ok": True, "approvals": [], "failed_last_24h": [], "stuck": [], "here": False}
     try:
         return {"ok": True, **needs_you(settings, now=now)}
     except BrainUnavailable:

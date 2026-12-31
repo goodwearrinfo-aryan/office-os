@@ -28,6 +28,10 @@ def firms_in(text):
 def test_no_firm_is_named_anywhere_in_the_repo():
     files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT,
                            capture_output=True, text=True).stdout.splitlines()
+    if not files:  # a copy without git (a tarball, as Office's workers use): look at every file
+        skip = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv"}
+        files = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*")
+                 if p.is_file() and not skip & set(p.relative_to(ROOT).parts)]
     named = [f for f in files if (ROOT / f).is_file() and (ROOT / f).suffix != ".whl"
              and firms_in((ROOT / f).read_text(errors="ignore"))]
     assert files and named == [], "names a firm: " + ", ".join(named)

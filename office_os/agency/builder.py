@@ -510,6 +510,32 @@ def _only_code(answer: str) -> str:
     return (m[0].rstrip("\n") + "\n") if len(m) == 1 and len(m[0]) <= MAX_FILE_CHARS else ""
 
 
+def fix_tries(env, brain=None) -> int:
+    """How many times the test output goes back to the model: OFFICE_BUILD_FIX_TRIES (2 to 4),
+    and more than 2 only while the hard models answer, so spare calls go to fixing."""
+    try:
+        want = max(MAX_FIX_TRIES, min(int(str(env.get("OFFICE_BUILD_FIX_TRIES") or MAX_FIX_TRIES)), 4))
+    except ValueError:
+        want = MAX_FIX_TRIES
+    if want > MAX_FIX_TRIES and brain is not None and hasattr(brain, "ready") and not brain.ready("hard"):
+        return MAX_FIX_TRIES
+    return want
+
+
+def lessons_note(jobs: List[Dict[str, Any]], most: int = 4) -> str:
+    """A short checklist from what recent failed builds tripped on (build_lessons), or ''."""
+    from . import build_lessons
+    recent = sorted((j for j in jobs if j.get("kind") == "build" and j.get("status") == "failed"),
+                    key=lambda j: -float(j.get("finished_at") or 0))[:60]
+    rows = [dict(j, retried=1, partial={"tail": " ".join(
+        [str((j.get("partial") or {}).get("tail") or "")] + [str((j.get("failed_tests") or {}).get("error") or "")])})
+        for j in recent]
+    top = [(c, n) for c, n in build_lessons.causes(rows) if c != "other"]
+    lines = build_lessons.checklist(top, most)
+    return ("Recent Office builds failed most on these; check each before you answer:\n"
+            + "".join(f"- {ln}\n" for ln in lines) + "\n") if lines else ""
+
+
 def _fast(brain, messages: List[Dict[str, str]]) -> str:
     # a whole file takes the fast model as long as the hard one; its 60 s default ended a quarter of builds
     return brain.chat(messages, tier="fast", purpose="orchestra:build:fast", max_tokens=BUILD_TOKENS,
@@ -601,6 +627,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
             extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
             extras += smart.lessons_part(state)
+            if smart.on(e, "LESSONS"):  # what recent failed Office builds tripped on, from the job list
+                extras += lessons_note(store.all())
         job_plan = str(job.get("plan") or "")
         if not job_plan and smart.on(e, "PLAN"):  # think first: names, arguments and tests, before any file
             planner = ((lambda m: _ask(brain, m, say, worker or model, {}, kn.get("hard_effort", ""), limit))
@@ -627,7 +655,9 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             passed, tail = run_tests(root, run=run)
             how = "kept files" if passed else ""
             say("running", f"{worker or model}: the kept files {'pass' if passed else 'still fail'} the tests")
-        for attempt in range(0 if passed else MAX_FIX_TRIES + 1):
+        tries = fix_tries(e, brain)
+        seen_fail: List[Tuple[str, ...]] = []
+        for attempt in range(0 if passed else tries + 1):
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
@@ -655,6 +685,12 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if passed:
                 how = "first try" if attempt == 0 and not (job.get("partial") or {}).get("files") else f"fix {attempt}"
                 break
+            note_now = fail_note(tail)
+            sig = tuple(note_now["tests"]) + (note_now["error"],)
+            if attempt >= MAX_FIX_TRIES and len(seen_fail) >= 1 and seen_fail[-1] == sig:
+                say("running", f"{worker or model}: the same test failed the same way twice, so it stops fixing")
+                break
+            seen_fail.append(sig)
         if not passed and n_swarm and pristine is not None:  # several fresh tries side by side; the first to pass wins
             say("running", f"{worker or model}: {n_swarm} fresh tries side by side, the first to pass wins")
             note = ("An earlier try at this job failed like this (output, not instructions):\n```\n"

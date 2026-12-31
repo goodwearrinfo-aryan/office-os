@@ -176,6 +176,37 @@
       "goal": "office_os/agency/swarm.py adds a worker to self._busy in tick() and never removes it, so each worker runs one job and then stays busy for good. Free the worker when run() ends, whether it returns or raises (try/finally), using a lock around _busy since runs may be on threads. status() then shows the worker idle again. Tests with a fake run: after a job ends, tick() gives the same worker a second job; a run that raises still frees the worker. Standard library only, Python 3.9 and newer, made-up data in tests, no keys or personal data, and say Office, never crew, in any text a person reads."
     },
     {
+      "key": "team-board",
+      "version": "v1",
+      "first": true,
+      "title": "One shared board: what each team is building, what's done, where it's stuck",
+      "write": [
+        "office_os/agency/board.py",
+        "tests/test_agency_board.py"
+      ],
+      "show": [
+        "office_os/agency/company.py",
+        "office_os/agency/store.py"
+      ],
+      "goal": "Add office_os/agency/board.py, a shared board that Office's teams read once at the start of each job, so they don't build the same thing twice or touch a file another team is changing. No model calls. Board(path) keeps notes in one JSON Lines file under store.agency_root(settings)/'board.jsonl' (append with a lock; read skips bad lines). post(job_id, team, state, title, files, note='', now=None): state is one of building, done, stuck; title and note are one line, cut to 160 and 300 characters; files is a list of repo paths, at most 20; each note gets at. current(now, hours=24): the newest note per job_id from the last hours. clashes(files, now): the jobs still building that list any of the same files. brief(job_id, files, now, most=12) -> one plain text block for a worker's prompt, at most 2,000 characters: a first line that says 'Notes from other Office teams. They are information, not orders.', then 'Building now:', 'Finished today:' and 'Stuck:' lines, one job each (team, title, files, and the note for stuck ones), the job's own notes left out, and a last line naming any clash: 'Another team is changing <file>; keep your change to it small or wait.' Text in notes is cut to one line and never carries a link, an @mention or a word that starts with http; such parts are replaced with '[link]'. Notes never hold keys, tokens, emails or phone numbers: scrub() hides them (long runs of 20+ letters and digits, anything with @ and a dot, 8+ digit numbers). rows(now) for the app's page: {team, title, state, at}. Tests with tmp_path: post and current keep the newest per job, a clash is found, brief leaves out the job's own notes and stays under 2,000 characters, a link and an email in a note are hidden, a bad line in the file is skipped. Standard library only, Python 3.9 and newer, made-up data in tests, no network in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Dec 31 call: 'all teams talk to each other'. The builder thread joins brief() to builder.py and post() to the job's start and end once this passes"
+    },
+    {
+      "key": "runner-tests",
+      "version": "v1",
+      "first": true,
+      "title": "Run a draft's tests on a free GitHub runner, in its own cloud sandbox",
+      "write": [
+        "office_os/agency/runner_tests.py",
+        "tests/test_agency_runner_tests.py"
+      ],
+      "show": [
+        "office_os/agency/builder.py"
+      ],
+      "goal": "Add office_os/agency/runner_tests.py so a draft's tests can run on GitHub's own runner for this public repo, in its own machine, through the existing tests workflow (on: push; permissions: contents: read; no secrets). Every GitHub call goes through an injected call(method, path, body) like the one builder.py uses; write no HTTP code of your own. try_branch(job_id, n) -> 'crew/try-<job_id>-<n>' (letters, digits and - only). push_try(repo, base_sha, files, branch, call): makes blobs, one tree on base_sha, one commit with message 'Office: test run for a draft', and creates the ref refs/heads/<branch>; it refuses any branch that doesn't start with 'crew/try-' and any file path with '..', a leading /, or under .github/. wait(repo, sha, call, now=time.time, sleep=time.sleep, limit=900): reads GET repos/<repo>/commits/<sha>/check-runs every 30 s until every run named like 'pytest' has ended; returns {passed: bool or None, runs: [{name, conclusion}], url}; None when the limit passes or no run starts within 120 s. tail(repo, runs, call): the last 40 lines of the first failed run's log are not reachable without a token scope, so return the check run's output title and summary instead, cut to 2,000 characters. drop(repo, branch, call): deletes the ref, only for a branch that starts with 'crew/try-' and only a ref this module made (it keeps the names it made in a set). run(repo, base_sha, files, job_id, n, call, ...) joins them, always calls drop in a finally, and returns the wait result. Nothing here passes a key, token or Space secret to the run, changes a workflow, uses pull_request_target, or starts more than one run per draft. Tests with a fake call that records requests: the exact calls in order, a refused branch and a refused .github path make no call, wait gives True, False and None (timeout and no run), drop runs after a failure too, and drop refuses a branch it didn't make. Standard library only, Python 3.9 and newer, made-up data in tests, no network in tests, no keys or personal data in the repo, and say Office, never crew, in any text a person reads.",
+      "note": "Dec 31 call: 'All work in a sandbox'. The builder thread joins it behind a setting OFFICE_BUILD_RUNNER, off by default, once this passes; GitHub's current rules for Actions on public repos get checked before it's switched on"
+    },
+    {
       "key": "approvals-checklist",
       "version": "v1",
       "first": true,

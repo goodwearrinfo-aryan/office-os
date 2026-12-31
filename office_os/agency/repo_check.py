@@ -100,8 +100,9 @@ def check_one(repo: str, fetch: Callable[[str, Path], Path], run_tests: Callable
         if has_tests(root):
             ok, tail = run_tests(root)
             again = run_tests(fetch(repo, work / "b"))[0]
+            lines = [ln for ln in tail.strip().splitlines() if ln.startswith(("FAILED", "ERROR"))]
             out.update(tests="pass" if ok else "fail", agree=(ok == again),
-                       note="" if ok else (tail.strip().splitlines() or [""])[-1][:200])
+                       note="" if ok else "; ".join(lines[:3])[:300] or (tail.strip().splitlines() or [""])[-1][:200])
         else:
             out.update(tests="none", agree=True, note="no tests in this repo")
         at = last_commit(repo)

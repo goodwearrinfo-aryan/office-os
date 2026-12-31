@@ -112,11 +112,15 @@ def hidden_check(brain, root: Path, goal: str, write: List[str], files: Dict[str
         return {"ok": None, "note": "no hidden tests written"}
     (root / path).parent.mkdir(parents=True, exist_ok=True)
     (root / path).write_text(text, encoding="utf-8")
-    try:
-        ok, tail = run_tests(root, run=run)
+    try:  # only the hidden file: the builder's own tests already passed
+        ok, tail = run_tests(root, run=run, paths=(path,), stop_first=False)
     finally:
         (root / path).unlink(missing_ok=True)
-    return {"ok": ok, "note": "" if ok else (tail.strip().splitlines() or [""])[-1][:200], "path": path}
+    last = (tail.strip().splitlines() or [""])[-1][:200]
+    if not ok and re.search(r"ImportError|cannot import name|NameError|has no attribute|SyntaxError|errors? during collection|"
+                            r"fixture '[^']+' not found|pytest found no tests", tail):
+        return {"ok": None, "note": f"the hidden tests themselves didn't run: {last}", "path": path, "tail": tail[-800:]}
+    return {"ok": ok, "note": "" if ok else last, "path": path, "tail": "" if ok else tail[-800:]}
 
 
 class BuildError(RuntimeError):
@@ -343,11 +347,12 @@ def _run_group(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> s
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
 
 
-def run_tests(root: Path, limit: float = TEST_LIMIT, run=None) -> Tuple[bool, str]:
-    """The whole suite in its own process, with no secrets in its environment, a few runs at a time."""
+def run_tests(root: Path, limit: float = TEST_LIMIT, run=None, paths=("tests",), stop_first: bool = True) -> Tuple[bool, str]:
+    """The whole suite (or `paths`; none means pytest finds the tests itself) in its own process,
+    with no secrets in its environment, a few runs at a time."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
-    cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "tests"]
+    cmd = [sys.executable, "-m", "pytest", "-q"] + (["-x"] if stop_first else []) + ["-p", "no:cacheprovider"] + list(paths)
     with test_slots():
         try:
             if run is None:

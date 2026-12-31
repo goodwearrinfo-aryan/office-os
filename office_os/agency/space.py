@@ -456,7 +456,8 @@ def start_repo_check(settings, env: Optional[Dict[str, str]] = None, now: Option
 
     def go():
         try:
-            entry = repo_check.run_morning(settings, fetch, lambda r: builder.run_tests(r, limit=repo_check.TEST_LIMIT),
+            entry = repo_check.run_morning(settings, fetch, lambda r: builder.run_tests(
+                r, limit=repo_check.TEST_LIMIT, paths=(), stop_first=False),
                                            last_commit)
             if entry:
                 from . import orchestra

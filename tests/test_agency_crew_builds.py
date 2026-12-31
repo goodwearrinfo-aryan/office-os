@@ -36,7 +36,10 @@ def tarball(files):
     return buf.getvalue()
 
 
-SOURCE = {"office_os/agency/store.py": "def keep():\n    return 1\n", "tests/test_x.py": "def test_x():\n    pass\n"}
+# The package files make the fake repo a real package, as the real one is: where Office itself is
+# installed (as on the Space), a folder without them would lose to the installed copy on import.
+SOURCE = {"office_os/__init__.py": "", "office_os/agency/__init__.py": "",
+          "office_os/agency/store.py": "def keep():\n    return 1\n", "tests/test_x.py": "def test_x():\n    pass\n"}
 
 
 class Brainy:

@@ -510,6 +510,29 @@ def _only_code(answer: str) -> str:
     return (m[0].rstrip("\n") + "\n") if len(m) == 1 and len(m[0]) <= MAX_FILE_CHARS else ""
 
 
+def quick_paths(root: Path, write: List[str], show: List[str], failed: List[str]) -> List[str]:
+    """The test files that say most about this job: its own, the ones it was shown, and the
+    files of the tests that failed last time; only files that are really there."""
+    out: List[str] = []
+    for p in list(write) + list(show) + [t.split("::")[0] for t in failed]:
+        if _is_test(p) and p.endswith(".py") and (Path(root) / p).is_file() and p not in out:
+            out.append(p)
+    return out
+
+
+def check_tests(root: Path, env, write: List[str], show: List[str], failed: List[str], run=None) -> Tuple[bool, str]:
+    """With OFFICE_BUILD_QUICK on, the job's own tests (and last time's failing files) run first,
+    and a failure there goes straight back to the model with that short, focused output.
+    A pass there still needs the whole suite, so nothing is looser; only the wait is shorter."""
+    from . import smart
+    quick = quick_paths(root, write, show, failed) if smart.on(env, "QUICK") else []
+    if quick:
+        ok, tail = run_tests(root, run=run, paths=quick, stop_first=False)
+        if not ok and "pytest found no tests" not in tail and "ERROR: not found" not in tail:
+            return False, tail
+    return run_tests(root, run=run)
+
+
 def fix_tries(env, brain=None) -> int:
     """How many times the test output goes back to the model: OFFICE_BUILD_FIX_TRIES (2 to 4),
     and more than 2 only while the hard models answer, so spare calls go to fixing."""
@@ -657,7 +680,9 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             say("running", f"{worker or model}: the kept files {'pass' if passed else 'still fail'} the tests")
         tries = fix_tries(e, brain)
         seen_fail: List[Tuple[str, ...]] = []
+        shown_list = list(inputs.get("show") or [])
         for attempt in range(0 if passed else tries + 1):
+            before_fail = fail_note(tail)["tests"] if attempt else []
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
                 ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
@@ -680,7 +705,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             if missing:
                 tail = f"no usable answer for {', '.join(missing)}"
                 continue
-            passed, tail = run_tests(root, run=run)
+            passed, tail = check_tests(root, e, write, shown_list, before_fail, run=run)
             say("running", f"{worker or model}: tests {'pass' if passed else 'fail'} after try {attempt + 1}")
             if passed:
                 how = "first try" if attempt == 0 and not (job.get("partial") or {}).get("files") else f"fix {attempt}"
@@ -716,7 +741,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                     if any(p2 not in mine for p2 in write):
                         t = "no usable answer"
                         continue
-                    ok, t = run_tests(here, run=run)
+                    ok, t = check_tests(here, e, write, list(inputs.get("show") or []),
+                                        fail_note(t if fix else tail)["tests"], run=run)
                     if ok:
                         return True, mine, t
                 return False, mine, t

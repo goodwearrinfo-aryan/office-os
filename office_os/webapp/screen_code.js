@@ -13,6 +13,7 @@ window.OfficeScreens.code = (data, ui) => {
   const open = data.open;
   const chat = data.chat || [];
   const confirm = ui.confirm || false;
+  const find = (ui.find || "").trim().toLowerCase();
 
   const chead = ["div", { class: "chead" },
     ["h1", {}, "Code"],
@@ -45,33 +46,48 @@ window.OfficeScreens.code = (data, ui) => {
       ["textarea", { id: "fix-text" }],
       ["button", { class: "btn", act: "lesson" }, "Save as a lesson"]
     ] : null;
-    content = ["div", { class: "cchat" }, ...messages, fixit,
-      ["label", { for: "code-say" }, "Say"],
-      ["textarea", { id: "code-say" }],
-      ["button", { class: "btn go", act: "send" }, "Send"]
+    content = ["div", { class: "cchat" },
+      chat.length ? null : ["p", { class: "s" }, "Open a file, then say what should change. The worker changes only that file, and only in your copy."],
+      ...messages,
+      running ? ["p", { class: "s busy" }, "Working on it. This takes a minute or two."] : null, fixit,
+      ["label", { for: "code-say" }, open ? `Say what to change in ${open.path}` : "Say what to change"],
+      ["textarea", { id: "code-say", rows: 3, maxlength: 2000 }],
+      ["div", { class: "row" },
+        ["button", { class: "btn go", act: "send", ref: open ? open.path : "", disabled: running }, "Send"],
+        open ? null : ["button", { class: "btn", act: "tab", ref: "files" }, "Open a file"]]
     ];
   } else if (tab === "files") {
-    const fileButtons = files.map(f => [
+    const changed = changes.map(c => c.path);
+    const fits = files.filter(f => !find || f.toLowerCase().includes(find));
+    fits.sort((a, b) => changed.includes(b) - changed.includes(a));
+    const fileButtons = fits.slice(0, 40).map(f => [
       "button", {
         class: "file",
         act: "file",
         ref: f,
-        pressed: open && open.path === f
-      }, f
+        pressed: !!open && open.path === f
+      }, changed.includes(f) ? ["i", {}] : null, ["span", {}, f]
     ]);
     let edit;
     if (open) {
       const lines = (open.text || "").split("\n").length;
       edit = ["div", { class: "edit" },
         ["label", { for: "code-text" }, open.path],
-        ["textarea", { id: "code-text", rows: lines, value: open.text || "" }],
-        ["button", { class: "btn", act: "save", ref: open.path }, "Save"]
+        ["textarea", { id: "code-text", rows: Math.min(lines + 1, 4000), value: open.text || "" }],
+        ["div", { class: "row" },
+          ["button", { class: "btn go", act: "save", ref: open.path, disabled: running }, "Save"],
+          ["button", { class: "btn", act: "tab", ref: "chat" }, "Ask the worker"],
+          ["small", {}, ui.unsaved ? "Not saved yet" : ""]]
       ];
     } else {
       edit = ["div", { class: "edit" }, "Pick a file to open it."];
     }
     content = ["div", { class: "cfiles" },
-      ["div", { class: "files" }, ...fileButtons],
+      ["div", { class: "cfind" },
+        ["label", { for: "code-find" }, "Find a file"],
+        ["input", { id: "code-find", type: "search", value: ui.find || "", placeholder: "part of its name" }],
+        ["div", { class: "files", role: "group", label: "Files" }, ...fileButtons],
+        ["small", {}, fits.length > 40 ? `${fits.length - 40} more. Type part of the name.` : fits.length ? "" : "No file has that in its name."]],
       edit
     ];
   } else if (tab === "changes") {
@@ -90,7 +106,8 @@ window.OfficeScreens.code = (data, ui) => {
         return ["div", { class: "cfile" },
           ["b", {}, c.path],
           ["small", {}, `${c.added || 0} added, ${c.removed || 0} removed`],
-          ["div", { class: "diff" }, ...lines]
+          ["div", { class: "diff" }, ...lines],
+          ["button", { class: "btn", act: "back", ref: c.path, disabled: running }, "Put this file back"]
         ];
       });
       content = ["div", { class: "cchanges" }, ...diffs];
@@ -98,15 +115,18 @@ window.OfficeScreens.code = (data, ui) => {
   } else if (tab === "tests") {
     let outText;
     if (tests.state === "running") outText = "Running on GitHub";
-    else if (tests.state === "passed") outText = `${tests.passed} passed, ${tests.failed} failed`;
-    else if (tests.state === "failed") outText = `${tests.passed} passed, ${tests.failed} failed${tests.why ? "; " + tests.why : ""}`;
+    else if (tests.state === "passed") outText = `Checks on GitHub: ${tests.passed} passed, ${tests.failed} failed`;
+    else if (tests.state === "failed") outText = `Checks on GitHub: ${tests.passed} passed, ${tests.failed} failed${tests.why ? "; " + tests.why : ""}`;
     else outText = "Not run yet";
     const runBtn = tests.state !== "running" ? [
       "button", { class: "btn", act: "test" }, "Run tests"
     ] : null;
     content = ["div", { class: "ctests" },
       ["pre", { class: "out" }, outText],
-      runBtn
+      runBtn,
+      ["p", { class: "s" }, "Running the tests puts your changes in a draft on GitHub, which anyone can read. The tests run there, without Office's keys, and nothing merges until you merge it on GitHub."],
+      pr ? ["div", { class: "row" }, ["a", { href: pr.url, class: "btn link" }, `Open draft PR ${pr.number}`],
+        ["button", { class: "btn", act: "fresh" }, "Start a new change"]] : null
     ];
   }
 
@@ -120,6 +140,7 @@ window.OfficeScreens.code = (data, ui) => {
       ];
     } else if (!confirm) {
       cbar = ["div", { class: "cbar" },
+        ["span", {}, "The tests passed."],
         ["a", { href: pr.url, class: "pr" }, `Draft PR ${pr.number}`],
         ["button", { class: "btn", act: "merge" }, "Merge into main"]
       ];

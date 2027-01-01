@@ -21,16 +21,17 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import app_words, auth, dost, dost_chat, dost_docs, dost_routines, dost_trust, space_dost
+from . import app_desk, app_words, auth, dost, dost_chat, dost_docs, dost_routines, dost_trust, space_dost
 from .config import Settings
 
 WEB = Path(__file__).with_name("webapp")
-NAMES = ("chat", "map", "control", "work", "terminals", "approvals", "results", "schedules", "tools", "settings")
-STYLES = ("layout.css", "look.css", "fleet.css")
+NAMES = ("chat", "map", "control", "work", "terminals", "code", "approvals", "results", "schedules", "tools", "settings")
+STYLES = ("layout.css", "look.css", "fleet.css", "code.css")
 SCRIPTS = ("client.js", "dom.js", "fleet.js") + tuple(f"screen_{n}.js" for n in NAMES) + ("main.js",)
 KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 HANDOFF = ("books and gst", "messages to customers", "building and testing")
 MAX_BODY = 64 * 1024
+MAX_CODE = 600 * 1024  # a whole source file, saved on the Code page
 SEEN = 1800  # a worker with no line in the log for this long reads "Not seen lately"
 BOOT = time.time()  # when this process started: a job that began earlier lost its terminal in a restart
 WATCH_ONLY = "You can watch each worker here. Typing in a terminal isn't open yet."
@@ -330,6 +331,17 @@ def press(settings: Settings, body: Dict[str, Any], who: str) -> Dict[str, Any]:
     return {"ok": True}
 
 
+def code(settings: Settings, body: Dict[str, Any]) -> Dict[str, Any]:
+    """A button of the Code page. Its worker rests while Office is frozen; the owner's own hands don't."""
+    if body.get("act") == "send" and frozen(settings):
+        raise Refused(409, "Office is frozen, so the worker rests. You can still change files yourself.")
+    try:
+        app_desk.press(app_desk.room(settings), body)
+    except app_desk.CodeError as no:
+        raise Refused(409, str(no)) from no
+    return {"ok": True}
+
+
 # --- the web part ----------------------------------------------------------------------------
 
 def _files() -> List[str]:
@@ -396,6 +408,10 @@ def _api(settings: Settings, method: str, name: str, raw: bytes, headers: Dict[s
             "settings": lambda: settings_view(settings, can, agent)}
         if name.startswith("results/"):
             data = result(settings, name[len("results/"):])
+        elif name == "code" or name.startswith("code/"):
+            if not owner:
+                raise Refused(403, "Only the owner can open the Code page.")
+            data = app_desk.room(settings).view(name[len("code/"):])
         elif name in views:
             data = views[name]()
         else:
@@ -406,7 +422,7 @@ def _api(settings: Settings, method: str, name: str, raw: bytes, headers: Dict[s
         raise Refused(403, "You can look at this office, but not change it.")
     if headers.get("sec-fetch-site", "same-origin") != "same-origin" or JSON not in headers.get("content-type", ""):
         raise Refused(403, "That didn't come from the Office app.")
-    if len(raw) > MAX_BODY:
+    if len(raw) > (MAX_CODE if name == "code" else MAX_BODY):
         raise Refused(413, "That's too long.")
     try:
         body = json.loads(raw.decode() or "{}")
@@ -418,6 +434,8 @@ def _api(settings: Settings, method: str, name: str, raw: bytes, headers: Dict[s
         done = dost_chat.say(settings, str(body.get("text", "")))
     elif name == "decide":
         done = decide(settings, body, person, _device(agent))
+    elif name == "code":
+        done = code(settings, body)
     elif name == "do":
         done = press(settings, body, principal.name)
     else:
@@ -449,6 +467,8 @@ def handle(settings: Settings, method: str, path: str, raw: bytes, headers: Dict
         if found is None:
             raise Refused(404, "Not found.")
         return 200, found[0], found[1], {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+    except app_desk.CodeError as no:
+        return 409, JSON, json.dumps({"error": str(no)}).encode(), {"Cache-Control": "no-store"}
     except Refused as no:
         return no.status, JSON, json.dumps({"error": str(no)}).encode(), {"Cache-Control": "no-store"}
     except (dost.DostError, ValueError, KeyError) as exc:

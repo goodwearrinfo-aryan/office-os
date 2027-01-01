@@ -5,15 +5,9 @@ import re
 
 ALLOWED_DIRS = ("office_os", "tests", "docs")
 ALLOWED_EXTS = (".py", ".js", ".css", ".md", ".json", ".html", ".toml", ".txt")
-KEY_PATTERNS = (
-    "nvapi-",
-    "ghp_",
-    "github_pat_",
-    "hf_",
-    "sk-",
-    "AKIA",
-    "-----BEGIN PRIVATE KEY-----",
-)
+# a key's own shape, not just its first letters: "task-list" and "hf_space" are ordinary words
+KEYS = re.compile(r"(?<![A-Za-z0-9])(?:nvapi-|ghp_|github_pat_|hf_|sk-)[A-Za-z0-9_-]{16,}"
+                  r"|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]{0,20}PRIVATE KEY")
 MAX_FILES = 5000
 MAX_READ_CHARS = 400_000
 BRANCH_PREFIX = "app/"
@@ -83,9 +77,8 @@ def save(root: Path, path: str, text: str) -> None:
         raise PermissionError(reason)
     if not isinstance(text, str):
         text = str(text)
-    for pattern in KEY_PATTERNS:
-        if pattern in text:
-            raise ValueError("text contains a secret")
+    if KEYS.search(text):
+        raise ValueError("text contains a secret")
     target = (Path(root).resolve() / path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")

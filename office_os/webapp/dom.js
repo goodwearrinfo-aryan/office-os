@@ -38,7 +38,7 @@
   function patch(old, now) {
     if (old.nodeType !== now.nodeType || old.nodeName !== now.nodeName || old.id !== now.id) return old.replaceWith(now);
     if (old.nodeType === 3) { if (old.data !== now.data) old.data = now.data; return; }
-    if (now.hasAttribute("data-start") && old.getAttribute("data-start") !== now.getAttribute("data-start")) old.value = now.value;
+    if (now.hasAttribute("data-start") && old.getAttribute("data-start") !== now.getAttribute("data-start") && old.value !== now.value) old.value = now.value;   // the same words again would move the cursor
     for (const {name} of [...old.attributes]) if (!now.hasAttribute(name) && name !== "style") old.removeAttribute(name);
     for (const {name, value} of [...now.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     const a = [...old.childNodes], b = [...now.childNodes];

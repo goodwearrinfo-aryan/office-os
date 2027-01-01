@@ -70,6 +70,23 @@ window.OfficeView = function (board) {
       (g.agents || []).map(function (a) { return card(a, at); }));
   }
 
+  function asks(board) {
+    var list = board.asks || [];
+    if (list.length === 0) return null;
+    return el("div", { class: "asks" }, list.map(function (q) {
+      var agentName = q.agent || "";
+      return el("div", { class: "asking" },
+        el("p", {},
+          el("b", {}, agentName),
+          " asks: ",
+          q.question
+        ),
+        el("button", { class: "yes", act: "yes", ref: q.id, label: "Yes to " + agentName }, "Yes"),
+        el("button", { class: "no", act: "no", ref: q.id, label: "No to " + agentName }, "No")
+      );
+    }));
+  }
+
   var agents = [];
   (board.groups || []).forEach(function (g) { agents = agents.concat(g.agents || []); });
   var t = tally(agents);
@@ -99,5 +116,10 @@ window.OfficeView = function (board) {
     return el("li", {}, e.text);
   }));
 
-  return el("main", { class: "office" }, head, hands, groups, log);
+  var askSection = asks(board);
+  var children = [head];
+  if (askSection) children.push(askSection);
+  children.push(hands, groups, log);
+
+  return el("main", { class: "office" }, children);
 };

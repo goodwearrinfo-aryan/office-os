@@ -1,4 +1,5 @@
 """The joins into the build loop: lessons from failed builds, and more fix tries when calls are spare."""
+import pytest
 from office_os.agency import builder
 
 
@@ -93,3 +94,63 @@ def test_a_module_that_doesnt_import_is_reported_with_its_traceback_before_any_t
     run = Runs()  # no test run is started at all
     assert builder.check_tests(tmp_path, {}, ["office_os/broken.py"], [], [], run=run)[0] is False and run.cmds == []
     assert builder._failing(["office_os/broken.py", "tests/test_broken.py"], why) == ["office_os/broken.py"]
+
+
+def test_downloads_are_signed_in_with_the_token_when_there_is_one(tmp_path, monkeypatch):
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        data = b"x = 1\n"
+        info = tarfile.TarInfo("repo-abc/a.py")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    seen = []
+    monkeypatch.setattr(builder, "http", lambda method, url, token="", body=None, raw=False:
+                        seen.append(token) or buf.getvalue())
+    builder.fetch_source("o/r", "main", tmp_path / "a", token="ghp_made_up")
+    builder.fetch_source("o/r", "main", tmp_path / "b")
+    assert seen == ["ghp_made_up", ""] and (tmp_path / "a/a.py").read_text() == "x = 1\n"
+
+
+class Resp:
+    def __init__(self, url, body=b"{}"):
+        self.url, self.body = url, body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def geturl(self):
+        return self.url
+
+    def read(self):
+        return self.body
+
+
+def test_a_token_saved_with_a_line_break_still_works(monkeypatch):
+    sent = []
+    monkeypatch.setattr(builder.urllib.request, "urlopen",
+                        lambda req, timeout=0: sent.append(req.get_header("Authorization")) or Resp(req.full_url))
+    assert builder.http("GET", "https://api.github.com/repos/o/r", token="ghp_made_up\n") == {}
+    assert sent == ["Bearer ghp_made_up"]
+
+
+def test_a_refused_token_reads_a_public_repo_without_it_once(monkeypatch):
+    import urllib.error
+    sent = []
+
+    def urlopen(req, timeout=0):
+        sent.append(req.get_header("Authorization"))
+        if req.get_header("Authorization"):
+            raise urllib.error.HTTPError(req.full_url, 401, "Bad credentials", {}, None)
+        return Resp(req.full_url)
+    monkeypatch.setattr(builder.urllib.request, "urlopen", urlopen)
+    assert builder.http("GET", "https://api.github.com/repos/o/r", token="ghp_old") == {}
+    assert sent == ["Bearer ghp_old", None]
+    sent.clear()
+    with pytest.raises(urllib.error.HTTPError):  # a write never goes out unsigned
+        builder.http("POST", "https://api.github.com/repos/o/r/pulls", token="ghp_old", body={})
+    assert sent == ["Bearer ghp_old"]

@@ -32,6 +32,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -157,6 +158,18 @@ def http(method: str, url: str, token: str = "", body: Optional[Dict[str, Any]] 
          raw: bool = False) -> Any:
     if not _host_ok(url):
         raise BuildError("builds only talk to GitHub's API")
+    token = (token or "").strip()  # a token saved with a line break would make every request fail
+    if token and method == "GET":  # a token GitHub refuses must not stop a read of a public repo
+        try:
+            return _http(method, url, token, None, raw)
+        except urllib.error.HTTPError as err:
+            if err.code != 401:
+                raise
+        token = ""
+    return _http(method, url, token, body, raw)
+
+
+def _http(method: str, url: str, token: str, body: Optional[Dict[str, Any]], raw: bool) -> Any:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)  # nosec B310: https GitHub hosts only
     req.add_header("Accept", "application/vnd.github+json")
@@ -172,9 +185,11 @@ def http(method: str, url: str, token: str = "", body: Optional[Dict[str, Any]] 
     return out if raw else (json.loads(out.decode() or "null"))
 
 
-def fetch_source(repo: str, ref: str, dest: Path, get=None) -> Path:
-    """The repo at `ref`, unpacked into `dest`. Links and paths outside `dest` are skipped."""
-    get = get or (lambda url: http("GET", url, raw=True))
+def fetch_source(repo: str, ref: str, dest: Path, get=None, token: str = "") -> Path:
+    """The repo at `ref`, unpacked into `dest`. Links and paths outside `dest` are skipped.
+    With the Space's GitHub token the download counts against its own hourly limit, not the
+    60 an hour that every unsigned call from the Space's address shares."""
+    get = get or (lambda url: http("GET", url, token=token, raw=True))
     blob = get(f"{API}/repos/{repo}/tarball/{ref}")
     dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
@@ -666,7 +681,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
     tail = ""
     try:
         say("running", f"{worker or model} is building: {job['title']}")
-        root = fetch_source(repo, base, work / "src", get=get)
+        root = fetch_source(repo, base, work / "src", get=get, token=e.get("OFFICE_BUILD_TOKEN", ""))
         from . import smart
         from .store import agency_root
         state = Path(agency_root(settings))
@@ -806,7 +821,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 smart.remember(state, str(job.get("ref") or ""), tail)
                 raise BuildError(tail)
         if smart.on(e, "VERIFY"):  # the exact files go on a fresh copy of the code and must pass there too
-            fresh = fetch_source(repo, base, work / "verify", get=get)
+            fresh = fetch_source(repo, base, work / "verify", get=get, token=e.get("OFFICE_BUILD_TOKEN", ""))
             for p, text in files.items():
                 if not allowed(p, write):
                     (fresh / p).parent.mkdir(parents=True, exist_ok=True)

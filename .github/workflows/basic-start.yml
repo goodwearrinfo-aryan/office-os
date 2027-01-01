@@ -1,0 +1,28 @@
+name: basic-start
+
+# Free on a public repo. When Basic Office changes, start it as a stranger would
+# on clean Linux, Mac and Windows computers. It only reads; it posts nothing.
+
+on:
+  pull_request:
+    paths: ["office_os/basic/**", ".github/scripts/try_basic_start.py", ".github/workflows/basic-start.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m office_os.basic.pack out
+      - run: python .github/scripts/try_basic_start.py out/office.pyz

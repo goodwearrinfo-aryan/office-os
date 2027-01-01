@@ -42,7 +42,8 @@ def _agent(row: tuple, n: int, at: float, s: float) -> Dict[str, Any]:
     task = "" if state == "idle" else tasks[slot]
     lines: List[str] = []
     if state == "working":
-        lines = [f"Step {k} of {SLOT}: {task.lower()}" for k in range(1, int(s % SLOT) + 2)][-4:]
+        now = int(s % SLOT) + 1
+        lines = ([f"Step {k} of {SLOT} done" for k in range(1, now)] + [f"Step {now} of {SLOT} now"])[-3:]
     elif state == "failed":
         lines = ["The page did not load. Trying again soon"]
     question = QUESTIONS[group] if state == "waiting" else ""

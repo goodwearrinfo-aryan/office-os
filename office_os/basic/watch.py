@@ -1,79 +1,82 @@
-"""Basic Office: run a command the person typed and show it live, watching only."""
-
-import subprocess  # nosec B404  # it runs only what the person typed on their own computer
+# nosec B404
+import subprocess
 import sys
 import time
-
-_MAX_TASK = 80
-_MAX_PER_SECOND = 5
+from typing import IO, List, Optional
 
 
-def _note(folder, name, state, group, **kw):
-    """Tell the live page about one moment, never letting it break the run."""
-    try:
-        from . import events
-
-        events.add(folder, name, state, group=group, **kw)
-    except Exception:
-        pass
-
-
-def _task_of(command):
-    """The command's words as one short line for the page."""
-    return " ".join(command)[:_MAX_TASK]
-
-
-def _ending(state, code):
-    """The last line for the page."""
-    if state == "idle":
-        return "Finished"
-    if state == "failed":
-        return "Stopped with code {}".format(code)
-    return "Stopped by you"
-
-
-def run(folder, name, command, out=None, group="Your agents"):
-    """Run the person's command, print its output as it comes, and return its exit code."""
+def run(folder: str, name: str, command: List[str], out: Optional[IO[str]] = None, group: str = "Your agents") -> int:
+    """Run command, stream output, emit live events, return exit code."""
     if not command:
-        raise ValueError("The command is empty")
-    out = out if out is not None else sys.stdout
-    _note(folder, name, "working", group, task=_task_of(command))
+        raise ValueError("command must not be empty")
+
+    from . import events
+
+    output = out or sys.stdout
+    task_text = " ".join(command)[:80]
+
+    def _safe_add(**kwargs) -> None:
+        try:
+            events.add(folder, name, **kwargs)
+        except Exception:
+            pass
+
+    _safe_add(state="working", task=task_text)
+
     try:
-        proc = subprocess.Popen(  # nosec B603  # it runs only what the person typed on their own computer
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, errors="replace", bufsize=1,
+        # nosec B603
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
         )
-    except OSError:
-        out.write("{} wasn't found\n".format(command[0]))
-        _note(folder, name, "failed", group, line="{} wasn't found".format(command[0]))
+    except FileNotFoundError:
+        msg = f"{command[0]} wasn't found"
+        print(msg, file=output)
+        _safe_add(state="failed", line=msg)
         return 127
-    shown = 0
-    last_line = None
-    window_start = time.monotonic()
-    in_window = 0
+
+    lines_sent_this_second = 0
+    last_second = int(time.monotonic())
+    last_dropped_line: Optional[str] = None
+    line_count = 0
+
+    assert proc.stdout is not None
+    for raw_line in proc.stdout:
+        line = raw_line.rstrip("\n")
+        print(line, file=output)
+
+        if line:
+            line_count += 1
+            now_sec = int(time.monotonic())
+            if now_sec != last_second:
+                last_second = now_sec
+                lines_sent_this_second = 0
+
+            if line_count <= 2 or lines_sent_this_second < 5:
+                _safe_add(state="working", line=line)
+                lines_sent_this_second += 1
+                last_dropped_line = None
+            else:
+                last_dropped_line = line
+
     try:
-        for line in proc.stdout:
-            text = line.rstrip("\n")
-            if not text:
-                continue
-            out.write(line)
-            shown += 1
-            last_line = text
-            now = time.monotonic()
-            if now - window_start >= 1.0:
-                window_start = now
-                in_window = 0
-            if shown <= 2 or in_window < _MAX_PER_SECOND:
-                _note(folder, name, "working", group, line=text)
-                in_window += 1
-        proc.wait()
+        exit_code = proc.wait()
     except KeyboardInterrupt:
-        proc.kill()
+        proc.terminate()
         proc.wait()
-        _note(folder, name, "idle", group, line="Stopped by you")
+        _safe_add(state="idle", line="Stopped by you")
         return 130
-    if proc.returncode == 0:
-        _note(folder, name, "idle", group, line="Finished")
-        return 0
-    _note(folder, name, "failed", group, line="Stopped with code {}".format(proc.returncode))
-    return proc.returncode
+
+    if last_dropped_line is not None:
+        _safe_add(state="working", line=last_dropped_line)
+
+    if exit_code == 0:
+        _safe_add(state="idle", line="Finished")
+    else:
+        _safe_add(state="failed", line=f"Stopped with code {exit_code}")
+
+    return exit_code

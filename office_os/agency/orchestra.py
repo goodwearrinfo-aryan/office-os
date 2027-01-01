@@ -369,7 +369,8 @@ def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float 
     cutoff = time.time() - older_than
     return _jobs(settings).take(
         lambda j: j["status"] == "queued" and lane(j) in lanes
-        and float(j.get("updated_at") or j.get("created_at") or 0) <= cutoff,
+        and float(j.get("updated_at") or j.get("created_at") or 0) <= cutoff
+        and float(j.get("not_before") or 0) <= time.time(),  # a job waiting for an earlier job's file
         lambda j: dict(j, status="running", started_at=time.time(), worker=worker,
                        tries=int(j.get("tries", 0)) + 1),
         order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, 0 if j.get("first") else 1,

@@ -93,3 +93,20 @@ def test_a_module_that_doesnt_import_is_reported_with_its_traceback_before_any_t
     run = Runs()  # no test run is started at all
     assert builder.check_tests(tmp_path, {}, ["office_os/broken.py"], [], [], run=run)[0] is False and run.cmds == []
     assert builder._failing(["office_os/broken.py", "tests/test_broken.py"], why) == ["office_os/broken.py"]
+
+
+def test_downloads_are_signed_in_with_the_token_when_there_is_one(tmp_path, monkeypatch):
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        data = b"x = 1\n"
+        info = tarfile.TarInfo("repo-abc/a.py")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    seen = []
+    monkeypatch.setattr(builder, "http", lambda method, url, token="", body=None, raw=False:
+                        seen.append(token) or buf.getvalue())
+    builder.fetch_source("o/r", "main", tmp_path / "a", token="ghp_made_up")
+    builder.fetch_source("o/r", "main", tmp_path / "b")
+    assert seen == ["ghp_made_up", ""] and (tmp_path / "a/a.py").read_text() == "x = 1\n"

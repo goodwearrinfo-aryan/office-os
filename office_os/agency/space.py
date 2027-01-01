@@ -328,7 +328,7 @@ def start_practice(settings, env: Optional[Dict[str, str]] = None, now: Optional
         try:
             repo = e.get("OFFICE_BUILD_REPO") or builder.REPO
             base = e.get("OFFICE_BUILD_BASE") or builder.BASE
-            root = builder.fetch_source(repo, base, work / "src")
+            root = builder.fetch_source(repo, base, work / "src", token=e.get("OFFICE_BUILD_TOKEN", ""))
             brain = Brain(settings, env=e)
             ask = lambda p: brain.chat([{"role": "user", "content": p}], tier="hard",  # noqa: E731
                                        purpose="practice:reflect", max_tokens=2500)
@@ -444,13 +444,16 @@ def start_repo_check(settings, env: Optional[Dict[str, str]] = None, now: Option
         return None
     info: Dict[str, Dict[str, Any]] = {}
 
-    def about(repo: str) -> Dict[str, Any]:  # public repos: read without the token
+    token = e.get("OFFICE_BUILD_TOKEN", "")  # public repos, but unsigned calls share 60 an hour
+
+    def about(repo: str) -> Dict[str, Any]:
         if repo not in info:
-            info[repo] = builder.http("GET", f"{builder.API}/repos/{repo_check.OWNER}/{repo}") or {}
+            info[repo] = builder.http("GET", f"{builder.API}/repos/{repo_check.OWNER}/{repo}", token=token) or {}
         return info[repo]
 
     def fetch(repo, dest):
-        return builder.fetch_source(f"{repo_check.OWNER}/{repo}", about(repo).get("default_branch") or "main", dest)
+        return builder.fetch_source(f"{repo_check.OWNER}/{repo}", about(repo).get("default_branch") or "main", dest,
+                                    token=token)
 
     def last_commit(repo):
         at = about(repo).get("pushed_at")

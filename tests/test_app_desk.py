@@ -107,6 +107,37 @@ def test_a_key_is_refused_and_ordinary_words_are_not(made):
         r.save("deploy/app.py", "x")
 
 
+def test_safety_files_can_be_read_and_never_changed(made):
+    r = made[0]()
+    names = sorted(m.SAFETY)
+    for need in ("agency/autonomy_rules.json", "agency/autonomy.py", "agency/checks.py", "app_guard.py", "app_workspace.py", "auth.py"):
+        assert "office_os/" + need in names
+    path = "office_os/agency/autonomy.py"
+    (r._open().root / "office_os" / "agency").mkdir()
+    for root in (r.desk.root, r.desk.source):
+        (root / "office_os" / "agency").mkdir(exist_ok=True)
+        (root / path).write_text("FROZEN = True\n")
+    v = r.view(path)
+    assert v["locked"] and v["open"]["text"] == "FROZEN = True\n" and not r.view("office_os/a.py")["locked"]
+    for act in (lambda: r.save(path, "FROZEN = False\n"), lambda: r.ask(path, "Turn Freeze off", wait=True)):
+        with pytest.raises(m.CodeError, match="safety"):
+            act()
+    assert r.view(path)["open"]["text"] == "FROZEN = True\n" and r.brain.asked == []
+
+
+def test_the_source_download_signs_in_and_falls_back(monkeypatch):
+    used = []
+
+    def http(method, url, token="", body=None, raw=False):
+        used.append(token)
+        if token == "old":
+            raise urllib.error.HTTPError(url, 401, "no", {}, None)
+        return b"ok"
+    monkeypatch.setattr(m.builder, "http", http)
+    assert m.GitHub("a/b", "main", "good").download("u") == b"ok" and m.GitHub("a/b", "main", "old").download("u") == b"ok"
+    assert used == ["good", "old", ""]
+
+
 def test_the_worker_changes_only_the_open_file(made):
     r = made[0](block("x = 1", "x = 2"))
     r.ask("office_os/a.py", "Make x two", wait=True)

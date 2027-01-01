@@ -73,8 +73,8 @@ window.OfficeScreens.code = (data, ui) => {
       const lines = (open.text || "").split("\n").length;
       edit = ["div", { class: "edit" },
         ["label", { for: "code-text" }, open.path],
-        ["textarea", { id: "code-text", rows: Math.min(lines + 1, 4000), value: open.text || "" }],
-        ["div", { class: "row" },
+        ["textarea", { id: "code-text", rows: Math.min(lines + 1, 4000), value: open.text || "", disabled: !!data.locked }],
+        data.locked ? ["p", { class: "s" }, "This is one of Office's safety files. You can read it here, but not change it."] : ["div", { class: "row" },
           ["button", { class: "btn go", act: "save", ref: open.path, disabled: running }, "Save"],
           ["button", { class: "btn", act: "tab", ref: "chat" }, "Ask the worker"],
           ["small", {}, ui.unsaved ? "Not saved yet" : ""]]

@@ -9,6 +9,8 @@ source on GitHub, the free model, and the build token that opens draft pull requ
 - "Run tests" puts the changes on an app/ branch with a draft pull request. GitHub runs the tests
   on its own machine, with none of Office's keys, so a test can't reach the live Office.
 - There is no merge here. The owner does that himself, on GitHub.
+- Office's safety files (its rule file, Freeze, the approval list, who may sign in, and this page's
+  own guards) can be read here but not changed, by the owner's hand or by the worker.
 
 What was changed is kept in app-code.json, so a restart of the Space loses nothing.
 """
@@ -27,13 +29,16 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import app_code, app_workspace
-from .agency import builder
+from .agency import automerge, builder
 from .agency.brain import Brain, BrainError
 
 FILE = "app-code.json"
 MOST_CHAT = 40
 MOST_TEXT = 60_000     # a longer file is for the owner's own hands: the model would lose its place in it
 WORKER = "Office's worker"
+SAFETY = set(automerge.PROTECTED) | {f"office_os/{n}.py" for n in (
+    "app_approvals", "app_code", "app_desk", "app_guard", "app_workspace", "auth", "space_dost")}
+LOCKED = "That's one of Office's safety files, so it can be read here but not changed."
 NO_TESTS = {"state": "none", "passed": 0, "failed": 0, "why": ""}
 RULES = """You change one file of Office, a Python and JavaScript project, for its owner.
 First write one short, plain sentence that says what you changed. Then write one or more blocks, each exactly like this:
@@ -49,6 +54,11 @@ BLOCK = re.compile(r"^<{5,} FIND\n(.*?)\n?^={5,}\n(.*?)\n?^>{5,} REPLACE", re.M 
 
 class CodeError(ValueError):
     """A plain sentence for the owner."""
+
+
+def locked(path: str) -> bool:
+    """Whether this page may only show the file."""
+    return path in SAFETY or path.startswith(automerge.PROTECTED_DIRS)
 
 
 class GitHub:
@@ -67,6 +77,16 @@ class GitHub:
             raise CodeError("GitHub wouldn't take that just now. Your changes are still here.") from exc
         except OSError as exc:
             raise CodeError("GitHub can't be reached just now. Your changes are still here.") from exc
+
+    def download(self, url: str) -> bytes:
+        """The public source. Signed in when it can be: unsigned calls from a Space share 60 an hour."""
+        if self.token:
+            try:
+                return builder.http("GET", url, self.token, raw=True)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (401, 403, 404):
+                    raise
+        return builder.http("GET", url, raw=True)
 
     def newest(self) -> str:
         return str(self.ask("GET", f"/git/ref/heads/{self.base}")["object"]["sha"])
@@ -185,7 +205,7 @@ class Room:
         source = self.where / ("source-" + self.git.at[:12])
         if not (source / "office_os").is_dir():
             try:
-                builder.fetch_source(self.git.repo, self.git.at, source, get=self._get)
+                builder.fetch_source(self.git.repo, self.git.at, source, get=self._get or self.git.download)
             except OSError as exc:
                 raise CodeError("GitHub can't be reached just now. Try again in a minute.") from exc
         desk = app_code.Desk(self.where / branch.replace("/", "-"), source, self.git, branch)
@@ -210,7 +230,7 @@ class Room:
             if self._mark(self._files()) != self.sent:   # the checks on GitHub are of an older version
                 got["tests"] = dict(NO_TESTS)
             got["changes"] = [dict(c, lines=c["lines"][:1500]) for c in got["changes"]]
-            return dict(got, worker=WORKER, running=self.running, chat=list(self.chat))
+            return dict(got, locked=bool(got["open"]) and locked(path), worker=WORKER, running=self.running, chat=list(self.chat))
 
     # --- what a press does ---
     def save(self, path: str, text: str) -> None:
@@ -220,6 +240,8 @@ class Room:
             self._write(path, text)
 
     def _write(self, path: str, text: str) -> None:
+        if locked(path):
+            raise CodeError(LOCKED)
         try:
             self._open().save(path, text, by="owner")
         except PermissionError as exc:
@@ -291,6 +313,8 @@ class Room:
                 raise CodeError("Say what should change.")
             if not path:
                 raise CodeError("Open a file first, so the worker knows what to change.")
+            if locked(path):
+                raise CodeError(LOCKED)
             try:
                 text = app_workspace.read(desk.root, path)
             except (PermissionError, OSError) as exc:

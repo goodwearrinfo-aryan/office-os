@@ -19,6 +19,7 @@
 .edit { display: grid; gap: 8px; min-width: 0; align-content: start; }
 .edit label { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .edit textarea { font: 400 16px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow: auto; resize: none; max-height: 58dvh; tab-size: 4; }
+.edit textarea:disabled { opacity: 1; -webkit-text-fill-color: currentColor; background: var(--soft); }
 .edit .row small { min-width: 6em; }
 .cchanges { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .cfile { display: grid; gap: 4px; justify-items: start; grid-template-columns: minmax(0, 1fr); }

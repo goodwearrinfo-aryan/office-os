@@ -32,6 +32,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -157,6 +158,18 @@ def http(method: str, url: str, token: str = "", body: Optional[Dict[str, Any]] 
          raw: bool = False) -> Any:
     if not _host_ok(url):
         raise BuildError("builds only talk to GitHub's API")
+    token = (token or "").strip()  # a token saved with a line break would make every request fail
+    if token and method == "GET":  # a token GitHub refuses must not stop a read of a public repo
+        try:
+            return _http(method, url, token, None, raw)
+        except urllib.error.HTTPError as err:
+            if err.code != 401:
+                raise
+        token = ""
+    return _http(method, url, token, body, raw)
+
+
+def _http(method: str, url: str, token: str, body: Optional[Dict[str, Any]], raw: bool) -> Any:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)  # nosec B310: https GitHub hosts only
     req.add_header("Accept", "application/vnd.github+json")

@@ -28,11 +28,10 @@ def _help_lines() -> list:
     """Return the help text as a list of lines."""
     return [
         "Basic Office: one command, a live page, no key, no account.",
-        "  office            start the sample office and open the page",
-        "  mine              show your own agents",
-        '  watch "Scout" -- python3 my_agent.py   run a command on a watched board',
-        "  claude-code       print settings for .claude/settings.json",
-        "  claude-code-hook  hook entry point for Claude Code",
+        "  python3 office.pyz                 start the sample office and open the page",
+        "  python3 office.pyz mine            show your own agents",
+        '  python3 office.pyz watch "Scout" -- python3 my_agent.py   put a command of yours on the page',
+        "  python3 office.pyz claude-code     print the settings that put Claude Code on the page",
         "Options: --port N, --no-browser, --help, --version",
     ]
 
@@ -111,7 +110,8 @@ def run_server(kind: str, port, no_browser: bool, out=print, open_page=None) -> 
     out("This is sample data; nothing here is a real agent." if kind == "sample"
         else "This page shows your own agents.")
     out("Press Ctrl+C to stop.")
-    out("Next: run `office mine` to see your own agents.")
+    if kind == "sample":
+        out("Next: python3 office.pyz mine shows your own agents; --help shows how to add one.")
     if not no_browser:
         try:
             open_page(address)
@@ -142,7 +142,10 @@ def run_watch(name: str, command: list) -> int:
 def run_claude_code(out=print) -> int:
     """Print the Claude Code settings for Basic Office."""
     from . import claude_code
-    command = shlex.join([__file__, "claude-code-hook"])
+    parts = [sys.executable, os.path.abspath(sys.argv[0]), "claude-code-hook"]
+    if os.name == "nt":  # forward slashes run in every Windows shell
+        parts = [p.replace("\\", "/") for p in parts]
+    command = shlex.join(parts)
     out("Write these settings to .claude/settings.json so Claude Code can call Basic Office:")
     out(json.dumps(claude_code.settings(command), indent=2))
     return 0

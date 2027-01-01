@@ -49,6 +49,7 @@ SHOW_CHARS = 8000  # of existing files shown to the model, in all
 BUILD_TOKENS = 5000  # for one file
 BUILD_LIMIT = 280  # seconds a build call may take; NVIDIA's gateway ends calls at about 5 minutes
 TEST_LIMIT = 600
+WAIT_FOR_PARTS = 1800  # a job whose shown file isn't built yet looks again after half an hour
 MAX_FIX_TRIES = 2  # after the first answer, the test output goes back to the model this many times
 MAX_TRIES = 3      # workers that may take a build job before it is marked failed
 TAIL = 3000
@@ -682,6 +683,12 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
     try:
         say("running", f"{worker or model} is building: {job['title']}")
         root = fetch_source(repo, base, work / "src", get=get, token=e.get("OFFICE_BUILD_TOKEN", ""))
+        waits = [p for p in inputs.get("show") or [] if p not in write and not (root / p).exists()]
+        if waits:  # an earlier job makes this file; until it is on the build branch there is nothing to build on
+            say("queued", f"{worker or model}: waits until {', '.join(waits)} is on {base}, then tries again")
+            return store.update(job["id"], lambda j: dict(j, status="queued", tries=max(0, int(j.get("tries", 1)) - 1),
+                                                          not_before=time.time() + WAIT_FOR_PARTS,
+                                                          note=f"waits for {', '.join(waits)}"))
         from . import smart
         from .store import agency_root
         state = Path(agency_root(settings))

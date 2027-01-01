@@ -5,280 +5,66 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Office</title>
   <style>
-    :root {
-      --bg: #07080c;
-      --card: #12151e;
-      --text: #e8ebf5;
-      --quiet: #a4abc0;
-      --working: #6d95ff;
-      --waiting: #ff6a5e;
-      --failed: #ffd23f;
-      --idle: #3a4154;
-      --lit: #ffd98a;
-      --asks: #ff6a5e;
-      --stopped: #ffd23f;
-      --dark: #030305;
-      --border: #2a2f3a;
-    }
-
-    @media (prefers-color-scheme: light) {
-      :root {
-        --bg: #f5f6fa;
-        --card: #ffffff;
-        --text: #1a1d24;
-        --quiet: #5a5f6e;
-        --working: #3a6ae5;
-        --waiting: #d14a3e;
-        --failed: #8a6d00;
-        --idle: #6a7080;
-        --lit: #e8b84a;
-        --asks: #d14a3e;
-        --stopped: #8a6d00;
-        --dark: #1a1d24;
-        --border: #d0d4de;
-      }
-    }
-
-    * { box-sizing: border-box; }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--text);
-      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-      min-height: 100vh;
-    }
-
-    #office { max-width: 1200px; margin: 0 auto; padding: 24px 16px; }
-
-    .header {
-      display: flex;
-      align-items: flex-end;
-      gap: 20px;
-      margin-bottom: 24px;
-      flex-wrap: wrap;
-    }
-
-    .building { flex: 0 0 auto; width: 160px; height: 220px; }
-    .building svg { width: 100%; height: 100%; display: block; }
-
-    @media (max-width: 720px) {
-      .building { width: 90px; height: 120px; }
-    }
-
-    .building .front { fill: #10162b; }
-    .building .door { fill: var(--border); }
-    .building .win { fill: #0a0f1e; transition: fill 0.6s ease; }
-    .building .win.lit { fill: var(--lit); animation: lit-fade 2s ease-in-out infinite alternate; }
-    .building .win.asks { fill: var(--asks); animation: asks-blink 2.4s ease-in-out infinite; }
-    .building .win.stopped { fill: var(--stopped); }
-    .building .win.dark { fill: #05070d; }
-
-    @keyframes lit-fade { from { opacity: 0.55; } to { opacity: 1; } }
-    @keyframes asks-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-
-    .title-area { flex: 1; min-width: 200px; }
-    .title-area h1 { margin: 0 0 4px; font-size: 1.5rem; font-weight: 600; }
-    .title-area .subtitle { margin: 0; color: var(--quiet); }
-
-    .groups { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-    .group {
-      flex: 1;
-      min-width: 300px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-    }
-
-    @media (max-width: 720px) {
-      .groups { flex-direction: column; }
-      .group { min-width: 0; width: 100%; }
-    }
-
-    .group-header {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .group-name { margin: 0; font-size: 1rem; font-weight: 600; }
-    .group-meta { color: var(--quiet); font-size: 0.85rem; }
-
-    .agents-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 12px;
-    }
-
-    @media (max-width: 720px) { .agents-grid { grid-template-columns: 1fr; } }
-
-    .agent {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      position: relative;
-      min-height: 140px;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .agent::before {
-      content: "";
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 3px;
-      border-radius: 8px 8px 0 0;
-    }
-
-    .agent.working::before {
-      background: var(--working);
-      box-shadow: 0 0 8px var(--working);
-      animation: working-glow 2.4s ease-in-out infinite alternate;
-    }
-    .agent.waiting::before { background: var(--waiting); }
-    .agent.failed::before { background: var(--failed); }
-    .agent.idle::before { background: var(--idle); }
-
-    @keyframes working-glow {
-      from { box-shadow: 0 0 4px var(--working); }
-      to { box-shadow: 0 0 16px var(--working); }
-    }
-
-    .agent-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-
-    .agent-name {
-      font-weight: 600;
-      flex: 1;
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .agent-state {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.8rem;
-      color: var(--quiet);
-      white-space: nowrap;
-    }
-
-    .agent-state::before {
-      content: "";
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      flex-shrink: 0;
-      background: var(--idle);
-    }
-
-    .agent.working .agent-state::before { background: var(--working); box-shadow: 0 0 6px var(--working); }
-    .agent.waiting .agent-state::before { background: var(--waiting); }
-    .agent.failed .agent-state::before { background: var(--failed); }
-    .agent.idle .agent-state::before { background: var(--idle); }
-
-    .agent-task { margin: 0 0 8px; color: var(--text); }
-
-    .lines {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 0.85rem;
-      color: var(--quiet);
-    }
-
-    .lines li {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .agent-question {
-      margin: 8px 0 0;
-      padding: 8px 10px;
-      border-left: 3px solid var(--waiting);
-      color: var(--text);
-      background: var(--card);
-      border-radius: 0 6px 6px 0;
-    }
-
-    .handovers { margin-top: 16px; }
-
-    .hand {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 12px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--bg);
-      margin: 4px 8px 4px 0;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .hand::after {
-      content: "";
-      position: absolute;
-      top: 0; bottom: 0; left: 0;
-      width: 4px;
-      background: var(--working);
-      animation: hand-slide 2.4s ease-in-out 1 both;
-    }
-
-    @keyframes hand-slide {
-      from { left: 0; }
-      to { left: calc(100% - 4px); }
-    }
-
-    .hand .from { color: var(--quiet); }
-    .hand .to { color: var(--text); font-weight: 600; }
-
-    .log { margin-top: 16px; }
-    .log h2 { margin: 0 0 8px; font-size: 0.9rem; color: var(--quiet); font-weight: 600; }
-
-    .log-lines {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 0.85rem;
-      color: var(--quiet);
-    }
-
-    .log-lines li {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      padding: 2px 0;
-    }
-
-    .empty { color: var(--quiet); }
-
-    @media (prefers-reduced-motion: reduce) {
-      .building .win.lit,
-      .building .win.asks,
-      .agent.working::before,
-      .hand::after {
-        animation: none;
-      }
-      .building .win { transition: none; }
-    }
-  .asking { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; padding: 12px 14px; border: 2px solid #ff6a5e; border-radius: 12px; }
-.asking p { flex: 1 1 220px; margin: 0; }
-.asking button { min-width: 72px; min-height: 44px; border: 1px solid currentColor; border-radius: 10px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
-.asking button.yes { background: #2f55e8; border-color: #2f55e8; color: #fff; }
+:root { --bg: #07080c; --card: #12151e; --in: #0b0d14; --text: #e8ebf5; --quiet: #a4abc0; --line: #262c3a; --front: #141c3c;
+  --working: #6d95ff; --waiting: #ff6a5e; --failed: #ffd23f; --idle: #6b7389; --lit: #ffd98a; --dark: #05070d; }
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f3f5fb; --card: #ffffff; --in: #f7f8fc; --text: #171a22; --quiet: #565d70; --line: #d5dae6; --front: #24346e;
+    --working: #2f5be0; --waiting: #c93c30; --failed: #8a6400; --idle: #5f677b; --lit: #ffd36b; --dark: #0f1838; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+#office { max-width: 1240px; margin: 0 auto; padding: 24px 20px 40px; }
+h1, h2, p, ol { margin: 0; padding: 0; }
+/* the top: the building on the left, the words beside it */
+.office > header { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 24px; align-items: center; min-height: 190px; margin-bottom: 18px; }
+.building { grid-column: 1; grid-row: 1 / -1; width: 158px; height: 190px; }
+h1 { grid-column: 2; grid-row: 2; font-size: 30px; line-height: 1.15; letter-spacing: -.01em; }
+.tag { grid-column: 2; grid-row: 1; align-self: end; justify-self: start; margin-bottom: 8px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 99px; color: var(--quiet); font-size: 14px; }
+.count { grid-column: 2; grid-row: 3; margin-top: 6px; color: var(--quiet); font-size: 17px; }
+.building .front { fill: var(--front); } .building .door { fill: var(--line); }
+.win { fill: var(--dark); } .win.lit { fill: var(--lit); } .win.asks { fill: var(--waiting); animation: blink 1s ease-in-out infinite; } .win.stopped { fill: #ffd23f; opacity: .55; }
+/* what is moving from one agent to another; the row keeps its height, so nothing jumps */
+.hands { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; margin-bottom: 14px; }
+.hand { display: flex; align-items: center; gap: 10px; padding: 7px 14px; border: 1px solid var(--working); border-radius: 99px; background: var(--card); }
+.hand .from, .hand .to { font-weight: 650; }
+.hand .what { position: relative; padding: 0 22px 0 4px; color: var(--quiet); }
+.hand .what::after { content: "\2192"; position: absolute; right: 2px; color: var(--working); animation: move 1s ease-in-out infinite; }
+/* groups and agents */
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.group { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: baseline; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.group h2 { font-size: 18px; } .group > small { color: var(--quiet); font-size: 14px; }
+.agent { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto 1fr; column-gap: 8px; min-width: 0; height: 158px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--in); }
+.agent b { font-size: 16px; } .agent small { color: var(--quiet); font-size: 14px; text-align: right; }
+.state { display: flex; align-items: center; gap: 7px; justify-self: start; color: var(--quiet); font-size: 14px; }
+.state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
+.agent .task, .agent .lines, .agent .ask { grid-column: 1 / -1; min-width: 0; }
+.task { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lines { align-self: end; font: 13px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--quiet); }
+.lines span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent .ask { align-self: end; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--waiting) 16%, transparent); font-weight: 600; }
+.working { border-color: var(--working); animation: glow 1s ease-in-out infinite; } .working .state::before { background: var(--working); }
+.waiting { border-color: var(--waiting); } .waiting .state { color: var(--waiting); } .waiting .state::before { background: var(--waiting); }
+.failed { border-color: var(--failed); } .failed .state::before { background: var(--failed); }
+.idle { opacity: .72; }
+/* a question that waits for Yes or No */
+.asking { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px 14px; border: 2px solid var(--waiting); border-radius: 12px; }
+.asking p { flex: 1 1 220px; }
+.asking button { min-width: 76px; min-height: 44px; border: 1px solid currentColor; border-radius: 10px; background: none; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }
+.asking .yes { border-color: #2f55e8; background: #2f55e8; color: #fff; }
 .asking button:disabled { opacity: .5; cursor: default; }
-.asking button:focus-visible { outline: 3px solid #ffd23f; outline-offset: 2px; }
+.asking button:focus-visible { outline: 3px solid var(--failed); outline-offset: 2px; }
+.empty { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--line); border-radius: 16px; color: var(--quiet); }
+code { color: var(--text); font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.log { margin-top: 18px; list-style: none; color: var(--quiet); font-size: 14px; } .log li { padding: 2px 0; }
+/* the page is drawn again every second, so every movement is one second long and starts where it ends */
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 16px color-mix(in srgb, var(--working) 45%, transparent); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes move { 0% { transform: translateX(-8px); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateX(8px); opacity: 0; } }
+@media (max-width: 720px) {
+  #office { padding: 16px 14px 32px; } .office > header { min-height: 120px; column-gap: 16px; }
+  .building { width: 100px; height: 120px; } h1 { font-size: 24px; } .count { font-size: 15px; } .groups { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; } }
 </style>
 </head>
 <body>

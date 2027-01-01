@@ -1,4 +1,6 @@
 """The joins into the build loop: lessons from failed builds, and more fix tries when calls are spare."""
+import time
+
 import pytest
 from office_os.agency import builder
 
@@ -154,3 +156,27 @@ def test_a_refused_token_reads_a_public_repo_without_it_once(monkeypatch):
     with pytest.raises(urllib.error.HTTPError):  # a write never goes out unsigned
         builder.http("POST", "https://api.github.com/repos/o/r/pulls", token="ghp_old", body={})
     assert sent == ["Bearer ghp_old"]
+
+
+def test_a_job_whose_shown_file_isnt_built_yet_waits_without_a_model_call(office):
+    import io
+    import tarfile
+    from office_os.agency import orchestra
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name in ("r-1/office_os/__init__.py", "r-1/office_os/agency/__init__.py"):
+            info = tarfile.TarInfo(name)
+            tar.addfile(info, io.BytesIO(b""))
+    orchestra.add(office, "build", "Part 2", {"goal": "use part one", "write": ["office_os/agency/two.py"],
+                                              "show": ["office_os/agency/one.py"], "branch": "two"}, ref="build:two:v1")
+    j = orchestra.claim(office, "w1", lanes=("hard",))
+
+    class NoModel:
+        models = {"hard": "h", "fast": "f"}
+
+        def chat(self, *a, **k):
+            raise AssertionError("no model call while the part it builds on is missing")
+    done = builder.run_build(office, NoModel(), j, "w1", env={}, get=lambda url: buf.getvalue(), run=Runs())
+    assert done["status"] == "queued" and done["note"] == "waits for office_os/agency/one.py"
+    assert done["not_before"] > time.time() + 1000 and done["tries"] == 0
+    assert orchestra.claim(office, "w1", lanes=("hard",)) is None  # not picked again until then

@@ -1,8 +1,22 @@
-"""Basic Office server: read-only, localhost only, no external deps."""
+"""Basic Office server: localhost only, no external deps."""
 import json
+import os
 import pkgutil
+import socketserver
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Callable, Optional, Dict, Any
+
+
+class _Server(ThreadingHTTPServer):
+    """A server that is ready at once, on every system."""
+
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # on Windows, reuse would let two offices share one port
+
+    def server_bind(self) -> None:
+        """Bind without asking the network for this computer's name, which can take half a minute on a Mac."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def make(board: Callable[[], Dict[str, Any]], port: int = 0,
@@ -165,6 +179,4 @@ def make(board: Callable[[], Dict[str, Any]], port: int = 0,
     # Attach answer to the handler class so it's accessible in do_POST
     Handler.answer = answer
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.daemon_threads = True
-    return server
+    return _Server(("127.0.0.1", port), Handler)

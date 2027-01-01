@@ -142,7 +142,10 @@ def run_watch(name: str, command: list) -> int:
 def run_claude_code(out=print) -> int:
     """Print the Claude Code settings for Basic Office."""
     from . import claude_code
-    command = shlex.join([sys.executable, os.path.abspath(sys.argv[0]), "claude-code-hook"])
+    parts = [sys.executable, os.path.abspath(sys.argv[0]), "claude-code-hook"]
+    if os.name == "nt":  # forward slashes run in every Windows shell
+        parts = [p.replace("\\", "/") for p in parts]
+    command = shlex.join(parts)
     out("Write these settings to .claude/settings.json so Claude Code can call Basic Office:")
     out(json.dumps(claude_code.settings(command), indent=2))
     return 0

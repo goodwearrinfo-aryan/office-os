@@ -6,7 +6,8 @@ from typing import Callable, Optional, Dict, Any
 
 
 def make(board: Callable[[], Dict[str, Any]], port: int = 0,
-         read: Optional[Callable[[str], bytes]] = None) -> ThreadingHTTPServer:
+         read: Optional[Callable[[str], bytes]] = None,
+         answer: Optional[Callable[[str, bool], None]] = None) -> ThreadingHTTPServer:
     """Create a ThreadingHTTPServer bound to 127.0.0.1:port serving board and static files."""
     if read is None:
         def read(name: str) -> bytes:
@@ -25,6 +26,22 @@ def make(board: Callable[[], Dict[str, Any]], port: int = 0,
             host = self.headers.get("Host", "")
             host = host.split(":")[0].lower()
             return host in ("127.0.0.1", "localhost")
+
+        def _check_answer_origin(self) -> bool:
+            """Return True if all answer endpoint checks pass."""
+            host = self.headers.get("Host", "")
+            host_no_port = host.split(":")[0].lower()
+            if host_no_port not in ("127.0.0.1", "localhost", "[::1]"):
+                return False
+            if self.headers.get("X-Office") != "1":
+                return False
+            if self.headers.get("Content-Type") != "application/json":
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None:
+                if origin != "http://" + host:
+                    return False
+            return True
 
         def _send_headers(self, content_type: str, body: bytes) -> None:
             """Send standard headers and Content-Length."""
@@ -61,62 +78,92 @@ def make(board: Callable[[], Dict[str, Any]], port: int = 0,
             """Send 500 response."""
             self._respond(500, "text/plain; charset=utf-8", b"Internal Server Error")
 
+        def _handle_get_head(self) -> None:
+            """Handle GET and HEAD requests."""
+            if not self._check_host():
+                self._forbidden()
+                return
+
+            path = self.path.split("?")[0]
+            if path == "/":
+                body = read("page.html")
+                self._respond(200, "text/html; charset=utf-8", body)
+            elif path == "/view.js":
+                body = read("view.js")
+                self._respond(200, "text/javascript; charset=utf-8", body)
+            elif path == "/draw.js":
+                body = read("draw.js")
+                self._respond(200, "text/javascript; charset=utf-8", body)
+            elif path == "/api/state":
+                try:
+                    data = board()
+                    body = json.dumps(data, separators=(",", ":")).encode("utf-8")
+                    self._respond(200, "application/json", body)
+                except Exception:
+                    self._server_error()
+            else:
+                self._not_found()
+
         def do_GET(self) -> None:
             """Handle GET requests."""
-            if not self._check_host():
-                self._forbidden()
-                return
-
-            if self.path == "/":
-                body = read("page.html")
-                self._respond(200, "text/html; charset=utf-8", body)
-            elif self.path == "/view.js":
-                body = read("view.js")
-                self._respond(200, "text/javascript; charset=utf-8", body)
-            elif self.path == "/draw.js":
-                body = read("draw.js")
-                self._respond(200, "text/javascript; charset=utf-8", body)
-            elif self.path.startswith("/api/state"):
-                try:
-                    data = board()
-                    body = json.dumps(data, separators=(",", ":")).encode("utf-8")
-                    self._respond(200, "application/json", body)
-                except Exception:
-                    self._server_error()
-            else:
-                self._not_found()
+            self._handle_get_head()
 
         def do_HEAD(self) -> None:
-            """Handle HEAD requests like GET but without body."""
-            if not self._check_host():
-                self._forbidden()
-                return
-
-            if self.path == "/":
-                body = read("page.html")
-                self._respond(200, "text/html; charset=utf-8", body)
-            elif self.path == "/view.js":
-                body = read("view.js")
-                self._respond(200, "text/javascript; charset=utf-8", body)
-            elif self.path == "/draw.js":
-                body = read("draw.js")
-                self._respond(200, "text/javascript; charset=utf-8", body)
-            elif self.path.startswith("/api/state"):
-                try:
-                    data = board()
-                    body = json.dumps(data, separators=(",", ":")).encode("utf-8")
-                    self._respond(200, "application/json", body)
-                except Exception:
-                    self._server_error()
-            else:
-                self._not_found()
+            """Handle HEAD requests."""
+            self._handle_get_head()
 
         def do_POST(self) -> None:
-            """Reject POST requests."""
+            """Handle POST requests."""
             if not self._check_host():
                 self._forbidden()
                 return
-            self._method_not_allowed()
+
+            if self.path == "/api/answer" and answer is not None:
+                if not self._check_answer_origin():
+                    self._forbidden()
+                    return
+
+                content_length = int(self.headers.get("Content-Length", 0))
+                if content_length > 1024:
+                    # Read and drop up to 64 KB
+                    self.rfile.read(min(content_length, 64 * 1024))
+                    self._respond(413, "text/plain; charset=utf-8", b"Payload Too Large")
+                    return
+
+                try:
+                    body = self.rfile.read(content_length).decode("utf-8")
+                    payload = json.loads(body)
+                except Exception:
+                    self._respond(400, "text/plain; charset=utf-8", b"Bad Request")
+                    return
+
+                if not isinstance(payload, dict):
+                    self._respond(400, "text/plain; charset=utf-8", b"Bad Request")
+                    return
+                id_val = payload.get("id")
+                yes_val = payload.get("yes")
+                if not isinstance(id_val, str) or not isinstance(yes_val, bool):
+                    self._respond(400, "text/plain; charset=utf-8", b"Bad Request")
+                    return
+
+                try:
+                    answer(id_val, yes_val)
+                except KeyError:
+                    self._respond(404, "text/plain; charset=utf-8", b"Not Found")
+                    return
+                except ValueError:
+                    self._respond(409, "text/plain; charset=utf-8", b"Conflict")
+                    return
+                except Exception:
+                    self._server_error()
+                    return
+
+                self._respond(200, "application/json", b"{}")
+            else:
+                self._method_not_allowed()
+
+    # Attach answer to the handler class so it's accessible in do_POST
+    Handler.answer = answer
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True

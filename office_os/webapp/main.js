@@ -8,7 +8,7 @@
   const IN_MORE = {code: "Code", schedules: "Schedules", tools: "Tools", settings: "Settings"};   // on a phone these sit behind More
   const OFF = ["new", "take", "tell", "pause", "stop", "invite", "sign-out"];   // Office can't do these to one worker yet, and his private office has no guests or sign-out of its own, so no page offers them
   const OFF_CODE = ["lesson", "merge"];   // a lesson has no reader yet, and merging is his own press on GitHub
-  const ICONS = {code: "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14", chat: "M4 5h16v11H10l-5 4v-4H4z", more: "M5 12h.01M12 12h.01M19 12h.01", tools: "M4 8h16v11H4zM9 8V5h6v3M4 13h16", control: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+  const ICONS = {code: "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14", chat: "M4 5h16v11H10l-5 4v-4H4z", more: "M5 11a1 1 0 1 0 .01 0M12 11a1 1 0 1 0 .01 0M19 11a1 1 0 1 0 .01 0", tools: "M4 8h16v11H4zM9 8V5h6v3M4 13h16", control: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
     work: "M5 21V4h14v17M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4",
     approvals: "M9 14c0-3-2-4-2-7a5 5 0 0 1 10 0c0 3-2 4-2 7M5 14h14v4H5zM5 21h14", results: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
     schedules: "M12 3.5a8.5 8.5 0 1 0 .01 0M12 7v5l3.5 2", settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 .01 0M9 15a2 2 0 1 0 .01 0"};
@@ -228,7 +228,7 @@
     if (!$(id)) { const s = document.createElement("section"); s.id = id; s.hidden = true; $(after).after(s); }
     if (id === "terminals" || document.querySelector(`#nav a[href="#${id}"]`)) continue;
     const a = document.createElement("a"); a.href = "#" + id; a.textContent = {control: "Mission", code: "Code", tools: "Tools", more: "More"}[id];
-    if (id === "control") { const w = document.createElement("span"); w.className = "lap"; w.textContent = " control"; a.append(w); }
+    if (id === "control") { const all = document.createElement("span"), w = document.createElement("span"); w.className = "lap"; w.textContent = " control"; all.append("Mission", w); a.replaceChildren(all); }
     if (id === "more") a.className = "pho";
     document.querySelector(`#nav a[href="#${after}"]`).after(a);
   }

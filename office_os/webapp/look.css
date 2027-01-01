@@ -166,7 +166,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   #nav { grid-area: nav; position: static; height: auto; border: 0; padding: 8px 12px; gap: 2px; background: var(--brand); }
   #nav a { flex: none; color: var(--on-brand); justify-content: flex-start; padding: 0 12px; min-height: 46px; gap: 12px; font-size: 17px; }
   #nav a #waiting { position: static; margin-left: auto; }
-  #nav a:hover { background: var(--deep); }
+  #nav a:hover { background: var(--deep); color: var(--on-brand); }
   #nav a[aria-current="page"] { background: #fff; color: #2138d6; }
   #work .col { max-width: 1000px; }
   .floors { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 14px; padding: 12px 18px 22px; }

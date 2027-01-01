@@ -11,10 +11,10 @@ class _Server(ThreadingHTTPServer):
     """A server that is ready at once, on every system."""
 
     daemon_threads = True
-    allow_reuse_address = os.name != "nt"  # on Windows, reuse would let two offices share one port
+    allow_reuse_address = os.name != "nt"
 
     def server_bind(self) -> None:
-        """Bind without asking the network for this computer's name, which can take half a minute on a Mac."""
+        """Bind without asking the network for this computer's name."""
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
@@ -139,7 +139,6 @@ def make(board: Callable[[], Dict[str, Any]], port: int = 0,
 
                 content_length = int(self.headers.get("Content-Length", 0))
                 if content_length > 1024:
-                    # Read and drop up to 64 KB
                     self.rfile.read(min(content_length, 64 * 1024))
                     self._respond(413, "text/plain; charset=utf-8", b"Payload Too Large")
                     return
@@ -176,7 +175,6 @@ def make(board: Callable[[], Dict[str, Any]], port: int = 0,
             else:
                 self._method_not_allowed()
 
-    # Attach answer to the handler class so it's accessible in do_POST
     Handler.answer = answer
 
     return _Server(("127.0.0.1", port), Handler)

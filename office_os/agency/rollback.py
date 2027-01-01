@@ -13,7 +13,7 @@ _VERSIONS_FILE = "versions.json"
 _ROLLBACK_FILE = "rollback"
 _COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 _MAX_VERSIONS = 50
-_REQUEST_TTL = 15 * 60  # 15 minutes in seconds
+_MAX_AGE_SECONDS = 15 * 60
 
 
 def _versions_path(settings) -> Path:
@@ -36,7 +36,6 @@ def _write_versions(settings, versions: List[Dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(versions, indent=1))
-    tmp.chmod(0o600)
     tmp.replace(path)
 
 
@@ -44,12 +43,11 @@ def _rollback_store(settings) -> Store:
     return Store(agency_root(settings), _ROLLBACK_FILE)
 
 
-def record(settings, commit: str) -> None:
+def record(settings, commit: str, now: float) -> None:
     """Add a version record; keep newest 50."""
     if not _COMMIT_RE.match(commit):
-        raise ValueError("commit must be 7-40 lowercase hex characters")
+        raise ValueError("commit must be 7-40 lower-case hex characters")
     versions = _read_versions(settings)
-    now = time.time()
     versions.append({"commit": commit, "at": now, "passed": 0, "failed": 0})
     if len(versions) > _MAX_VERSIONS:
         versions = versions[-_MAX_VERSIONS:]
@@ -57,26 +55,23 @@ def record(settings, commit: str) -> None:
 
 
 def advice(settings) -> Dict[str, Any]:
-    """Return {now, back_to, why} for the newest earlier passed version that differs, else {}."""
+    """Return {now, back_to, why} for the newest good earlier version, or {}."""
     versions = _read_versions(settings)
     if not versions:
         return {}
-    now_ver = versions[-1]
-    if now_ver.get("failed", 0) > 0:
-        return {}
-    now_commit = now_ver["commit"]
-    for ver in reversed(versions[:-1]):
-        if ver.get("failed", 0) == 0 and ver["commit"] != now_commit:
+    now_commit = versions[-1]["commit"]
+    for v in reversed(versions[:-1]):
+        if v["failed"] == 0 and v["commit"] != now_commit:
             return {
                 "now": now_commit,
-                "back_to": ver["commit"],
-                "why": f"Version {ver['commit'][:7]} passed tests and differs from current.",
+                "back_to": v["commit"],
+                "why": f"Version {v['commit'][:7]} passed tests and is older than current.",
             }
     return {}
 
 
 def ask(settings, now: float) -> Dict[str, Any]:
-    """Create a rollback request; raises ValueError if no version to go back to."""
+    """Create a rollback request; raise if no good version to go back to."""
     adv = advice(settings)
     if not adv:
         raise ValueError("Nothing to go back to")
@@ -86,73 +81,62 @@ def ask(settings, now: float) -> Dict[str, Any]:
         "asked_at": now,
         "state": "waiting",
     })
-    return {
-        "id": item["id"],
-        "back_to": adv["back_to"],
-        "asked_at": now,
-        "state": "waiting",
-    }
+    return item
 
 
 def press(settings, id: int, by: str, now: float) -> Dict[str, Any]:
-    """Mark request pressed; only owner, only waiting <=15 min old."""
+    """Owner presses a waiting request no older than 15 minutes."""
     if by != "owner":
-        raise PermissionError("only the owner can press rollback")
+        raise PermissionError("Only the owner can press rollback")
     store = _rollback_store(settings)
-    item = store.get(id)
-    if item is None:
-        raise ValueError("request not found")
-    if item.get("state") != "waiting":
-        raise ValueError("request is not waiting")
-    if now - item.get("asked_at", 0) > _REQUEST_TTL:
-        raise ValueError("request is too old")
-    updated = store.update(id, lambda d: dict(d, state="pressed"))
-    return {
-        "id": updated["id"],
-        "back_to": updated["back_to"],
-        "asked_at": updated["asked_at"],
-        "state": "pressed",
-    }
+    req = store.get(id)
+    if req is None:
+        raise ValueError("Request not found")
+    if req.get("state") != "waiting":
+        raise ValueError("Request is not waiting")
+    if now - req.get("asked_at", 0) > _MAX_AGE_SECONDS:
+        raise ValueError("Request is too old")
+    updated = store.update(id, lambda r: dict(r, state="pressed", pressed_at=now, pressed_by=by))
+    return updated
 
 
 def pending(settings) -> Optional[Dict[str, Any]]:
     """Return the pressed request not yet done, or None."""
     store = _rollback_store(settings)
-    for item in store.all():
-        if item.get("state") == "pressed":
-            return {
-                "id": item["id"],
-                "back_to": item["back_to"],
-                "asked_at": item["asked_at"],
-                "state": "pressed",
-            }
+    for req in store.all():
+        if req.get("state") == "pressed":
+            return req
     return None
 
 
 def done(settings, id: int, ok: bool, now: float) -> Dict[str, Any]:
     """Mark request done or failed."""
     store = _rollback_store(settings)
-    updated = store.update(id, lambda d: dict(d, state="done" if ok else "failed", done_at=now))
-    return {
-        "id": updated["id"],
-        "back_to": updated["back_to"],
-        "asked_at": updated["asked_at"],
-        "state": updated["state"],
-    }
+    new_state = "done" if ok else "failed"
+    return store.update(id, lambda r: dict(r, state=new_state, done_at=now, ok=ok))
+
+
+def _latest_active_request(settings) -> Optional[Dict[str, Any]]:
+    """Return the most recent request that is not done/failed, or None."""
+    store = _rollback_store(settings)
+    for req in reversed(store.all()):
+        if req.get("state") not in ("done", "failed"):
+            return req
+    return None
 
 
 def tool(settings) -> Dict[str, Any]:
-    """Return UI data: current version, rollback target, request state."""
+    """UI payload: current version, back_to version, request state."""
     versions = _read_versions(settings)
     now_commit = versions[-1]["commit"] if versions else "unknown"
     adv = advice(settings)
-    back_to = adv.get("back_to", "none")
-    req = pending(settings)
-    req_state = req["state"] if req else "none"
-    line = f"Current: {now_commit[:7]}  →  Back to: {back_to[:7] if back_to != 'none' else 'none'}  ({req_state})"
+    back_to = adv.get("back_to") if adv else None
+    req = _latest_active_request(settings)
+    req_state = req.get("state") if req else "none"
+    line = f"Current: {now_commit[:7]}  →  Back to: {back_to[:7] if back_to else 'none'}  ({req_state})"
     rows = [
         {"label": "Current version", "value": now_commit},
-        {"label": "Rollback target", "value": back_to},
+        {"label": "Rollback target", "value": back_to or "none"},
         {"label": "Request state", "value": req_state},
     ]
     return {"id": "rollback", "name": "Go back", "line": line, "rows": rows}

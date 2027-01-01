@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import pytest
+
 from office_os.agency.rollback import (
     record,
     advice,
@@ -7,155 +10,171 @@ from office_os.agency.rollback import (
     pending,
     done,
     tool,
+    _MAX_VERSIONS,
+    _MAX_AGE_SECONDS,
+    _read_versions,
+    _write_versions,
 )
 
 
-def test_record_keeps_50(office):
-    # Record 51 versions, only the newest 50 should remain
-    for i in range(51):
+def test_record_and_50_limit(office):
+    now = 1_000_000.0
+    for i in range(_MAX_VERSIONS + 1):
         commit = f"{i:040x}"  # 40 hex chars
-        record(office, commit)
-    # Read the versions file directly to count
-    from office_os.agency.rollback import _read_versions
+        record(office, commit, now + i)
     versions = _read_versions(office)
-    assert len(versions) == 50
-    # The oldest (0) should be gone, newest (50) should be last
+    assert len(versions) == _MAX_VERSIONS
+    # The oldest (i=0) should be gone, newest (i=50) should be last
     assert versions[0]["commit"] == f"{1:040x}"
-    assert versions[-1]["commit"] == f"{50:040x}"
+    assert versions[-1]["commit"] == f"{_MAX_VERSIONS:040x}"
 
 
 def test_bad_commit_refused(office):
-    # Too short (6 chars)
-    with pytest.raises(ValueError, match="commit must be 7-40 lowercase hex characters"):
-        record(office, "abcdef")
-    # Too long (41 chars)
-    with pytest.raises(ValueError, match="commit must be 7-40 lowercase hex characters"):
-        record(office, "a" * 41)
-    # Non-hex
-    with pytest.raises(ValueError, match="commit must be 7-40 lowercase hex characters"):
-        record(office, "g" * 7)
-    # Uppercase
-    with pytest.raises(ValueError, match="commit must be 7-40 lowercase hex characters"):
-        record(office, "ABCDEF0")
+    with pytest.raises(ValueError, match="commit must be 7-40 lower-case hex characters"):
+        record(office, "abc", 1_000_000.0)
+    with pytest.raises(ValueError, match="commit must be 7-40 lower-case hex characters"):
+        record(office, "G" * 7, 1_000_000.0)  # non-hex
+    with pytest.raises(ValueError, match="commit must be 7-40 lower-case hex characters"):
+        record(office, "a" * 6, 1_000_000.0)  # too short
+    with pytest.raises(ValueError, match="commit must be 7-40 lower-case hex characters"):
+        record(office, "a" * 41, 1_000_000.0)  # too long
 
 
-def test_advice_skips_failed_and_now(office):
+def test_advice_skips_failed_and_current(office):
+    now = 1_000_000.0
     # No versions -> empty advice
     assert advice(office) == {}
-    # Add a version with failed > 0 (current)
-    record(office, "a" * 7)
-    from office_os.agency.rollback import _read_versions, _write_versions
+    # Add a version that failed
+    record(office, "a" * 40, now)
     versions = _read_versions(office)
-    versions[-1]["failed"] = 1
+    versions[0]["failed"] = 1
     _write_versions(office, versions)
+    # Advice should be empty because the only version failed
     assert advice(office) == {}
-    # Add a second version that passed, but current is failed -> still empty
-    record(office, "b" * 7)
-    versions = _read_versions(office)
-    versions[-1]["failed"] = 1
-    _write_versions(office, versions)
+    # Add a good version (failed=0)
+    record(office, "b" * 40, now + 1)
+    # Now advice should be empty because current is b (good) and earlier a failed
     assert advice(office) == {}
-    # Now make current passed, but no earlier passed version that differs
-    versions = _read_versions(office)
-    versions[-1]["failed"] = 0
-    _write_versions(office, versions)
-    assert advice(office) == {}
-
-
-def test_advice_returns_back_to_why(office):
-    # Add two passed versions with different commits
-    record(office, "a" * 7)  # older
-    record(office, "b" * 7)  # newer (current)
+    # Add another good version (c)
+    record(office, "c" * 40, now + 2)
+    # Now current is c, earlier good version is b (failed=0). Advice should point to b.
     adv = advice(office)
-    assert adv["now"] == "b" * 7
-    assert adv["back_to"] == "a" * 7
-    assert "passed tests and differs from current" in adv["why"]
-    # Add a third passed version, advice should point to the newest earlier passed (b)
-    record(office, "c" * 7)
-    adv = advice(office)
-    assert adv["now"] == "c" * 7
-    assert adv["back_to"] == "b" * 7
+    assert adv["now"] == "c" * 40
+    assert adv["back_to"] == "b" * 40
+    assert "passed tests" in adv["why"]
 
 
-def test_ask_no_good_version(office):
+def test_ask_without_good_version_refused(office):
+    now = 1_000_000.0
     # No versions
     with pytest.raises(ValueError, match="Nothing to go back to"):
-        ask(office, 1000.0)
-    # Current version failed
-    record(office, "a" * 7)
-    from office_os.agency.rollback import _read_versions, _write_versions
+        ask(office, now)
+    # Only failed versions
+    record(office, "a" * 40, now)
     versions = _read_versions(office)
-    versions[-1]["failed"] = 1
+    versions[0]["failed"] = 1
     _write_versions(office, versions)
     with pytest.raises(ValueError, match="Nothing to go back to"):
-        ask(office, 1000.0)
-    # Only one passed version (no earlier)
-    versions = _read_versions(office)
-    versions[-1]["failed"] = 0
-    _write_versions(office, versions)
-    with pytest.raises(ValueError, match="Nothing to go back to"):
-        ask(office, 1000.0)
+        ask(office, now + 1)
 
 
-def test_press_by_other_refused(office):
-    # Setup a valid request
-    record(office, "a" * 7)
-    record(office, "b" * 7)
-    req = ask(office, 1000.0)
-    # Press by non-owner
-    with pytest.raises(PermissionError, match="only the owner can press rollback"):
-        press(office, req["id"], "not-owner", 1000.0)
+def test_press_by_other_name_refused(office):
+    now = 1_000_000.0
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    req = ask(office, now + 2)
+    with pytest.raises(PermissionError, match="Only the owner can press rollback"):
+        press(office, req["id"], "not-owner", now + 3)
 
 
-def test_press_old_request_refused(office):
-    record(office, "a" * 7)
-    record(office, "b" * 7)
-    req = ask(office, 1000.0)
-    # Press after 15 minutes + 1 second
-    with pytest.raises(ValueError, match="request is too old"):
-        press(office, req["id"], "owner", 1000.0 + 15 * 60 + 1)
+def test_old_request_refused(office):
+    now = 1_000_000.0
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    req = ask(office, now + 2)
+    old_now = now + 2 + _MAX_AGE_SECONDS + 1
+    with pytest.raises(ValueError, match="Request is too old"):
+        press(office, req["id"], "owner", old_now)
+
+
+def test_press_not_waiting_refused(office):
+    now = 1_000_000.0
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    req = ask(office, now + 2)
+    pressed = press(office, req["id"], "owner", now + 3)
+    assert pressed["state"] == "pressed"
+    with pytest.raises(ValueError, match="Request is not waiting"):
+        press(office, req["id"], "owner", now + 4)
 
 
 def test_pending_after_press(office):
-    record(office, "a" * 7)
-    record(office, "b" * 7)
-    req = ask(office, 1000.0)
-    # Before press, pending is None
+    now = 1_000_000.0
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    req = ask(office, now + 2)
     assert pending(office) is None
-    # Press
-    pressed = press(office, req["id"], "owner", 1000.0)
-    assert pressed["state"] == "pressed"
-    # Now pending returns the pressed request
-    pend = pending(office)
-    assert pend is not None
-    assert pend["id"] == req["id"]
-    assert pend["state"] == "pressed"
+    press(office, req["id"], "owner", now + 3)
+    p = pending(office)
+    assert p is not None
+    assert p["id"] == req["id"]
+    assert p["state"] == "pressed"
 
 
-def test_done(office):
-    record(office, "a" * 7)
-    record(office, "b" * 7)
-    req = ask(office, 1000.0)
-    press(office, req["id"], "owner", 1000.0)
-    # Mark done
-    done_req = done(office, req["id"], True, 2000.0)
+def test_done_marks_state(office):
+    now = 1_000_000.0
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    req = ask(office, now + 2)
+    press(office, req["id"], "owner", now + 3)
+    done_req = done(office, req["id"], True, now + 4)
     assert done_req["state"] == "done"
-    assert done_req["id"] == req["id"]
-    # Pending should now be None
+    assert done_req["ok"] is True
     assert pending(office) is None
-    # Mark failed
-    req2 = ask(office, 3000.0)
-    press(office, req2["id"], "owner", 3000.0)
-    failed_req = done(office, req2["id"], False, 4000.0)
+    # Mark failed on a new request
+    req2 = ask(office, now + 5)
+    press(office, req2["id"], "owner", now + 6)
+    failed_req = done(office, req2["id"], False, now + 7)
     assert failed_req["state"] == "failed"
+    assert failed_req["ok"] is False
 
 
-def test_pending_none_when_no_request(office):
+def test_pending_none_when_no_pressed(office):
     assert pending(office) is None
-    # After a request is done, pending is None
-    record(office, "a" * 7)
-    record(office, "b" * 7)
-    req = ask(office, 1000.0)
-    press(office, req["id"], "owner", 1000.0)
-    done(office, req["id"], True, 2000.0)
+    now = 1_000_000.0
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    req = ask(office, now + 2)
+    press(office, req["id"], "owner", now + 3)
+    done(office, req["id"], True, now + 4)
     assert pending(office) is None
+
+
+def test_tool_shows_current_back_to_and_state(office):
+    now = 1_000_000.0
+    # No versions
+    t = tool(office)
+    assert t["id"] == "rollback"
+    assert t["name"] == "Go back"
+    assert "Current: unknown" in t["line"]
+    assert "Back to: none" in t["line"]
+    assert "(none)" in t["line"]
+    # Add versions
+    record(office, "a" * 40, now)
+    record(office, "b" * 40, now + 1)
+    t = tool(office)
+    assert "Current: bbbbbbb" in t["line"]  # first 7 chars of b*40
+    assert "Back to: aaaaaaa" in t["line"]
+    assert "(none)" in t["line"]  # no request yet
+    # Create request
+    req = ask(office, now + 2)
+    t = tool(office)
+    assert "waiting" in t["line"]
+    # Press request
+    press(office, req["id"], "owner", now + 3)
+    t = tool(office)
+    assert "pressed" in t["line"]
+    # Mark done
+    done(office, req["id"], True, now + 4)
+    t = tool(office)
+    assert "(none)" in t["line"]

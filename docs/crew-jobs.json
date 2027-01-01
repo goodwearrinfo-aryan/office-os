@@ -1,5 +1,5 @@
 {
-  "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
+  "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes. Jobs under 'later' are not queued: each waits for the merges its note names, then moves into 'jobs'.",
   "jobs": [
     {
       "key": "app-pause-loads",
@@ -75,21 +75,43 @@
       "first": true
     },
     {
-      "key": "addon-qr-code-generator",
-      "version": "v3",
-      "title": "QR-Code-generator: a UPI pay code on every bill",
+      "key": "addons-core",
+      "version": "v1",
+      "first": true,
+      "title": "Add-ons, part 1: which files to keep, and their fingerprint",
       "write": [
-        "office_os/agency/addons.py",
-        "office_os/agency/addon_qr.py",
-        "tests/test_agency_addons.py",
-        "tests/test_agency_addon_qr.py"
+        "office_os/agency/addons_core.py",
+        "tests/test_agency_addons_core.py"
       ],
-      "show": [
-        "office_os/agency/store.py"
+      "show": [],
+      "goal": "Write office_os/agency/addons_core.py: small pure helpers for add-ons, the outside GitHub repos that Office can switch on. It writes no file, opens no network and takes no settings.\n1. Addon: a frozen dataclass with these fields in this order: key, name, line, repo, commit, version, licence, notice, keep, digest. All are str, but keep is a tuple of repo paths.\n2. matches(path, keep) -> bool: split path and each pattern in keep on '/'. True when some pattern has as many parts as path and each part of path fits the same part of the pattern by fnmatch.fnmatchcase. With keep = ('Readme.markdown', 'python/*.py'), 'Readme.markdown' and 'python/qrcodegen.py' are True; 'python/a/b.py', 'docs/Readme.markdown' and 'readme.markdown' are False.\n3. fingerprint(files) -> str: files is a dict of path to bytes. For each path in sorted order make path + '\\n' + hashlib.sha256(its bytes).hexdigest() + '\\n', join these texts, and return the sha256 hexdigest of the whole in UTF-8. {'b/x.txt': b'two', 'a.txt': b'one'} gives 'ed7d27b31e6fab48d5ecac0a1f9895fb450df83bbb3c4d13654a02e2acc9dd30'.\n4. unpack(data, keep) -> dict of path to bytes: data is the bytes of a .tar.gz, read in memory with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz'). Look only at members whose isfile() is True, so links and folders are left out. Skip a name that starts with '/' or has a '..' part. Take the first folder off the name ('repo-720f/python/x.py' becomes 'python/x.py'), skip it if nothing is left, and keep it when matches(path, keep).\n5. card(text) -> (dict, str): when the first line is '---' and a later line is '---', each 'key: value' line between them goes into the dict, split at the first ':', both sides stripped, one pair of outer double or single quotes taken off the value; the str is everything after the closing line. card('---\\nname: \"Fix\"\\n---\\nBody\\n') gives ({'name': 'Fix'}, 'Body\\n'). Without such a block it gives ({}, text).\ntests/test_agency_addons_core.py: one test for each of the five, with the values above. For unpack, build a small tar.gz in memory with one kept file, one file not in keep, one symlink and one name with '..', and expect only the kept file. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
+      "note": "small job 1 of 6, from addon-qr-code-generator. Needs nothing first."
+    },
+    {
+      "key": "addons-run",
+      "version": "v1",
+      "first": true,
+      "title": "Add-ons, part 2: run outside code apart from Office's keys",
+      "write": [
+        "office_os/agency/addons_run.py",
+        "tests/test_agency_addons_run.py"
       ],
-      "goal": "Add-ons are outside GitHub repos that Office clones at one exact commit when a person switches one on. Write the loader and the first add-on.\nA) office_os/agency/addons.py. Frozen dataclass Addon(key, name, line, repo, commit, version, licence, notice, keep, digest). keep: repo paths, exact, or with * inside one part. matches(path, keep): true when some pattern has as many /-separated parts as path and each part matches by fnmatch.fnmatchcase, so 'python/*.py' takes 'python/qrcodegen.py' but not 'python/a/b.py', and 'Readme.markdown' only itself. fingerprint(files), files = {path: bytes}: sha256 hex over, for each path in sorted order, path + '\\n' + sha256 hex of its bytes + '\\n'; {'b/x.txt': b'two', 'a.txt': b'one'} gives ed7d27b31e6fab48d5ecac0a1f9895fb450df83bbb3c4d13654a02e2acc9dd30. folder(settings, addon) = store.agency_root(settings)/'addons'/key/commit; it is on when it holds a file .ready. need(settings, addon) returns that folder or raises AddonError naming the command that adds it: python3 -m office_os.agency.addons add <key>. add(settings, addon, get=None, check=None): already on, no download. Else get(url) returns the bytes of https://codeload.github.com/<repo>/tar.gz/<commit>; the default get is urllib, 60 s, no token, at most 60 MB, and refuses an answer from another host (# nosec B310 on that line). Read the tar in memory; drop each name's first folder, take regular files only (no links), skip absolute names and '..', keep what matches. A fingerprint that isn't digest raises AddonError and writes nothing. Write to a temporary folder beside the target, run check(folder), write .ready, then os.replace; a failed check leaves nothing. run_python(folder, code, data, timeout=60, run=subprocess.run): [sys.executable, '-I', '-S', '-c', BOOT + code, str(folder)], stdin json.dumps(data), env only PATH=/usr/bin:/bin and LANG=C.UTF-8, cwd a temporary folder; BOOT puts sys.argv[1] first on sys.path and loads stdin into DATA; returns stdout as JSON; a timeout, bad exit or bad JSON raises AddonError with stderr's last line, 200 characters at most. card(text) -> (dict, body): 'key: value' lines between two --- lines at the top, outer quotes off; none gives ({}, text). catalogue(): the ADDON of every office_os.agency.addon_* module (pkgutil), by key. notices(): name, repo, commit, licence and notice of each. tool(settings): {id 'addons', name 'Add-ons', line, columns ['Add-on','What it does','Licence','State'], rows}, state On or Off. main(argv): list, add KEY (with that module's check), notices.\nB) office_os/agency/addon_qr.py. ADDON = Addon(key='qr', name='QR-Code-generator', line='UPI payment QR codes for bills and quotes', repo='nayuki/QR-Code-generator', commit='720f62bddb7226106071d4728c292cb1df519ceb', version='1.8.0', licence='MIT', notice='Copyright (c) Project Nayuki', keep=('Readme.markdown', 'python/qrcodegen.py'), digest='68fb594b5c5bf8fe5337d89f3d57ac42c29678449f53f8842e9e84c043e0d8ea'). upi_link(vpa, name, paise, ref=''): 'upi://pay?pa=acme@okbank&pn=Acme%20Interiors&am=1180.00&cu=INR&tn=INV-7' for those values and 118000 paise; build it as 'upi://pay?' plus pa, pn, am, cu, tn in that order, each value through urllib.parse.quote(value, safe='@.-'), am as paise/100 with two decimals, cu always INR, and tn left out when ref is empty; a vpa not like name@bank or paise under 1 raises AddonError. rows(settings, text): run_python on need()'s folder: put <folder>/python on sys.path, from qrcodegen import QrCode, q = QrCode.encode_text(text, QrCode.Ecc.MEDIUM), one string of 0 and 1 per row from q.get_module(x, y). svg(rows): one <svg> with a white background, a 4-module border and one path. check(folder): the link above gives 37 rows holding 712 ones. main(argv): vpa, name, rupees, ref, out.svg; never write over a file. Standard library only, Python 3.9+. Tests use tmp_path and fakes: no network, no outside code, made-up data, no keys. Nothing sends, pays or deletes. Say Office, never crew, in any text a person reads.",
-      "note": "queue this one alone, ahead of the other nine: they import addons.py, so they wait until it is merged into claude/crew-builds",
-      "first": true
+      "show": [],
+      "goal": "Write office_os/agency/addons_run.py: it runs a few lines of Python on an add-on's folder in a separate process that can't see Office's keys.\n1. class AddonError(RuntimeError): raised with a plain message when an add-on can't be used.\n2. BOOT = 'import sys, json\\nsys.path.insert(0, sys.argv[1])\\nDATA = json.load(sys.stdin)\\n'\n3. run_python(folder, code, data, timeout=60, run=subprocess.run): call run once with the list [sys.executable, '-I', '-S', '-c', BOOT + code, str(folder)] and the keyword arguments input=json.dumps(data), capture_output=True, text=True, timeout=timeout, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'} and cwd= a folder from tempfile.TemporaryDirectory(). Never pass a shell or os.environ. Return json.loads of its stdout. subprocess.TimeoutExpired raises AddonError('The add-on took too long'). A returncode other than 0 raises AddonError with the last line of stderr that isn't blank, cut to 200 characters. Output that isn't JSON raises AddonError('The add-on gave no readable answer').\ntests/test_agency_addons_run.py. These run the real Python with tmp_path as folder: code 'print(json.dumps({\"double\": DATA[\"n\"] * 2}))' with data {'n': 21} returns {'double': 42}; a file helper.py holding 'VALUE = 7' in tmp_path and code 'import helper\\nprint(json.dumps(helper.VALUE))' with data {} returns 7; code 'raise ValueError(\"bad input\")' raises AddonError that matches 'bad input'; code 'print(\"hello\")' raises AddonError that matches 'readable'. With monkeypatch.setenv('MADE_UP_KEY', 'x'), code 'import os\\nprint(json.dumps(\"MADE_UP_KEY\" in os.environ))' returns False. A fake run that raises subprocess.TimeoutExpired('python', 60) gives AddonError that matches 'too long'. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
+      "note": "small job 2 of 6, from addon-qr-code-generator. Needs nothing first."
+    },
+    {
+      "key": "qr-pay-link",
+      "version": "v1",
+      "first": true,
+      "title": "UPI pay link and the QR picture's drawing",
+      "write": [
+        "office_os/agency/qr_pay.py",
+        "tests/test_agency_qr_pay.py"
+      ],
+      "show": [],
+      "goal": "Write office_os/agency/qr_pay.py: two pure functions for a UPI payment QR code on a bill. Nothing is sent and no money moves.\n1. upi_link(vpa, name, paise, ref='') -> str: 'upi://pay?' plus pa, pn, am, cu, tn in that order, joined with '&', each as key=value with the value through urllib.parse.quote(value, safe='@.-'). pa is vpa, pn is name, am is rupees as f'{paise // 100}.{paise % 100:02d}', cu is 'INR', tn is ref and is left out when ref is ''. upi_link('acme@okbank', 'Acme Interiors', 118000, 'INV-7') gives 'upi://pay?pa=acme@okbank&pn=Acme%20Interiors&am=1180.00&cu=INR&tn=INV-7'. ValueError with a plain message when vpa doesn't fully match the regular expression [A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}, when name is blank, or when paise isn't an int of 1 or more.\n2. svg(rows) -> str: rows is a list of strings of '0' and '1', one per row, each as long as the list. size = len(rows) + 8, which leaves a white border of 4 on each side. Return exactly '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 SIZE SIZE\" shape-rendering=\"crispEdges\"><rect width=\"SIZE\" height=\"SIZE\" fill=\"#fff\"/><path d=\"PATH\" fill=\"#000\"/></svg>' with SIZE filled in and PATH holding, row by row and left to right, 'M{x + 4},{y + 4}h1v1h-1z' for each '1' at column x of row y, joined with one space. svg(['10', '01']) has viewBox=\"0 0 10 10\" and d=\"M4,4h1v1h-1z M5,5h1v1h-1z\". ValueError when rows is empty, a row has another length, or a character isn't '0' or '1'.\ntests/test_agency_qr_pay.py: the link above; the same link with no ref has no 'tn='; 5 paise gives 'am=0.05'; vpa 'acme' and 0 paise each raise ValueError; the svg above; svg([]) and svg(['10', '0']) raise ValueError. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
+      "note": "small job 3 of 6, from addon-qr-code-generator. Needs nothing first."
     },
     {
       "key": "pay-links-razorpay",
@@ -2065,6 +2087,58 @@
       ],
       "goal": "Write office_os/webapp/screen_tools.js, window.OfficeScreens.tools = (data, ui) => tree. data.tools is a list of {id, name, line, columns, rows}: columns is a list of names and rows a list of lists of cells. ui.open is the id of the open tool, or null. Return one div.col. With no tool open, or an id that isn't in the list: h1 'Tools', a p.s 'Everything else Office does, in one place.', then ul.list with one li per tool, in order, each a button button.row act tool ref the id, with b the name and small the line when it isn't empty; with no tools a p 'No tools yet.' instead of the list. With a tool open: first button.btn act close 'All tools', then h1 the tool's name, a p.s with its line when it isn't empty, and either p 'Nothing here yet.' when it has no rows, or div.tablebox around a table: thead with one tr of th, one per column, and tbody with one tr per row and one td per cell. A cell that is null or undefined shows as an empty string; a 0 shows as 0. Write plain JavaScript, at most 60 lines, starting with \"use strict\"; and window.OfficeScreens = window.OfficeScreens || {};. The screen is a pure function that returns the tree described at the top of tests/app_screen_kit.py and touches nothing else (no document, fetch, timers or HTML strings). Text from data is always a plain string child, so <b> stays as written. Use class names exactly as given; never a style prop. The test tests/test_accept_app_tools.py is already in the repo, can't be edited, and every case for this file must pass. Say Office, never crew. Answer with the file block, in full.",
       "first": true
+    }
+  ],
+  "later": [
+    {
+      "key": "addons-get",
+      "version": "v1",
+      "first": true,
+      "title": "Add-ons, part 3: download one, check it, then switch it on",
+      "write": [
+        "office_os/agency/addons_get.py",
+        "tests/test_agency_addons_get.py"
+      ],
+      "show": [
+        "office_os/agency/addons_core.py",
+        "office_os/agency/addons_run.py"
+      ],
+      "goal": "Write office_os/agency/addons_get.py: it downloads an add-on's files at one exact commit, checks them, then switches it on. Import fingerprint and unpack from .addons_core, AddonError from .addons_run, and store from the same package.\n1. download(url, opener=urllib.request.urlopen) -> bytes: AddonError unless url starts with 'https://codeload.github.com/'. with opener(url, timeout=60) as r: (put # nosec B310 on that line), AddonError when urllib.parse.urlsplit(r.geturl()).hostname isn't 'codeload.github.com', then read at most MAX + 1 bytes and raise AddonError when there are more than MAX = 60 * 1024 * 1024. An OSError becomes an AddonError.\n2. folder(settings, addon) -> Path: store.agency_root(settings) / 'addons' / addon.key / addon.commit.\n3. is_on(settings, addon) -> bool: that folder holds a file named .ready.\n4. need(settings, addon) -> Path: the folder when it is on, else AddonError(f'{addon.name} is off. Switch it on with: python3 -m office_os.agency.addons add {addon.key}').\n5. add(settings, addon, get=download, check=None) -> Path: when it is on, return the folder and call nothing. Else files = unpack(get(f'https://codeload.github.com/{addon.repo}/tar.gz/{addon.commit}'), addon.keep), and a tarfile.TarError or OSError there becomes an AddonError. When fingerprint(files) isn't addon.digest raise AddonError before anything is written. Make the target's parent folder, then a temporary folder in it with tempfile.mkdtemp(dir=parent, prefix='.new-'); write each file there, making its folders; call check(temp) when check is given; write an empty .ready; os.replace(temp, target). If any of this raises, shutil.rmtree(temp, ignore_errors=True) and raise again.\ntests/test_agency_addons_get.py: settings from the office fixture; a tar.gz built in memory with one file 'repo-1/a.txt' holding b'one'; an Addon with key 'demo', commit 'c1', keep ('a.txt',) and digest fingerprint({'a.txt': b'one'}); get is a fake that returns the tar and counts its calls. Test: need before add raises AddonError that matches 'add demo'; add returns a folder whose a.txt holds b'one', and so does need; a second add doesn't call get again; a wrong digest raises AddonError and leaves no 'addons' folder; a check that raises leaves nothing in the parent folder; download of 'https://example.com/x' raises AddonError. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
+      "note": "small job 4 of 6, from addon-qr-code-generator. Queue it once these are merged into claude/crew-builds: addons-core, addons-run."
+    },
+    {
+      "key": "addons-list",
+      "version": "v1",
+      "first": true,
+      "title": "Add-ons, part 4: list them, switch one on, show their licences",
+      "write": [
+        "office_os/agency/addons.py",
+        "tests/test_agency_addons.py"
+      ],
+      "show": [
+        "office_os/agency/addons_core.py",
+        "office_os/agency/addons_run.py",
+        "office_os/agency/addons_get.py"
+      ],
+      "goal": "Write office_os/agency/addons.py: the one door to Office's add-ons. The work is done in three finished modules, shown below; import from them and write none of it again.\n1. Import Addon, card, fingerprint, matches and unpack from .addons_core, AddonError and run_python from .addons_run, and add, download, folder, is_on and need from .addons_get. Put all these names in __all__, so other modules can import them from here. In the module's docstring give each one line with its arguments, such as 'need(settings, addon) -> the folder, or AddonError'.\n2. modules() -> dict: for each module name in the office_os.agency package (pkgutil.iter_modules(agency.__path__), with 'from office_os import agency' inside the function) that starts with 'addon_', importlib.import_module it, and when it has an ADDON put the module under ADDON.key. None yet gives {}.\n3. In the next three, mods=None means modules(). catalogue(mods=None) -> dict of key to ADDON, sorted by key. notices(mods=None) -> str, one line per add-on: '- NAME: REPO at COMMIT, LICENCE. NOTICE'.\n4. tool(settings, mods=None) -> {'id': 'addons', 'name': 'Add-ons', 'line': 'Outside tools Office can switch on', 'columns': ['Add-on', 'What it does', 'Licence', 'State'], 'rows': one list [name, line, licence, 'On' or 'Off'] per add-on}.\n5. main(argv=None, settings=None, mods=None, get=download) -> int: argparse with the commands list, add KEY and notices; settings None means config.load() (from office_os import config). list prints 'KEY: LINE (On)' or '(Off)' per add-on. add runs add(settings, ADDON, get=get, check=getattr(module, 'check', None)) and prints 'NAME is on'. An unknown key or an AddonError prints one plain line and returns 1; all else returns 0. End the file with: if __name__ == '__main__': raise SystemExit(main()).\ntests/test_agency_addons.py: settings from the office fixture; mods is {'demo': types.SimpleNamespace(ADDON=Addon(...), check=None)} with made-up values. Test catalogue, the notices line, tool before and after the folder holds .ready (make that file yourself), list, an unknown key returning 1, and that every name in __all__ exists in the module. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
+      "note": "small job 5 of 6, from addon-qr-code-generator. Queue it once these are merged into claude/crew-builds: addons-core, addons-run, addons-get."
+    },
+    {
+      "key": "addon-qr",
+      "version": "v1",
+      "first": true,
+      "title": "QR-Code-generator: a UPI pay code on every bill",
+      "write": [
+        "office_os/agency/addon_qr.py",
+        "tests/test_agency_addon_qr.py"
+      ],
+      "show": [
+        "office_os/agency/addons_get.py",
+        "office_os/agency/addons_run.py",
+        "office_os/agency/qr_pay.py"
+      ],
+      "goal": "Write office_os/agency/addon_qr.py: it draws a UPI payment QR code with the outside repo QR-Code-generator. Import Addon from .addons_core, need from .addons_get, AddonError and run_python from .addons_run, and svg and upi_link from .qr_pay; write none of them again.\n1. ADDON = Addon(key='qr', name='QR-Code-generator', line='UPI payment QR codes for bills and quotes', repo='nayuki/QR-Code-generator', commit='720f62bddb7226106071d4728c292cb1df519ceb', version='1.8.0', licence='MIT', notice='Copyright (c) Project Nayuki', keep=('Readme.markdown', 'python/qrcodegen.py'), digest='68fb594b5c5bf8fe5337d89f3d57ac42c29678449f53f8842e9e84c043e0d8ea')\n2. CODE is this Python as one string; it runs in the other process, where sys, json and DATA are ready:\nsys.path.insert(0, sys.argv[1] + '/python')\nfrom qrcodegen import QrCode\nq = QrCode.encode_text(DATA['text'], QrCode.Ecc.MEDIUM)\nn = q.get_size()\nprint(json.dumps([''.join('1' if q.get_module(x, y) else '0' for x in range(n)) for y in range(n)]))\n3. draw(folder, text, run=run_python) -> list: run(folder, CODE, {'text': text}).\n4. rows(settings, text, run=run_python) -> list: draw(need(settings, ADDON), text, run).\n5. check(folder, run=run_python): draws upi_link('acme@okbank', 'Acme Interiors', 118000, 'INV-7') and raises AddonError unless there are 37 rows holding 712 '1's in all.\n6. main(argv=None, settings=None, run=run_python) -> int: argparse with vpa, name, rupees, ref and out. paise = parse_amount(rupees) from .accounting; settings None means config.load() (from office_os import config). Write svg(rows(...)) to out with open(out, 'x', encoding='utf-8'), so a file that is there is never replaced. AddonError, ValueError or FileExistsError prints one plain line and returns 1, else 0. End the file with: if __name__ == '__main__': raise SystemExit(main()).\ntests/test_agency_addon_qr.py: no outside code; run is a fake that returns rows, and folder(settings, ADDON) from .addons_get is made by the test with a .ready file in it. Test: rows while it is off raises AddonError; rows while on returns the fake's rows and passes the text on; check accepts ['1' * 37] * 19 + ['1' * 9 + '0' * 28] + ['0' * 37] * 17 and refuses it with a row less; main writes an svg file and returns 0; again with the same out it returns 1 and the file stays as it was. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
+      "note": "small job 6 of 6, from addon-qr-code-generator. Queue it once these are merged into claude/crew-builds: addons-get, qr-pay-link."
     }
   ]
 }

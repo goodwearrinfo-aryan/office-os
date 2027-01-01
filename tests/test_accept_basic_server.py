@@ -55,3 +55,12 @@ def test_a_broken_board_is_a_plain_500(capsys):
     assert r.status == 500 and b"Traceback" not in r.read()
     s.shutdown(), s.server_close()
     assert capsys.readouterr().out == ""
+
+
+def test_it_starts_at_once_and_keeps_its_port(monkeypatch):
+    """Asking for this computer's name can take half a minute on a Mac, so nobody asks."""
+    monkeypatch.setattr("socket.getfqdn", lambda *a: pytest.fail("looked up this computer's name"))
+    first = server.make(dict, port=0, read=lambda n: b"")
+    with pytest.raises(OSError):
+        server.make(dict, port=first.server_address[1], read=lambda n: b"")
+    first.server_close()

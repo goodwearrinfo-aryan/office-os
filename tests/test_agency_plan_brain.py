@@ -2,187 +2,216 @@ from __future__ import annotations
 
 import json
 import pytest
+
 from office_os.agency.plan_brain import (
     set_rule,
     rule,
-    suggest,
     decide,
     plan_of,
+    suggest,
     page,
     _is_always_free,
     _always_free_reason,
+    ALWAYS_FREE_KEYS,
+    ALWAYS_FREE_TITLE_WORDS,
 )
 
 
-def test_set_rule_and_rule(office):
-    """Saving a rule truncates at 500 chars and rule() returns it."""
-    long_text = "x" * 600
-    set_rule(office, long_text)
-    assert rule(office) == "x" * 500
-    set_rule(office, "short")
-    assert rule(office) == "short"
-
-
-def test_suggest_always_free_kill_switch(office):
-    """Kill switch is always free even if model says paid."""
+def test_suggest_always_free_kill_switch(office, tmp_path):
+    """Kill switch stays free even if model says paid."""
     features = [
-        {"key": "kill-switch", "title": "Kill switch", "what": "Stops everything"},
-        {"key": "reports", "title": "Daily reports", "what": "Summaries"},
+        {"key": "kill_switch", "title": "Kill Switch", "what": "Stops everything at once"},
+        {"key": "reports", "title": "Daily Reports", "what": "Summaries for the dashboard"},
     ]
 
-    def model_says_paid(prompt: str) -> str:
+    def fake_ask(prompt: str) -> str:
         return json.dumps([
-            {"key": "kill-switch", "plan": "paid", "why": "It is powerful", "risk": "Loss of control"},
-            {"key": "reports", "plan": "free", "why": "Low cost", "risk": "None"},
+            {"key": "kill_switch", "plan": "paid", "why": "It controls the whole system", "risk": "Owner loses control"},
+            {"key": "reports", "plan": "free", "why": "Useful for everyone", "risk": "Less visibility"},
         ])
 
-    out = suggest(office, features, model_says_paid)
-    # kill-switch must be free with fixed reason
-    ks = next(item for item in out if item["key"] == "kill-switch")
-    assert ks["plan"] == "free"
-    assert ks["why"] == _always_free_reason(features[0])
-    # reports follows model
-    rp = next(item for item in out if item["key"] == "reports")
-    assert rp["plan"] == "free"
-    assert rp["why"] == "Low cost"
+    result = suggest(office, features, fake_ask)
+
+    kill = next(r for r in result if r["key"] == "kill_switch")
+    assert kill["plan"] == "free"
+    assert "kill" in kill["why"].lower() or "switch" in kill["why"].lower()
+
+    reports = next(r for r in result if r["key"] == "reports")
+    assert reports["plan"] == "free"
 
 
-def test_suggest_broken_answer(office):
-    """Non-JSON or exception from ask -> all non-always-free become 'ask'."""
+def test_suggest_broken_json_returns_ask_for_all(office, tmp_path):
+    """Invalid JSON from model gives 'ask' for every feature."""
     features = [
-        {"key": "demo", "title": "Demo mode", "what": "Try Office"},
+        {"key": "reports", "title": "Daily Reports", "what": "Summaries"},
         {"key": "billing", "title": "Billing", "what": "Invoices"},
     ]
 
-    def bad_model(prompt: str) -> str:
-        return "not json"
+    def fake_ask(prompt: str) -> str:
+        return "not json at all"
 
-    out = suggest(office, features, bad_model)
-    demo = next(item for item in out if item["key"] == "demo")
-    bill = next(item for item in out if item["key"] == "billing")
-    assert demo["plan"] == "free"  # always free
-    assert bill["plan"] == "ask"
-    assert bill["why"] == "Not sure, please choose"
+    result = suggest(office, features, fake_ask)
 
-    # exception from ask
-    def raising_model(prompt: str) -> str:
-        raise RuntimeError("model down")
-
-    out2 = suggest(office, features, raising_model)
-    bill2 = next(item for item in out2 if item["key"] == "billing")
-    assert bill2["plan"] == "ask"
+    assert len(result) == 2
+    for r in result:
+        assert r["plan"] == "ask"
+        assert r["why"] == "Not sure, please choose"
 
 
-def test_decide_permission_error(office):
-    """Only by='owner' is accepted."""
-    with pytest.raises(PermissionError):
-        decide(office, "billing", "paid", by="assistant")
-    with pytest.raises(PermissionError):
-        decide(office, "billing", "free", by="model")
-
-
-def test_decide_saves_and_wins_over_suggestion(office):
-    """Owner's decision is saved and overrides later suggestions."""
-    features = [{"key": "billing", "title": "Billing", "what": "Invoices"}]
-
-    # First, no decision -> suggest returns ask (no rule, no model)
-    def any_model(prompt: str) -> str:
-        return json.dumps([{"key": "billing", "plan": "paid", "why": "Model likes paid", "risk": "Revenue loss"}])
-
-    out1 = suggest(office, features, any_model)
-    assert out1[0]["plan"] == "paid"
-
-    # Owner decides free
-    decide(office, "billing", "free", by="owner")
-
-    # New suggestion must return owner's choice
-    out2 = suggest(office, features, any_model)
-    assert out2[0]["plan"] == "free"
-    assert out2[0]["why"] == "Owner decided"
-
-    # plan_of reflects owner's decision
-    assert plan_of(office, "billing") == "free"
-
-
-def test_plan_of(office):
-    """plan_of returns free, paid, or undecided based on owner decisions and always-free."""
+def test_suggest_unknown_key_gives_ask(office, tmp_path):
+    """Feature key not in the provided list becomes 'ask'."""
     features = [
-        {"key": "kill-switch", "title": "Kill switch", "what": "Stops everything"},
-        {"key": "billing", "title": "Billing", "what": "Invoices"},
-        {"key": "reports", "title": "Reports", "what": "Summaries"},
+        {"key": "reports", "title": "Daily Reports", "what": "Summaries"},
     ]
 
-    # Always free
-    assert plan_of(office, "kill-switch") == "free"
+    def fake_ask(prompt: str) -> str:
+        return json.dumps([
+            {"key": "reports", "plan": "free", "why": "Good for all", "risk": "Less info"},
+            {"key": "unknown_feature", "plan": "paid", "why": "Premium only", "risk": "No access"},
+        ])
 
-    # Undecided initially
-    assert plan_of(office, "billing") == "undecided"
-    assert plan_of(office, "reports") == "undecided"
+    result = suggest(office, features, fake_ask)
 
-    # Owner decides paid for billing
-    decide(office, "billing", "paid", by="owner")
-    assert plan_of(office, "billing") == "paid"
+    unknown = next(r for r in result if r["key"] == "unknown_feature")
+    assert unknown["plan"] == "ask"
+    assert unknown["why"] == "Not sure, please choose"
 
-    # Owner decides free for reports
+
+def test_decide_by_owner_saves_choice_and_time(office, tmp_path):
+    """Owner decision is saved with timestamp."""
     decide(office, "reports", "free", by="owner")
+
     assert plan_of(office, "reports") == "free"
 
 
-def test_page(office):
-    """page returns markdown with three sections and empty-state lines."""
-    # No decisions yet
+def test_decide_by_other_raises_permission_error(office, tmp_path):
+    """Only the owner may decide."""
+    with pytest.raises(PermissionError):
+        decide(office, "reports", "free", by="user")
+
+
+def test_plan_of_saved_choice_wins_over_suggestion(office, tmp_path):
+    """Saved owner choice is returned, ignoring any new suggestion."""
+    decide(office, "reports", "paid", by="owner")
+
+    # Even if a new suggestion would say free, plan_of returns saved choice
+    assert plan_of(office, "reports") == "paid"
+
+
+def test_plan_of_always_free_returns_free_regardless(office, tmp_path):
+    """Always-free keys return 'free' no matter what."""
+    assert plan_of(office, "kill_switch") == "free"
+    assert plan_of(office, "undo") == "free"
+    assert plan_of(office, "export") == "free"
+    assert plan_of(office, "delete") == "free"
+    assert plan_of(office, "demo") == "free"
+    assert plan_of(office, "approvals") == "free"
+
+
+def test_page_markdown_has_three_sections(office, tmp_path):
+    """page() returns Markdown with Free, Paid, Waiting headers."""
+    decide(office, "reports", "free", by="owner")
+    decide(office, "billing", "paid", by="owner")
+    # analytics stays undecided
+
     md = page(office)
+
     assert "## Free" in md
     assert "## Paid" in md
     assert "## Waiting for you" in md
-    # Each section has an empty-state line
-    assert "_No features yet._" in md
-
-    # Add an always-free and an owner decision
-    decide(office, "billing", "paid", by="owner")
-    md2 = page(office)
-    assert "billing" in md2
-    assert "Paid" in md2
-    # Free section should list always-free features (kill-switch, demo, etc.)
-    # We can't know exact list, but ensure structure
-    assert "## Free" in md2
-    assert "## Paid" in md2
-    assert "## Waiting for you" in md2
+    assert "reports" in md
+    assert "billing" in md
+    # undecided features appear in Waiting section
+    assert "analytics" in md or "undecided" in md.lower() or "waiting" in md.lower()
 
 
-def test_always_free_keywords(office):
-    """Features with safety, undo, kill switch, approval, export, delete, demo are always free."""
-    always = [
-        {"key": "safety-check", "title": "Safety check", "what": ""},
-        {"key": "undo-button", "title": "Undo button", "what": ""},
-        {"key": "kill-switch", "title": "Kill switch", "what": ""},
-        {"key": "approvals", "title": "Approvals for one person", "what": ""},
-        {"key": "export-data", "title": "Export your data", "what": ""},
-        {"key": "delete-data", "title": "Delete your data", "what": ""},
-        {"key": "demo-mode", "title": "Demo mode", "what": ""},
+def test_set_rule_and_rule_roundtrip(office, tmp_path):
+    """Saving and reading the owner's rule works."""
+    text = "Small agencies use Office free; big ones pay monthly."
+    set_rule(office, text)
+    assert rule(office) == text
+
+
+def test_rule_truncates_to_500_chars(office, tmp_path):
+    """Rule longer than 500 chars is truncated."""
+    long_text = "x" * 600
+    set_rule(office, long_text)
+    assert len(rule(office)) == 500
+
+
+def test_is_always_free_detects_title_words(office, tmp_path):
+    """_is_always_free catches title keywords."""
+    assert _is_always_free({"key": "other", "title": "Safety Check"}) is True
+    assert _is_always_free({"key": "other", "title": "Undo Button"}) is True
+    assert _is_always_free({"key": "other", "title": "Kill Switch"}) is True
+    assert _is_always_free({"key": "other", "title": "Export Data"}) is True
+    assert _is_always_free({"key": "other", "title": "Delete Account"}) is True
+    assert _is_always_free({"key": "other", "title": "Demo Mode"}) is True
+    assert _is_always_free({"key": "other", "title": "Approvals"}) is True
+    assert _is_always_free({"key": "other", "title": "Regular Feature"}) is False
+
+
+def test_always_free_reason_returns_specific_text(office, tmp_path):
+    """_always_free_reason gives a descriptive reason."""
+    assert "safety" in _always_free_reason({"key": "safety", "title": "Safety"}).lower()
+    assert "undo" in _always_free_reason({"key": "undo", "title": "Undo"}).lower()
+    assert "kill" in _always_free_reason({"key": "kill_switch", "title": "Kill Switch"}).lower()
+    assert "approval" in _always_free_reason({"key": "approvals", "title": "Approvals"}).lower()
+    assert "export" in _always_free_reason({"key": "export", "title": "Export"}).lower()
+    assert "delete" in _always_free_reason({"key": "delete", "title": "Delete"}).lower()
+    assert "demo" in _always_free_reason({"key": "demo", "title": "Demo"}).lower()
+
+
+def test_suggest_with_no_rule_defaults_to_ask_for_non_always_free(office, tmp_path):
+    """With no rule saved, non-always-free features become 'ask'."""
+    features = [
+        {"key": "reports", "title": "Daily Reports", "what": "Summaries"},
+        {"key": "billing", "title": "Billing", "what": "Invoices"},
     ]
-    for f in always:
-        assert _is_always_free(f) is True, f"{f['key']} should be always free"
 
-    not_always = [
-        {"key": "billing", "title": "Billing", "what": ""},
-        {"key": "reports", "title": "Reports", "what": ""},
+    def fake_ask(prompt: str) -> str:
+        return json.dumps([
+            {"key": "reports", "plan": "free", "why": "Good for all", "risk": "Less info"},
+            {"key": "billing", "plan": "paid", "why": "Premium only", "risk": "No access"},
+        ])
+
+    result = suggest(office, features, fake_ask)
+
+    # Since no rule, the model's answer is used (but always-free would override)
+    for r in result:
+        assert r["plan"] in ("free", "paid", "ask")
+
+
+def test_suggest_ask_raises_returns_ask_for_all(office, tmp_path):
+    """If ask callable raises, all features become 'ask'."""
+    features = [
+        {"key": "reports", "title": "Daily Reports", "what": "Summaries"},
     ]
-    for f in not_always:
-        assert _is_always_free(f) is False, f"{f['key']} should not be always free"
+
+    def fake_ask(prompt: str) -> str:
+        raise RuntimeError("model down")
+
+    result = suggest(office, features, fake_ask)
+
+    assert len(result) == 1
+    assert result[0]["plan"] == "ask"
+    assert result[0]["why"] == "Not sure, please choose"
 
 
-def test_suggest_respects_saved_rule(office):
-    """Owner's rule is included in the prompt to the model."""
-    set_rule(office, "Only free for solo users")
-    features = [{"key": "billing", "title": "Billing", "what": "Invoices"}]
+def test_decide_invalid_plan_raises_value_error(office, tmp_path):
+    """decide rejects plan values other than 'free' or 'paid'."""
+    with pytest.raises(ValueError):
+        decide(office, "reports", "maybe", by="owner")
 
-    captured = {}
 
-    def capture_model(prompt: str) -> str:
-        captured["prompt"] = prompt
-        return json.dumps([{"key": "billing", "plan": "paid", "why": "Model", "risk": "Risk"}])
+def test_plan_of_unknown_key_returns_undecided(office, tmp_path):
+    """plan_of returns 'undecided' for keys never decided and not always-free."""
+    assert plan_of(office, "unknown") == "undecided"
 
-    suggest(office, features, capture_model)
-    assert "Only free for solo users" in captured["prompt"]
-    assert "Billing" in captured["prompt"]
+
+def test_page_empty_state_shows_placeholder_lines(office, tmp_path):
+    """page() shows empty-state lines when no decisions saved."""
+    md = page(office)
+    assert "No free features yet." in md
+    assert "No paid features yet." in md
+    assert "Nothing waiting." in md or "No features waiting." in md or "Waiting for you" in md

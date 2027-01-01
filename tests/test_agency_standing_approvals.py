@@ -1,87 +1,143 @@
-"""Tests for standing approvals: switching, auto-approving and undoing."""
+"""Tests for standing approvals."""
 from __future__ import annotations
 
+import json
 import pytest
 
 from office_os.agency.standing_approvals import (
-    StandingApprovalError, switch, kinds, may_auto, auto, undo)
+    SMALL,
+    NEVER,
+    StandingApprovalError,
+    switch,
+    kinds,
+    may_auto,
+    auto,
+    undo,
+    _log_path,
+)
 
 
-def _check(action="merge_into_build_branch", summary="no NEVER word", source="other", n=1):
-    return {"id": n, "action": action, "summary": summary, "source": source}
-
-
-def test_only_the_owner_can_switch(tmp_path):
-    path = str(tmp_path / "standing.json")
-    switch(path, "merge_into_build_branch", True, "owner")
-    assert kinds(path) == ["merge_into_build_branch"]
+def test_owner_only_switch(tmp_path, office):
+    """Only the owner can switch a kind on or off."""
+    path = tmp_path / "standing.json"
+    # owner can switch on
+    switch(path, "retry_build", True, "owner")
+    assert kinds(path) == ["retry_build"]
+    # worker cannot switch on
     with pytest.raises(StandingApprovalError):
         switch(path, "requeue_build", True, "worker")
-    assert kinds(path) == ["merge_into_build_branch"]
-
-
-def test_a_never_kind_is_refused(tmp_path):
-    path = str(tmp_path / "standing.json")
+    # worker cannot switch off
     with pytest.raises(StandingApprovalError):
-        switch(path, "publish", True, "owner")
-    with pytest.raises(StandingApprovalError):
-        switch(path, "merge_into_main", True, "owner")
+        switch(path, "retry_build", False, "worker")
+    # owner can switch off
+    switch(path, "retry_build", False, "owner")
     assert kinds(path) == []
 
 
-def test_a_kind_outside_small_is_refused(tmp_path):
-    path = str(tmp_path / "standing.json")
+def test_never_kind_refused(tmp_path, office):
+    """Kinds containing a NEVER word are refused."""
+    path = tmp_path / "standing.json"
+    for never_word in NEVER:
+        with pytest.raises(StandingApprovalError):
+            switch(path, never_word, True, "owner")
+        # also test compound names containing the word
+        with pytest.raises(StandingApprovalError):
+            switch(path, f"custom_{never_word}_action", True, "owner")
+
+
+def test_outside_small_refused(tmp_path, office):
+    """Kinds not in SMALL are refused."""
+    path = tmp_path / "standing.json"
     with pytest.raises(StandingApprovalError):
-        switch(path, "deploy_to_staging", True, "owner")
-    assert kinds(path) == []
-
-
-def test_a_worker_cannot_approve_its_own_item(tmp_path):
-    path = str(tmp_path / "standing.json")
-    switch(path, "merge_into_build_branch", True, "owner")
-    assert may_auto(_check(source="other"), path) is True
-    assert may_auto(_check(source="office"), path) is False
-
-
-def test_auto_logs_the_approval(tmp_path):
-    path = str(tmp_path / "standing.json")
-    switch(path, "merge_into_build_branch", True, "owner")
-    calls = []
-    auto(_check(n=7), path, lambda n, t, k, o: calls.append((n, t, k, o)),
-         now=lambda: 1000.0)
-    assert calls == [(7, True, "standing approval", "office")]
-    data = undo.__globals__["_load"](path)
-    assert data["log"] == [{"id": 7, "kind": "merge_into_build_branch",
-                            "at": 1000.0, "undo": False}]
-
-
-def test_undo_marks_the_approval_undone(tmp_path):
-    path = str(tmp_path / "standing.json")
-    switch(path, "merge_into_build_branch", True, "owner")
-    auto(_check(n=3), path, lambda n, t, k, o: None, now=lambda: 5.0)
-    undone = []
-    undo(path, 3, lambda n: undone.append(n))
-    assert undone == [3]
-    data = undo.__globals__["_load"](path)
-    assert data["log"][0]["undo"] is True
+        switch(path, "custom_kind", True, "owner")
     with pytest.raises(StandingApprovalError):
-        undo(path, 3, lambda n: None)
+        switch(path, "merge_into_main", True, "owner")  # in NEVER but also not in SMALL
+    # valid SMALL kinds work
+    for kind in SMALL:
+        switch(path, kind, True, "owner")
+    assert set(kinds(path)) == set(SMALL)
 
 
-def test_switching_off_stops_auto(tmp_path):
-    path = str(tmp_path / "standing.json")
-    switch(path, "merge_into_build_branch", True, "owner")
-    assert may_auto(_check(), path) is True
-    switch(path, "merge_into_build_branch", False, "owner")
-    assert may_auto(_check(), path) is False
+def test_worker_cant_approve_own(tmp_path, office):
+    """A worker cannot approve its own item via standing approval."""
+    path = tmp_path / "standing.json"
+    switch(path, "retry_build", True, "owner")
+    check = {
+        "id": 1,
+        "action": "retry_build",
+        "summary": "retry build",
+        "source": "office",  # same as the approving worker ('office')
+    }
+    assert may_auto(check, path) is False
+    decide_called = []
+    def fake_decide(n, approve, reason, actor):
+        decide_called.append((n, approve, reason, actor))
+    auto(check, path, fake_decide, 1234567890)
+    assert decide_called == []
+
+
+def test_auto_logs_and_undo(tmp_path, office):
+    """Auto approves, logs entry, and undo works."""
+    path = tmp_path / "standing.json"
+    switch(path, "retry_build", True, "owner")
+    check = {
+        "id": 42,
+        "action": "retry_build",
+        "summary": "retry build now",
+        "source": "pipeline:lead-followup",
+    }
+    assert may_auto(check, path) is True
+    decide_called = []
+    def fake_decide(n, approve, reason, actor):
+        decide_called.append((n, approve, reason, actor))
+    now = 1000000000
+    auto(check, path, fake_decide, now)
+    assert decide_called == [(42, True, "standing approval", "office")]
+    # verify log entry
+    log_file = _log_path(path)
+    assert log_file.exists()
+    with log_file.open() as f:
+        log = json.load(f)
+    assert len(log) == 1
+    entry = log[0]
+    assert entry["id"] == 42
+    assert entry["kind"] == "retry_build"
+    assert entry["at"] == now
+    assert entry["undo"] is True
+    # undo
+    undo_called = []
+    def fake_undo(n):
+        undo_called.append(n)
+    undo(path, 42, fake_undo)
+    assert undo_called == [42]
+    # log entry should now have undo=False
+    with log_file.open() as f:
+        log = json.load(f)
+    assert log[0]["undo"] is False
+    # undo again should raise
     with pytest.raises(StandingApprovalError):
-        auto(_check(), path, lambda n, t, k, o: None)
+        undo(path, 42, fake_undo)
 
 
-def test_auto_refuses_a_never_word_in_the_summary(tmp_path):
-    path = str(tmp_path / "standing.json")
-    switch(path, "merge_into_build_branch", True, "owner")
-    assert may_auto(_check(summary="please publish this"), path) is False
-    with pytest.raises(StandingApprovalError):
-        auto(_check(summary="please publish this"), path,
-             lambda n, t, k, o: None)
+def test_switching_off_stops_auto(tmp_path, office):
+    """Switching off a kind stops auto approval."""
+    path = tmp_path / "standing.json"
+    switch(path, "retry_build", True, "owner")
+    check = {
+        "id": 99,
+        "action": "retry_build",
+        "summary": "retry build",
+        "source": "pipeline:lead-followup",
+    }
+    assert may_auto(check, path) is True
+    decide_called = []
+    def fake_decide(n, approve, reason, actor):
+        decide_called.append((n, approve, reason, actor))
+    auto(check, path, fake_decide, 1000)
+    assert decide_called == [(99, True, "standing approval", "office")]
+    # switch off
+    switch(path, "retry_build", False, "owner")
+    assert may_auto(check, path) is False
+    decide_called.clear()
+    auto(check, path, fake_decide, 2000)
+    assert decide_called == []

@@ -1,144 +1,168 @@
-"""Office news digest: read a feed, pick fresh items, draft a LinkedIn job.
-
-Office only reads feeds and builds draft jobs. Nothing is posted or sent.
-"""
-
-import hashlib
-import re
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
-
-MAX_SUMMARY = 1500
-MAX_AGE_HOURS = 36
-KIND_CAPS = {"news": 2, "research": 1}
-
-PROMPT = (
-    "Write one LinkedIn post of 60 to 150 words in plain English, in your own "
-    "words. Do not copy any sentence longer than 8 words from the facts. "
-    "Explain the item simply. Name the source with its url at the end. "
-    "Add no fact that is not in the facts. Use no emoji, no hashtags and "
-    "no em dashes. This is a draft; Office will not post it."
-)
-
-RESEARCH_PROMPT = (
-    "Write one LinkedIn post of 60 to 150 words in plain English, in your own "
-    "words. Do not copy any sentence longer than 8 words from the facts. "
-    "Explain the research paper for a non-expert, simply. Name the source "
-    "with its url at the end. Add no fact that is not in the facts. Use "
-    "no emoji, no hashtags and no em dashes. This is a draft; Office will "
-    "not post it."
-)
+import re
+import hashlib
+from datetime import datetime, timezone
+from html import unescape
 
 
-def _clean(text):
-    """Strip tags and extra spaces from a feed text node."""
-    if text is None:
-        return ""
-    return re.sub(r"\s+", " ", "".join(text.itertext())).strip()
-
-
-def _to_iso(date_text):
-    """Turn a feed date into a UTC ISO string, or '' if unparseable."""
-    date_text = (date_text or "").strip()
-    if not date_text:
-        return ""
-    try:
-        parsed = datetime.fromisoformat(date_text.replace("Z", "+00:00"))
-    except ValueError:
-        try:
-            from email.utils import parsedate_to_datetime
-
-            parsed = parsedate_to_datetime(date_text)
-        except (TypeError, ValueError):
-            return ""
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat()
-
-
-def parse(feed_xml):
-    """Parse an RSS 2.0 or Atom feed into items."""
+def parse(feed_xml: str) -> list[dict]:
+    """Parse RSS 2.0 or Atom feed XML into list of items with title, url, summary, published."""
     root = ET.fromstring(feed_xml)
-    ns = {"atom": "http://www.w3.org/2005/Atom"}
     items = []
-    for entry in root.iter("item"):
-        items.append(
-            {
-                "title": _clean(entry.find("title")),
-                "url": _clean(entry.find("link")),
-                "summary": _clean(entry.find("description"))[:MAX_SUMMARY],
-                "published": _to_iso(_clean(entry.find("pubDate"))),
-            }
-        )
-    for entry in root.findall("atom:entry", ns):
-        link = entry.find("atom:link", ns)
-        url = link.get("href", "") if link is not None else ""
-        items.append(
-            {
-                "title": _clean(entry.find("atom:title", ns)),
-                "url": url,
-                "summary": _clean(entry.find("atom:summary", ns))[:MAX_SUMMARY],
-                "published": _to_iso(_clean(entry.find("atom:published", ns))),
-            }
-        )
+
+    if root.tag == 'rss' or root.tag.endswith('}rss'):
+        for item_elem in root.findall('.//item'):
+            title = _get_text(item_elem, 'title')
+            url = _get_text(item_elem, 'link')
+            summary = _get_text(item_elem, 'description') or _get_text(item_elem, 'content:encoded')
+            published = _get_text(item_elem, 'pubDate')
+            items.append({
+                'title': title,
+                'url': url,
+                'summary': _clean_summary(summary),
+                'published': _parse_date(published)
+            })
+    else:
+        ns = '{http://www.w3.org/2005/Atom}'
+        for entry in root.findall(f'.//{ns}entry'):
+            title = _get_text(entry, f'{ns}title')
+            url = ''
+            for link in entry.findall(f'{ns}link'):
+                if link.get('rel') in (None, 'alternate'):
+                    url = link.get('href', '')
+                    break
+            summary = _get_text(entry, f'{ns}summary') or _get_text(entry, f'{ns}content')
+            published = _get_text(entry, f'{ns}published') or _get_text(entry, f'{ns}updated')
+            items.append({
+                'title': title,
+                'url': url,
+                'summary': _clean_summary(summary),
+                'published': _parse_date(published)
+            })
     return items
 
 
-def _age_hours(item, now):
-    """Hours since the item was published, or None if unknown."""
-    if not item.get("published"):
-        return None
-    try:
-        published = datetime.fromisoformat(item["published"])
-    except ValueError:
-        return None
-    return (now - published).total_seconds() / 3600.0
+def _get_text(elem, tag: str) -> str:
+    child = elem.find(tag)
+    if child is not None and child.text:
+        return unescape(child.text.strip())
+    return ''
 
 
-def _similar(title_a, title_b):
-    """True when two titles are near-identical."""
-    words = lambda t: set(re.findall(r"[a-z0-9]+", t.lower()))
-    a, b = words(title_a), words(title_b)
-    if not a or not b:
-        return False
-    return len(a & b) / len(a | b) >= 0.8
+def _clean_summary(text: str) -> str:
+    """Remove HTML tags, unescape entities, normalize whitespace, limit to 1500 chars."""
+    if not text:
+        return ''
+    clean = re.sub(r'<[^>]+>', '', text)
+    clean = unescape(clean)
+    clean = ' '.join(clean.split())
+    return clean[:1500]
 
 
-def pick(items, now, kind, most):
-    """Keep items from the last 36 hours, deduped, newest first, capped."""
-    fresh = []
+def _parse_date(date_str: str) -> str:
+    """Parse date string to UTC ISO format, return '' on failure."""
+    if not date_str:
+        return ''
+    formats = [
+        '%a, %d %b %Y %H:%M:%S %z',
+        '%a, %d %b %Y %H:%M:%S %Z',
+        '%Y-%m-%dT%H:%M:%S%z',
+        '%Y-%m-%dT%H:%M:%SZ',
+        '%Y-%m-%dT%H:%M:%S.%f%z',
+        '%Y-%m-%dT%H:%M:%S.%fZ',
+    ]
+    for fmt in formats:
+        try:
+            dt = datetime.strptime(date_str.strip(), fmt)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc).isoformat()
+        except ValueError:
+            continue
+    return ''
+
+
+def pick(items: list[dict], now: datetime, kind: str, most: int) -> list[dict]:
+    """Keep items from last 36 hours, drop duplicates by url and near-identical title, return at most most, newest first."""
+    if not items:
+        return []
+
+    cutoff = now.timestamp() - 36 * 3600
+    recent = []
     for item in items:
-        age = _age_hours(item, now)
-        if age is None or age < 0 or age >= MAX_AGE_HOURS:
-            continue
-        fresh.append(item)
-    fresh.sort(key=lambda i: i["published"], reverse=True)
-    kept = []
-    for item in fresh:
-        if any(i["url"] == item["url"] for i in kept):
-            continue
-        if any(_similar(i["title"], item["title"]) for i in kept):
-            continue
-        # Cap summary at MAX_SUMMARY for safety
-        capped = {**item, "summary": item["summary"][:MAX_SUMMARY]}
-        kept.append(capped)
-    cap = min(most, KIND_CAPS.get(kind, most))
-    return kept[:cap]
+        pub = item.get('published', '')
+        if pub:
+            try:
+                dt = datetime.fromisoformat(pub.replace('Z', '+00:00'))
+                if dt.timestamp() >= cutoff:
+                    recent.append(item)
+            except ValueError:
+                pass
+
+    seen_urls = set()
+    deduped = []
+    for item in recent:
+        url = item.get('url', '')
+        if url and url not in seen_urls:
+            seen_urls.add(url)
+            deduped.append(item)
+        elif not url:
+            deduped.append(item)
+
+    seen_titles = set()
+    final = []
+    for item in deduped:
+        title_key = item.get('title', '').lower().strip()[:50]
+        if title_key and title_key not in seen_titles:
+            seen_titles.add(title_key)
+            final.append(item)
+        elif not title_key:
+            final.append(item)
+
+    final.sort(key=lambda x: x.get('published', ''), reverse=True)
+
+    if kind == 'news':
+        limit = min(most, 2)
+    elif kind == 'research':
+        limit = min(most, 1)
+    else:
+        limit = most
+
+    return final[:limit]
 
 
-def as_job(item, kind):
-    """Build a draft LinkedIn job from one item."""
-    if not item:
-        return None
-    digest = hashlib.sha256(item["url"].encode("utf-8")).hexdigest()[:10]
-    prompt = RESEARCH_PROMPT if kind == "research" else PROMPT
+def as_job(item: dict, kind: str) -> dict:
+    """Create a job dict for LinkedIn post generation."""
+    url = item.get('url', '')
+    url_hash = hashlib.sha256(url.encode()).hexdigest()[:10]
+    ref = f'growth:linkedin-{kind}:{url_hash}'
+
+    facts = {
+        'title': item.get('title', ''),
+        'url': url,
+        'summary': item.get('summary', '')
+    }
+
+    if kind == 'news':
+        prompt = (
+            "Write one LinkedIn post of 60 to 150 words in plain English, in your own words. "
+            "Do not copy any sentence longer than 8 words from the source. "
+            "Explain the item simply. Name the source with its URL at the end. "
+            "Add no fact that is not in the facts below. "
+            "Use no emoji, hashtags, or em dashes."
+        )
+    else:
+        prompt = (
+            "Write one LinkedIn post of 60 to 150 words in plain English, in your own words. "
+            "Do not copy any sentence longer than 8 words from the source. "
+            "Explain the research paper for a non-expert. Name the source with its URL at the end. "
+            "Add no fact that is not in the facts below. "
+            "Use no emoji, hashtags, or em dashes."
+        )
+
     return {
-        "ref": "growth:linkedin-%s:%s" % (kind, digest),
-        "title": item["title"],
-        "prompt": prompt,
-        "facts": {
-            "title": item["title"],
-            "url": item["url"],
-            "summary": item["summary"][:MAX_SUMMARY],
-        },
+        'ref': ref,
+        'title': item.get('title', ''),
+        'prompt': prompt,
+        'facts': facts
     }

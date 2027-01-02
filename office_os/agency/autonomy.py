@@ -137,6 +137,8 @@ def ideas(jobs: List[Dict[str, Any]], modules: List[str], tests: List[str]) -> L
                     key=lambda j: -float(j.get("finished_at") or 0))
     advice = {name: tip for name, _, tip in smart.CAUSES}
     for j in failed:
+        if j.get("stop"):  # the owner stopped it, so it isn't Office's to start again
+            continue
         k = _key(j)
         tail = str((j.get("partial") or {}).get("tail") or j.get("error") or "")
         c = smart.cause(tail)

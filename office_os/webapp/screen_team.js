@@ -2,8 +2,9 @@
 
 window.OfficeScreens = window.OfficeScreens || {};
 
-window.OfficeScreens.team = (data) => {
+window.OfficeScreens.team = (data, ui) => {
   const { team, worker } = data;
+  const changing = !!(ui && ui.goal);
   const isTeamView = worker === null || worker === undefined;
 
   // Helper to format seconds ago
@@ -35,6 +36,11 @@ window.OfficeScreens.team = (data) => {
   // Team view
   if (isTeamView) {
     const goal = team.goal || { number: "", now: 0, target: 0 };
+    const now = goal.now == null ? "no number yet" : goal.now, aim = goal.target == null ? "no goal set" : goal.target;
+    const change = ["form", { class: "goalform", act: "goal-save", ref: team.team },
+      ["label", { for: "goal-n" }, `Goal for today: ${goal.number}`],
+      ["input", { id: "goal-n", type: "number", max: 1000, value: goal.target == null ? "" : goal.target }],
+      ["div", { class: "row" }, ["button", { class: "btn go", type: "submit" }, "Save"], ["button", { class: "btn", type: "button", act: "goal-no" }, "Cancel"]]];
     const children = [
       ["button", { class: "back", act: "back", ref: "Mission control" }, "Mission control"],
       ["h1", {}, team.team],
@@ -44,10 +50,12 @@ window.OfficeScreens.team = (data) => {
       team.paused ? ["p", {}, "Paused"] : null,
       ["div", { class: "desks" }, ...team.workers.map(deskBtn)],
       ["h2", {}, "Today's goal"],
-      ["p", {}, `${goal.number} ${goal.now} of ${goal.target}`],
-      ["button", { class: "btn", act: "goal", ref: team.team }, "Change"],
+      ["p", {}, `${goal.number}: ${now}, goal ${aim}` + (goal.yours ? ", set by you" : "")],
+      goal.why ? ["p", { class: "s" }, goal.why] : null,
+      changing ? change : ["button", { class: "btn", act: "goal", ref: team.team }, "Change"],
       ["button", { class: "btn", act: team.paused ? "resume" : "pause", ref: `team:${team.team}` },
-        team.paused ? "Unfreeze team" : "Freeze team"]
+        team.paused ? "Unfreeze team" : "Freeze team"],
+      ["p", { class: "s" }, "A frozen team takes no new job. What is running now finishes."]
     ];
     return ["div", { class: "team" }, ...children.filter(Boolean)];
   }
@@ -68,7 +76,7 @@ window.OfficeScreens.team = (data) => {
       ["b", {}, w.title],
       ["p", {}, fmtBusy(w.seconds)],
       w.tests ? ["p", {}, `${w.tests.passed} passed, ${w.tests.failed} failed`] : null,
-      w.pr ? ["a", { class: "pr", act: "open", ref: w.pr.url }, `Draft PR ${w.pr.number}`] : null
+      w.pr ? ["a", { class: "pr", href: w.pr.url }, `Draft PR ${w.pr.number}`] : null
     );
   }
 
@@ -84,7 +92,7 @@ window.OfficeScreens.team = (data) => {
   if (w.busy) {
     children.push(
       ["div", { class: "tell" },
-        ["label", { for: "tell-text" }, "Note"],
+        ["label", { for: "tell-text" }, "Tell it something. It reads this before the next file it writes."],
         ["textarea", { id: "tell-text", maxlength: 1000 }, ""],
         ["button", { class: "btn go", act: "tell", ref: w.job }, "Send note"],
         ["button", { class: "btn", act: "lesson", ref: w.job }, "Save as a lesson"]
@@ -99,7 +107,8 @@ window.OfficeScreens.team = (data) => {
   // Worker pause/resume button
   children.push(
     ["button", { class: "btn", act: isPaused ? "resume" : "pause", ref: `worker:${w.name}` },
-      isPaused ? "Unfreeze" : "Freeze"]
+      isPaused ? "Unfreeze" : "Freeze"],
+    ["p", { class: "s" }, "A frozen worker takes no new job. What is running now finishes."]
   );
 
   return ["div", { class: "team" }, ...children.filter(Boolean)];

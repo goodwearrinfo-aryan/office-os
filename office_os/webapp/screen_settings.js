@@ -25,7 +25,7 @@ window.OfficeScreens.settings = (data, ui) => {
   const peopleList = ["ul", {class: "list"}];
   for (const p of people) {
     const isYou = p.person === you;
-    const li = ["li", {}, p.person, " "];
+    const li = ["li", {}, p.person + ", "];
     if (can && !isYou) {
       li.push(["select", {act: "role", ref: p.person, label: "Role"},
         opt("viewer", "Can look", p.role === "viewer"),

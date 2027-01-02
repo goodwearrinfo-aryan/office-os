@@ -187,3 +187,30 @@ def test_a_press_is_saved_after_the_answer_and_a_look_is_not(office):
 def test_the_install_file_is_fetched_with_the_owners_sign_in(office):
     page = call(office, "GET", "")[1].decode()
     assert '<link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">' in page
+
+
+def test_mission_control_shows_every_worker_once_with_its_job(office):
+    for title, who in (("Crew: tidy the board", "GLM Flash #1"), ("Write GST lines", "Nemotron #1")):
+        orchestra.add(office, "build", title, {"goal": "secret goal"}, "b:" + who)
+        orchestra.claim(office, who)
+    log = [{"ts": time.time(), "worker": "GLM Flash #1", "note": "GLM Flash #1: NIM answered 429 )", "job": 1},
+           {"ts": time.time(), "worker": "Night helper", "note": "looked round", "job": 0}]
+    orchestra._log_path(office).write_text("\n".join(json.dumps(a) for a in log) + "\n")
+    status, data, _ = call(office, "GET", "api/app/control")
+    assert status == 200 and "secret goal" not in json.dumps(data) and data["frozen"] is False
+    ids = [n["id"] for n in data["nodes"]]
+    assert len(ids) == len(set(ids)) and {"owner", "dost", "mac", "team:Product", "team:Helpers"} <= set(ids)
+    by = {n["id"]: n for n in data["nodes"]}
+    assert by["agent:GLM Flash #1"]["state"] == "working" and by["agent:GLM Flash #1"]["title"] == "Tidy the board"
+    assert "429" not in json.dumps(by["agent:GLM Flash #1"]["lines"]) and by["agent:Night helper"]["parent"] == "team:Helpers"
+    assert by["team:Quality"]["doing"].startswith("Today, pass rate (%): ")
+    assert call(office, "GET", "api/app/control", private=False)[0] == 401
+
+
+def test_one_broken_tool_leaves_the_others(office, monkeypatch):
+    from office_os.agency import space
+    monkeypatch.setattr(space, "lead_rows", lambda s: 1 / 0)
+    tools = {t["id"]: t for t in call(office, "GET", "api/app/tools")[1]["tools"]}
+    assert len(tools) == 8 and tools["leads"]["line"].startswith("Office couldn't read") and not tools["whatsapp"]["line"]
+    assert ["Customers", 0] in tools["whatsapp"]["rows"]
+    assert all(len(r) == len(t["columns"]) for t in tools.values() for r in t["rows"])

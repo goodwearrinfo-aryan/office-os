@@ -1,6 +1,6 @@
-"""Office words for small Indian businesses.
+"""Plain words for the Office app.
 
-Defines three pure functions that turn Office's machine lines into words its owner reads in the app.
+Three pure functions turn Office's machine lines into words its owner reads in the app.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ def title(text: str | None) -> str:
     if stripped.lower().startswith("crew:"):
         rest = stripped[5:].strip()
         if rest:
-            return rest.capitalize()
+            return rest[:1].upper() + rest[1:]
         else:
             return stripped
     return stripped

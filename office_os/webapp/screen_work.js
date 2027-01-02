@@ -74,6 +74,21 @@ window.OfficeScreens.work = (data, ui) => {
 
   const building = ["div", { class: "building" }, sign, floors, street];
 
+  const can = ui.can !== false;
+  const opened = (job, key) => {
+    const go = (act, words, kind) => ["button", { class: "btn" + (kind ? " " + kind : ""), act: act, ref: job.id }, words];
+    const row = {
+      working: [go("watch", "Watch its terminal", "go"), can ? go("stop-job", "Stop", "bad") : null],
+      waiting: [can ? go("first", "Start next", "go") : null],
+      failed: [can ? go("again", "Try again", "go") : null],
+      finished: [go("result", "Open the result", "go")]
+    }[key];
+    return ["div", { class: "jobrow" },
+      ["p", { class: "s" }, { working: job.worker ? job.worker + " is on it." : "Running now.", waiting: "Waits for a free worker.",
+        failed: job.why || "It didn't pass its tests.", finished: job.worker ? "Made by " + job.worker + "." : "Finished." }[key]],
+      ["div", { class: "row" }, ...row]];
+  };
+
   const jobGroups = [];
   const groupOrder = [
     { key: "working", title: "Working now" },
@@ -94,12 +109,14 @@ window.OfficeScreens.work = (data, ui) => {
             ["button", {
               class: "grow",
               act: "job",
-              ref: job.id
+              ref: job.id,
+              pressed: String(ui.job) === String(job.id)
             },
               ["b", {}, job.title],
               ["small", {}, job.why || job.worker],
               ["span", { class: "state" + (g.key === "failed" ? " bad" : "") }]
-            ]
+            ],
+            String(ui.job) === String(job.id) ? opened(job, g.key) : null
           ])
         ]
       );

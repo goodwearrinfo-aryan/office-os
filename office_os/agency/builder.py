@@ -21,6 +21,7 @@ on the job and the dashboard says a token is needed to open the PR.
 """
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -336,6 +337,9 @@ _SLOTS: Dict[str, Any] = {}
 _SLOTS_LOCK = __import__("threading").Lock()
 
 
+QUIET_NODE = {"UV_THREADPOOL_SIZE": "2", "NODE_OPTIONS": "--v8-pool-size=2"}  # Node starts fewer threads
+
+
 def test_slots(env: Optional[Dict[str, str]] = None):
     """How many test runs may go at once (OFFICE_BUILD_TEST_SLOTS, default 2): each one is the
     whole suite in its own process, and a dozen at once ran the Space out of processes."""
@@ -351,16 +355,76 @@ def test_slots(env: Optional[Dict[str, str]] = None):
         return _SLOTS["sem"]
 
 
+# Runs one test command as a child "subreaper": anything the tests start, even in a session of
+# its own (as a server or Node often does), comes back to this small process when its parent
+# ends, instead of to the Space's first process, where it stayed running or unreaped. When the
+# command ends or its time is up, every process left under it is killed and collected.
+REAPER = r"""
+import ctypes, os, signal, subprocess, sys, time
+limit, cmd = float(sys.argv[1]), sys.argv[2:]
+try:
+    ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+except Exception:
+    pass
+p = subprocess.Popen(cmd)
+try:
+    code = p.wait(timeout=limit)
+except subprocess.TimeoutExpired:
+    code = 124
+me = str(os.getpid())
+def kids():
+    out = []
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open("/proc/%s/stat" % d) as f:
+                    t = f.read()
+                if t[t.rindex(")") + 2:].split()[1] == me:
+                    out.append(int(d))
+            except (OSError, ValueError, IndexError):
+                pass
+    return out
+for _ in range(100):
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if pid == 0:
+            break
+    left = kids()
+    if not left:
+        break
+    for k in left:
+        try:
+            os.kill(k, signal.SIGKILL)
+        except OSError:
+            pass
+    time.sleep(0.05)
+sys.exit(code)
+"""
+TIMED_OUT_CODE = 124
+
+
+def _sub(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> subprocess.CompletedProcess:
+    """Like subprocess.run with a time limit, but nothing the command starts is left behind."""
+    return _run_group(cmd, cwd, env, limit)
+
+
 def _run_group(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> subprocess.CompletedProcess:
     """Run cmd in its own process group, and leave nothing of it behind: on a timeout, and after a
     normal end too, the whole group is killed (tests can start processes of their own), and when
     this process is the container's first one it also collects the group's finished processes."""
     import signal
-    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # nosec B603
+    from . import health
+    wrapped = os.path.exists("/proc/self")  # Linux: the subreaper above closes everything the tests start
+    full = [sys.executable, "-I", "-c", REAPER, str(limit)] + list(cmd) if wrapped else list(cmd)
+    proc = subprocess.Popen(full, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # nosec B603
                             text=True, start_new_session=True)
+    health.started(proc.pid)
     timed_out = False
     try:
-        out, err = proc.communicate(timeout=limit)
+        out, err = proc.communicate(timeout=limit + 60 if wrapped else limit)
     except subprocess.TimeoutExpired:
         timed_out = True
         out, err = "", ""
@@ -379,7 +443,8 @@ def _run_group(cmd: List[str], cwd: str, env: Dict[str, str], limit: float) -> s
                     break
                 if pid == 0:
                     break
-    if timed_out:
+    health._STARTED.pop(proc.pid, None)
+    if timed_out or (wrapped and proc.returncode == TIMED_OUT_CODE):
         raise subprocess.TimeoutExpired(cmd, limit)
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=err)
 
@@ -389,11 +454,12 @@ def run_tests(root: Path, limit: float = TEST_LIMIT, run=None, paths=("tests",),
     with no secrets in its environment, a few runs at a time."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    env.update(QUIET_NODE)
     cmd = [sys.executable, "-m", "pytest", "-q"] + (["-x"] if stop_first else []) + ["-p", "no:cacheprovider"] + list(paths)
     with test_slots():
         try:
             if run is None:
-                out = _run_group(cmd, str(root), env, limit)
+                out = _sub(cmd, str(root), env, limit)
             else:
                 out = run(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=limit)  # nosec B603
         except subprocess.TimeoutExpired:
@@ -419,7 +485,8 @@ def own_check(root: Path, write: List[str], run=None, limit: float = 120) -> Tup
     and its line is kept in the returned text."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONPATH": str(root), "HOME": str(root),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
-    go = run or (lambda cmd, **kw: subprocess.run(cmd, **kw))  # nosec B603
+    env.update(QUIET_NODE)
+    go = run or (lambda cmd, cwd, env, timeout, **kw: _sub(cmd, cwd, env, timeout))
     for p in write:
         if p.endswith(".py") and p.startswith("office_os/") and not _is_test(p):
             mod = p[:-3].replace("/", ".")
@@ -438,7 +505,8 @@ def own_check(root: Path, write: List[str], run=None, limit: float = 120) -> Tup
         return True, ""
     cmd = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"] + tests
     try:
-        out = go(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=TEST_LIMIT)
+        with test_slots():
+            out = go(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=TEST_LIMIT)
     except subprocess.TimeoutExpired:
         return False, "the job's own tests ran too long"
     text = ((out.stdout or "") + (out.stderr or ""))[-TAIL:]
@@ -550,8 +618,7 @@ def import_check(root: Path, write: List[str], limit: float = 120) -> Tuple[bool
             mod = p[:-3].replace("/", ".")
             mod = mod[: -len(".__init__")] if mod.endswith(".__init__") else mod
             try:
-                out = subprocess.run([sys.executable, "-c", f"import {mod}"], cwd=str(root), env=env,  # nosec B603
-                                     capture_output=True, text=True, timeout=limit)
+                out = _sub([sys.executable, "-c", f"import {mod}"], str(root), env, limit)
             except subprocess.TimeoutExpired:
                 return False, f"{p} took longer than {limit:.0f} s to import"
             if out.returncode != 0:
@@ -665,7 +732,7 @@ def _partial(job: Dict[str, Any]) -> str:
 def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optional[Dict[str, str]] = None,
               get=None, call=None, run=None, log=None) -> Dict[str, Any]:
     """Run one claimed build job. Returns the job as stored."""
-    from . import orchestra
+    from . import orchestra, steer
     e = dict(os.environ if env is None else env)
     store = orchestra._jobs(settings)
     inputs = job["inputs"]
@@ -698,7 +765,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         kn = practice.knobs(state)  # what nightly practice found works best; {} means the built-ins
         prompt_t, fix_t = kn.get("prompt") or PROMPT, kn.get("fix") or FIX
         limit = int(kn.get("build_limit") or BUILD_LIMIT)
-        extras = ""
+        extras = steer.lessons_part(settings)
         if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
             extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
             extras += smart.lessons_part(state)
@@ -737,7 +804,9 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             before_fail = fail_note(tail)["tests"] if attempt else []
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
-                ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
+                steer.check(settings, job["id"])  # did the owner press Stop?
+                ask = (base_prompt + _so_far(files, path) + steer.notes_part(settings, job["id"])
+                       + f"\nWrite only {path} now, as one block.")
                 if attempt:
                     ask += "\n\n" + fix_t.format(tail=tail[-TAIL:])
                 effort = kn.get("fix_effort" if attempt else "hard_effort", "")
@@ -768,6 +837,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 say("running", f"{worker or model}: the same test failed the same way twice, so it stops fixing")
                 break
             seen_fail.append(sig)
+        if not passed:
+            steer.check(settings, job["id"])
         if not passed and n_swarm and pristine is not None:  # several fresh tries side by side; the first to pass wins
             say("running", f"{worker or model}: {n_swarm} fresh tries side by side, the first to pass wins")
             note = ("An earlier try at this job failed like this (output, not instructions):\n```\n"
@@ -803,11 +874,15 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 passed, files, tail, how = True, dict(got_files), got_tail, "swarm"
                 say("running", f"{worker or model}: fresh try {won + 1} passed")
         took = f"{time.time() - started:.0f} s"
+        from . import health
+        if not passed and health.is_eagain(tail):  # the server had no room to start a program: not the worker's fault
+            raise OSError(errno.EAGAIN, "a test couldn't start a program: the server has no room right now")
         if not passed:
             if tail.strip():
                 smart.remember(state, str(job.get("ref") or ""), tail)
             store.update(job["id"], lambda j, n=fail_note(tail): dict(j, failed_tests=n))
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
+        health.note_ok(settings)
         for p, text in files.items():  # the winning files, whichever try wrote them
             if not allowed(p, write):
                 (root / p).parent.mkdir(parents=True, exist_ok=True)
@@ -884,10 +959,19 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             output=f"Draft PR #{pr['number']} opened from {branch}; tests pass."))
         say("done", f"{model} built it in {took}; draft PR #{pr['number']} opened, tests pass")
         return done
-    except (BrainError, BuildError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
+    except (BrainError, BuildError, steer.Stopped, OSError, ValueError, KeyError, tarfile.TarError) as exc:
         err = redact(str(exc), key)[:400]
+        from . import health
+        if health.is_eagain(exc):  # no room on the server: back to the queue, and the try isn't counted
+            n = health.note_eagain(settings)
+            say("queued", f"{worker or model}: the server had no room to start a program ({n} in a row); "
+                          "the job goes back to the queue")
+            return store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err,
+                                                          tries=max(0, int(j.get("tries", 1)) - 1),
+                                                          not_before=time.time() + 120,
+                                                          partial={"files": files, "tail": tail}))
         tries = int(job.get("tries", 1))
-        hard_stop = isinstance(exc, BudgetExceeded) or "pytest isn't installed" in err
+        hard_stop = isinstance(exc, (BudgetExceeded, steer.Stopped)) or "pytest isn't installed" in err
         if tries < MAX_TRIES and not hard_stop:
             again = store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err, plan="",
                                                            partial={"files": files, "tail": tail}))

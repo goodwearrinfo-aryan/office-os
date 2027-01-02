@@ -33,27 +33,28 @@ window.OfficeScreens.control = (data, ui) => {
   };
 
   const findNode = id => nodes.find(n => n.id === id);
+  const inside = n => n.id !== "team:Helpers" && (n.kind === "team" || (["lead", "worker"].includes(n.kind) && n.state !== "gone"));
   const getChildren = parentId => nodes.filter(n => n.parent === parentId);
 
-  const viewButtons = ["tree", "orbit", "list"].map(v => [
+  const viewButtons = ["div", { class: "fseg", role: "group", label: "Show as" }, ...["tree", "orbit", "list"].map(v => [
     "button",
-    { class: "btn", act: "view", ref: v, pressed: view === v },
+    { act: "view", ref: v, pressed: view === v },
     v.charAt(0).toUpperCase() + v.slice(1)
-  ]);
+  ])];
 
   const findInput = [
     "input",
-    { id: "ffind", act: "find", value: find, placeholder: "Find a worker", label: "Find a worker" }
+    { id: "ffind", type: "search", class: "ffind", act: "find", value: find, placeholder: "Find a worker", label: "Find a worker" }
   ];
 
   const freezeButton = frozen
-    ? ["button", { class: "btn", act: "unfreeze" }, "Unfreeze all"]
-    : ["button", { class: "btn", act: "freeze" }, "Freeze all"];
+    ? ["button", { class: "btn go ffr", act: "unfreeze" }, "Unfreeze all"]
+    : ["button", { class: "btn bad ffr", act: "freeze" }, "Freeze all"];
 
   const chip = (ref, label, count, pressed) => [
     "button",
-    { class: "btn", act: "only", ref, pressed },
-    label, ["b", {}, String(count)]
+    { act: "only", ref, pressed },
+    label, " ", ["b", {}, String(count)]
   ];
 
   const chips = [
@@ -69,9 +70,9 @@ window.OfficeScreens.control = (data, ui) => {
     zoom = [
       "div",
       { class: "fzoom" },
-      ["button", { class: "btn", act: "zoom", ref: "out", label: "Zoom out" }, "-"],
-      ["button", { class: "btn", act: "zoom", ref: "in", label: "Zoom in" }, "+"],
-      ["button", { class: "btn", act: "fit" }, "Fit"]
+      ["button", { act: "zoom", ref: "out", label: "Zoom out" }, "\u2212"],
+      ["button", { act: "zoom", ref: "in", label: "Zoom in" }, "+"],
+      ["button", { act: "fit" }, "Fit"]
     ];
   }
 
@@ -83,11 +84,12 @@ window.OfficeScreens.control = (data, ui) => {
         "div",
         { class: "fpanel" },
         ["h2", {}, node.name],
-        ["p", {}, node.doing || ""],
-        ["p", {}, node.title || ""],
-        ["p", {}, formatTime(node.seconds)],
-        ["button", { class: "btn", act: "open", ref: node.id }, "Open terminal"],
-        ["button", { class: "btn", act: "close" }, "Close"]
+        ["p", { class: "s" }, node.doing || (node.kind === "team" ? "" : stateWord(node.state)), node.state === "working" ? ", " + formatTime(node.seconds) : null],
+        node.title ? ["p", {}, node.title] : null,
+        ["div", { class: "row" },
+          node.job ? ["button", { class: "btn go", act: "open", ref: node.id }, "Open terminal"] : null,
+          inside(node) ? ["button", { class: "btn" + (node.job ? "" : " go"), act: "into", ref: node.id }, node.kind === "team" ? "Open the team" : "Notes and freeze"] : null,
+          ["button", { class: "btn", act: "close" }, "Close"]]
       ];
     }
   }
@@ -101,20 +103,19 @@ window.OfficeScreens.control = (data, ui) => {
 
     const teamSections = teams.map(team => {
       const agents = getChildren(team.id);
-      return [
-        "h2", {}, team.name,
+      return ["div", {}, ["h2", {}, team.name],
         ["ul", { class: "list" }, ...agents.map(agent => [
           "li", {},
           ["button", { class: "grow", act: "agent", ref: agent.id },
             ["b", {}, agent.name],
-            ["small", {}, agent.title || stateWord(agent.state)]
+            ["small", {}, agent.state === "working" ? agent.title : stateWord(agent.state)]
           ]
         ])]
       ];
     });
 
     const helperSection = helpers.length > 0
-      ? ["h2", {}, "Helpers", ["ul", { class: "list" }, ...helpers.map(h => [
+      ? ["div", {}, ["h2", {}, "Helpers"], ["ul", { class: "list" }, ...helpers.map(h => [
           "li", {},
           ["button", { class: "grow", act: "agent", ref: h.id },
             ["b", {}, h.name],
@@ -124,10 +125,10 @@ window.OfficeScreens.control = (data, ui) => {
       : null;
 
     const macSection = mac
-      ? ["h2", {}, mac.name + (mac.state === "not_connected" ? " Not connected" : "")]
+      ? ["h2", {}, mac.name, mac.state === "not_connected" ? ["small", { class: "s" }, " Not connected"] : null]
       : null;
 
-    listViewChildren = [...teamSections, helperSection, macSection].filter(Boolean);
+    listViewChildren = [["div", { class: "flist" }, ["div", { class: "col" }, ...teamSections, helperSection, macSection]]];
   }
 
   let footText = "";
@@ -153,7 +154,7 @@ window.OfficeScreens.control = (data, ui) => {
   return [
     "div",
     { class: "fui" },
-    ...viewButtons,
+    viewButtons,
     findInput,
     freezeButton,
     chips,

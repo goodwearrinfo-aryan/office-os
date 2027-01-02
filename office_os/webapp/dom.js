@@ -2,7 +2,7 @@
 // Turns a screen's tree ([tag, props, ...children]) into page elements. Words always go in as text, never as HTML.
 (function () {
   const SVG = "http://www.w3.org/2000/svg", SVG_TAGS = ["svg", "path", "circle", "rect", "g"];
-  const TAGS = ("a article b button dd div dl dt form h1 h2 h3 input label li ol option p pre progress section select small span " +
+  const TAGS = ("a article b button dd div dl dt form h1 h2 h3 i input label li ol option p pre progress section select small span " +
     "table tbody td textarea th thead time tr ul").split(" ").concat(SVG_TAGS);
   const PLAIN = "class id type max rows maxlength placeholder for name role viewBox d fill cx cy r x y width height".split(" ");
   const RENAMED = {act: "data-act", ref: "data-ref", label: "aria-label", pressed: "aria-pressed", checked: "aria-checked"};
@@ -38,8 +38,8 @@
   function patch(old, now) {
     if (old.nodeType !== now.nodeType || old.nodeName !== now.nodeName || old.id !== now.id) return old.replaceWith(now);
     if (old.nodeType === 3) { if (old.data !== now.data) old.data = now.data; return; }
-    if (now.hasAttribute("data-start") && old.getAttribute("data-start") !== now.getAttribute("data-start")) old.value = now.value;
-    for (const {name} of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
+    if (now.hasAttribute("data-start") && old.getAttribute("data-start") !== now.getAttribute("data-start") && old.value !== now.value) old.value = now.value;   // the same words again would move the cursor
+    for (const {name} of [...old.attributes]) if (!now.hasAttribute(name) && name !== "style") old.removeAttribute(name);
     for (const {name, value} of [...now.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     const a = [...old.childNodes], b = [...now.childNodes];
     b.forEach((kid, i) => a[i] ? patch(a[i], kid) : old.append(kid));

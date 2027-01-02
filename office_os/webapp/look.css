@@ -75,7 +75,7 @@ label { font-size: 15px; color: var(--mute); margin: 0; }
 .sign b { font-size: 26px; line-height: 1; font-weight: 750; font-stretch: 118%; }
 .sign span { font-size: 15px; }
 .floors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; padding: 8px 12px 16px; }
-.win { display: grid; gap: 4px; align-content: start; text-align: center; font-size: 14px; line-height: 1.15; color: var(--on-brand); }
+.win { display: grid; gap: 4px; align-content: end; text-align: center; font-size: 14px; line-height: 1.15; color: var(--on-brand); }
 .glass { display: block; border-radius: 4px 4px 0 0; overflow: hidden; border: 3px solid var(--on-brand); border-bottom-width: 6px; background: var(--deep); }
 .glass svg { width: 100%; height: auto; }
 .win[aria-pressed="true"] { font-weight: 700; }
@@ -87,9 +87,13 @@ label { font-size: 15px; color: var(--mute); margin: 0; }
 .door::after { content: ""; position: absolute; left: 50%; top: 34px; width: 18px; height: 5px; margin-left: -9px; background: var(--deep); border-radius: 3px; }
 
 /* chat */
-.chat { max-width: 780px; margin: 0 auto; min-height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; }
-.log { display: grid; gap: 12px; align-content: end; }
-.me { justify-self: end; background: var(--brand); color: var(--on-brand); border-radius: 18px 18px 4px 18px; padding: 9px 15px; max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the messages scroll and the box stays in view; the first message pushes the rest down to the box */
+#chat:not([hidden]) { height: 100%; }
+.chat { max-width: 780px; height: 100%; margin: 0 auto; display: grid; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; gap: 12px; }
+.log { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; }
+.log > * { flex: none; }
+.log > :first-child { margin-top: auto; }
+.me { align-self: flex-end; background: var(--brand); color: var(--on-brand); border-radius: 18px 18px 4px 18px; padding: 9px 15px; max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dost { max-width: 94%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dost > b { display: block; color: var(--link); font-weight: 650; font-size: 15px; }
 .chat > a { display: block; padding: 12px 15px; border-radius: 14px; background: var(--lit); color: var(--on-lit); font-weight: 600; text-decoration: none; }
@@ -143,7 +147,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .tgrid { display: grid; gap: 14px; }
 .terms { display: grid; gap: 14px; max-width: 1180px; margin: 0 auto; }
 .term-head { width: 100%; display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 8px 12px; background: #1b2540; font-size: 15px; }
-.term-name { font-weight: 650; } .term-title { flex: 1 1 140px; color: #b9c4e4; } .term-state { color: #92b2ff; font-weight: 600; }
+.term-name { font-weight: 650; } .term-title { flex: 1 1 100%; order: 1; color: #b9c4e4; } .term-state { margin-left: auto; color: #92b2ff; font-weight: 600; }
 .term > :not(.term-head) { margin: 0 12px; }
 .term .out { font: 400 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-width: calc(100% - 24px); }
 .term .missed { color: #ffd23f; font-size: 15px; } .term .cut, .term .restarted { color: #a4abc0; font-size: 15px; }
@@ -162,7 +166,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   #nav { grid-area: nav; position: static; height: auto; border: 0; padding: 8px 12px; gap: 2px; background: var(--brand); }
   #nav a { flex: none; color: var(--on-brand); justify-content: flex-start; padding: 0 12px; min-height: 46px; gap: 12px; font-size: 17px; }
   #nav a #waiting { position: static; margin-left: auto; }
-  #nav a:hover { background: var(--deep); }
+  #nav a:hover { background: var(--deep); color: var(--on-brand); }
   #nav a[aria-current="page"] { background: #fff; color: #2138d6; }
   #work .col { max-width: 1000px; }
   .floors { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 14px; padding: 12px 18px 22px; }

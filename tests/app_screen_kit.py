@@ -29,6 +29,8 @@ const has = (t, c) => find(t, n => (" " + (n[1].class || "") + " ").includes(" "
 function sound(t) {
   check(isTree(t), "a screen returns [tag, props, ...children]");
   const ids = {};
+  const lost = c => { if (!Array.isArray(c)) return; check(isTree(c) || !/^(a|b|button|div|h[123]|i|li|p|small|span|svg|ul)$/.test(c[0]), "a " + c[0] + " without its {} props"); (isTree(c) ? c.slice(2) : c).forEach(lost); };
+  lost(t);
   for (const n of all(t)) {
     check(/^[a-z][a-z0-9]*$/.test(n[0]) && !["script", "style", "iframe", "object", "embed"].includes(n[0]), "tag " + n[0]);
     for (const k of Object.keys(n[1])) check(OK.includes(k), "prop " + k + " on " + n[0]);

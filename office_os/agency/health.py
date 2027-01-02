@@ -27,6 +27,7 @@ FEWER_FOR = 600     # seconds of fewer workers after a tight reading
 FILE = "health.json"
 
 _STARTED: Dict[int, float] = {}  # process groups Office's test runs started: pgid -> when
+_UP_SINCE = time.time()  # this process's start: no self-restart sooner than RESTART_GAP after it
 
 
 def started(pgid: int) -> None:
@@ -104,7 +105,7 @@ def is_eagain(exc_or_text: Any) -> bool:
     if isinstance(exc_or_text, OSError):
         return exc_or_text.errno == errno.EAGAIN
     t = str(exc_or_text or "")
-    return "[Errno 11]" in t or "Resource temporarily unavailable" in t
+    return "[Errno 11]" in t or "Resource temporarily unavailable" in t or "can't start new thread" in t
 
 
 def close_leftovers(kill: Callable[[int, int], None] = os.killpg, older_than: float = 5.0,
@@ -153,8 +154,16 @@ def note_eagain(settings, now: Optional[float] = None) -> int:
     return d["eagain_in_a_row"]
 
 
+def fresh_start(settings) -> None:
+    """A new server has room: a count carried over in a restored copy of the state starts again."""
+    d = load(settings)
+    if d.get("eagain_in_a_row") or d.get("full_ticks"):
+        d["eagain_in_a_row"], d["full_ticks"] = 0, 0
+        _save(settings, d)
+
+
 def note_ok(settings) -> None:
-    """A build ran its programs: the count of failures in a row starts again."""
+    """A build's tests could start their programs, passed or failed: the count in a row starts again."""
     d = load(settings)
     if d.get("eagain_in_a_row"):
         d["eagain_in_a_row"] = 0
@@ -190,7 +199,8 @@ def _when(ts: float) -> str:
 
 
 def tick(settings, env: Dict[str, str], save: Callable[[], Any] = lambda: None, read=None,
-         restart=None, kill=os.killpg, now: Optional[float] = None) -> Dict[str, Any]:
+         restart=None, kill=os.killpg, now: Optional[float] = None,
+         up_since: Optional[float] = None) -> Dict[str, Any]:
     """One look before each round: close leftovers and take fewer jobs when it's tight, and
     restart once (at most every few hours) when that didn't help. Returns what it did."""
     now = time.time() if now is None else now
@@ -205,19 +215,27 @@ def tick(settings, env: Dict[str, str], save: Callable[[], Any] = lambda: None, 
     full_for = int(d.get("full_ticks") or 0) + 1 if s >= FULL else 0
     d["full_ticks"] = full_for
     stuck = int(d.get("eagain_in_a_row") or 0) >= EAGAIN_RESTART
-    if (full_for >= 3 or stuck) and now - float(d.get("restart_at") or 0) >= RESTART_GAP:
+    up = now - (_UP_SINCE if up_since is None else up_since)
+    d["reading"] = {"share": round(s, 3), "tasks": r.get("tasks"), "task_cap": r.get("task_cap"),
+                    "zombies": r.get("zombies"), "at": now}
+    if (full_for >= 3 or stuck) and now - float(d.get("restart_at") or 0) >= RESTART_GAP and up >= RESTART_GAP:
+        # written down first, so the copy that the save sends away (and a wiped disk brings back)
+        # already says a restart happened and counts nothing in a row: it can't restart again
+        d["restart_at"], d["full_ticks"], d["eagain_in_a_row"] = now, 0, 0
+        did.append("it saved its state and restarted itself")
+        d["last"] = f"{_when(now)}: {'; '.join(did)}."
+        _save(settings, d)
         try:
             save()
         except Exception:  # nosec B110: the restart goes ahead; the last save stands
             pass
-        d["restart_at"], d["full_ticks"], d["eagain_in_a_row"] = now, 0, 0
-        ok = (restart or (lambda: restart_space(env)))()
-        did.append("it saved its state and restarted itself" if ok else
-                   "it saved its state; the restart through Hugging Face didn't go through")
+        if not (restart or (lambda: restart_space(env)))():
+            did[-1] = "it saved its state; the restart through Hugging Face didn't go through"
+            d["last"] = f"{_when(now)}: {'; '.join(did)}."
+            _save(settings, d)
+        return {"share": s, "did": did}
     if did:
         d["last"] = f"{_when(now)}: {'; '.join(did)}."
-    d["reading"] = {"share": round(s, 3), "tasks": r.get("tasks"), "task_cap": r.get("task_cap"),
-                    "zombies": r.get("zombies"), "at": now}
     _save(settings, d)
     return {"share": s, "did": did}
 

@@ -875,6 +875,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 say("running", f"{worker or model}: fresh try {won + 1} passed")
         took = f"{time.time() - started:.0f} s"
         from . import health
+        if tail and not health.is_eagain(tail):  # the tests could start their programs, passed or failed
+            health.note_ok(settings)
         if not passed and health.is_eagain(tail):  # the server had no room to start a program: not the worker's fault
             raise OSError(errno.EAGAIN, "a test couldn't start a program: the server has no room right now")
         if not passed:
@@ -882,7 +884,6 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 smart.remember(state, str(job.get("ref") or ""), tail)
             store.update(job["id"], lambda j, n=fail_note(tail): dict(j, failed_tests=n))
             raise BuildError(f"the tests still fail: {tail.strip().splitlines()[-1] if tail.strip() else 'no output'}")
-        health.note_ok(settings)
         for p, text in files.items():  # the winning files, whichever try wrote them
             if not allowed(p, write):
                 (root / p).parent.mkdir(parents=True, exist_ok=True)

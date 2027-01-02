@@ -257,6 +257,8 @@ class Loop:
         if self.thread and self.thread.is_alive():
             return False
         # a fresh process has no live workers: anything still marked running was cut off by a restart
+        from . import health
+        health.fresh_start(self.s)  # a fresh server has room: no count of full moments carries over
         back = reap(self.s, stale_after=0, restart=True)
         if back:
             orchestra.log(self.s, {"kind": "crew"}, "queued",

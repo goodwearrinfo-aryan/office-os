@@ -104,14 +104,14 @@ def test_a_full_server_saves_and_restarts_once_then_waits_hours(office):
     now = 1_000_000.0
     for i in range(3):
         health.tick(office, {}, read=_read(97), save=lambda: saved.append(1),
-                    restart=lambda: restarts.append(1) or True, kill=lambda *a: None, now=now + i)
+                    restart=lambda: restarts.append(1) or True, kill=lambda *a: None, now=now + i, up_since=0)
     assert saved == [1] and restarts == [1] and "restarted itself" in health.line(office)
     for i in range(6):
         health.tick(office, {}, read=_read(97), restart=lambda: restarts.append(1) or True,
-                    kill=lambda *a: None, now=now + 10 + i)
+                    kill=lambda *a: None, now=now + 10 + i, up_since=0)
     assert restarts == [1]  # not again within the gap
     health.tick(office, {}, read=_read(97), restart=lambda: restarts.append(1) or True,
-                kill=lambda *a: None, now=now + health.RESTART_GAP + 100)
+                kill=lambda *a: None, now=now + health.RESTART_GAP + 100, up_since=0)
     assert restarts == [1, 1]
 
 
@@ -119,7 +119,7 @@ def test_three_builds_in_a_row_with_no_room_lead_to_one_restart(office):
     restarts = []
     for _ in range(3):
         health.note_eagain(office)
-    health.tick(office, {}, read=_read(10), restart=lambda: restarts.append(1) or True, now=2_000_000.0)
+    health.tick(office, {}, read=_read(10), restart=lambda: restarts.append(1) or True, now=2_000_000.0, up_since=0)
     assert restarts == [1] and health.load(office)["eagain_in_a_row"] == 0
     health.note_eagain(office)
     health.note_ok(office)
@@ -152,3 +152,37 @@ def test_readings_count_processes_threads_and_limits(tmp_path):
     assert health.share(r) == pytest.approx(0.9)
     assert health.is_eagain(OSError(11, "x")) and health.is_eagain("[Errno 11] Resource temporarily unavailable")
     assert not health.is_eagain("assert 1 == 2")
+
+
+def test_a_restored_copy_of_the_state_never_restarts_the_space_again(office, tmp_path):
+    import shutil
+    from office_os.agency.store import agency_root
+    root, saved = Path(agency_root(office)), tmp_path / "dataset"
+    restarts = []
+    for _ in range(3):
+        health.note_eagain(office)
+    save = lambda: shutil.copytree(root, saved, dirs_exist_ok=True)  # what the Space's save does
+    health.tick(office, {}, read=_read(10), save=save, restart=lambda: restarts.append(1) or True,
+                now=3_000_000.0, up_since=0)
+    assert restarts == [1]
+    for start in range(1, 5):  # the disk is wiped on each restart and the saved copy comes back
+        shutil.rmtree(root)
+        shutil.copytree(saved, root)
+        health.tick(office, {}, read=_read(10), save=save, restart=lambda: restarts.append(1) or True,
+                    now=3_000_000.0 + start * 60, up_since=3_000_000.0 + start * 60 - 30)
+    assert restarts == [1]
+
+
+def test_no_self_restart_while_this_process_is_young_whatever_the_file_says(office):
+    restarts = []
+    for _ in range(5):
+        health.note_eagain(office)
+    health.tick(office, {}, read=_read(99), restart=lambda: restarts.append(1) or True, now=4_000_000.0,
+                up_since=4_000_000.0 - 60)
+    assert restarts == [] and health.fewer(office, now=4_000_000.0)
+    health.fresh_start(office)
+    assert health.load(office)["eagain_in_a_row"] == 0
+
+
+def test_a_thread_pool_that_cant_start_a_thread_counts_as_no_room():
+    assert health.is_eagain("RuntimeError: can't start new thread")

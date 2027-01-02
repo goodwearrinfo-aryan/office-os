@@ -1,63 +1,51 @@
-# First issues
+Ten small tasks to try first.
 
-Ten small jobs, each one an evening's work for someone new to Basic Office.
-
-## Add another sample story chosen with --story
-
-**What:** A second sample board, for example a small shop, chosen with a `--story` flag.
+## Add a sample story chosen with --story
+**What:** Add a second sample board and a `--story` flag to pick it.
 **Where:** `office_os/basic/__main__.py`
-**Done when:** `python3 -m office_os.basic --story shop` shows the new sample board.
+**Done when:** `python3 -m office_os.basic --story two` shows a different board.
 
 ## Show a sound-free notice in the tab title when an agent needs you
+**What:** Change the document title to include "(needs you)" when any agent has state waiting.
+**Where:** `office_os/basic/static/app.js`
+**Done when:** Open the page with a waiting agent and see the title change.
 
-**What:** When any agent is `waiting`, put a short mark at the start of the page title.
-**Where:** `office_os/basic/page.py`
-**Done when:** With a waiting agent, the browser tab title starts with the mark; with none, it does not.
+## Add a filter by group
+**What:** Add a dropdown to show only cards from one group.
+**Where:** `office_os/basic/static/app.js`
+**Done when:** Select a group and only its agents appear.
 
-## Filter the board by group
+## Enable keyboard moves between cards
+**What:** Arrow keys move focus between agent cards; Enter opens the card.
+**Where:** `office_os/basic/static/app.js`
+**Done when:** Tab to a card, press arrows, press Enter, card opens.
 
-**What:** A small control that shows only the agents of one group, or all groups.
-**Where:** `office_os/basic/page.py`
-**Done when:** Choosing one group hides agents in other groups, and choosing all shows everyone again.
-
-## Move between cards with the keyboard
-
-**What:** Arrow keys move the highlight from one agent card to the next.
-**Where:** `office_os/basic/page.py`
-**Done when:** Pressing the arrow keys moves the highlight, and no mouse is needed.
-
-## Check that Basic Office starts on Windows
-
-**What:** A note, and a fix if needed, so the start command works on Windows too.
+## Add a check that it starts on Windows
+**What:** Add a CI step or script that runs the module on Windows.
 **Where:** `office_os/basic/__main__.py`
-**Done when:** A note in the README gives the Windows command and it has been run once on Windows.
+**Done when:** `python3 -m office_os.basic --help` exits zero on Windows.
 
-## Say something friendlier when Python is too old
-
-**What:** If Python is older than 3.9, print one plain sentence instead of a traceback.
+## Show a friendlier message when Python is too old
+**What:** Print a clear error and exit if Python version is below 3.9.
 **Where:** `office_os/basic/__main__.py`
-**Done when:** Running with an old Python prints the plain sentence and stops cleanly.
+**Done when:** Run with Python 3.8 and see the message.
 
 ## Translate the page's few words
-
-**What:** Put the page's short words in one place so they can be translated later.
-**Where:** `office_os/basic/page.py`
-**Done when:** Every word shown on the page comes from that one place, and the page looks the same as before.
+**What:** Add a `--lang` flag with a tiny dictionary for one more language.
+**Where:** `office_os/basic/__main__.py`
+**Done when:** `python3 -m office_os.basic --lang hi` shows Hindi words.
 
 ## Add a note for one more agent tool
-
-**What:** A short note in the guide for one more common agent tool, next to the ones already there.
-**Where:** `office_os/basic/README.md`
-**Done when:** The guide shows the command for the new tool and it matches the pattern of the others.
+**What:** Document the `ask` tool in the page's help section.
+**Where:** `office_os/basic/templates/index.html`
+**Done when:** Open the page and see the ask tool described.
 
 ## Add a high-contrast look
-
-**What:** A second set of colours with strong contrast, chosen by a flag.
-**Where:** `office_os/basic/styles.py`
-**Done when:** `python3 -m office_os.basic --contrast` shows the high-contrast colours.
+**What:** Add a high-contrast CSS theme and a toggle to switch it.
+**Where:** `office_os/basic/static/style.css`
+**Done when:** Click the toggle and colours meet WCAG AA.
 
 ## Remember the chosen look
-
-**What:** Save the chosen look in a small file inside the program's own folder and use it next time.
-**Where:** `office_os/basic/settings.py`
-**Done when:** Choosing a look, closing the program and starting again shows the same look.
+**What:** Store the theme choice in localStorage and restore it on load.
+**Where:** `office_os/basic/static/app.js`
+**Done when:** Reload the page and the theme stays the same.

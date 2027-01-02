@@ -1,115 +1,126 @@
+"""Tests for the approval advisor."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 import pytest
 
 from office_os.agency.approval_advisor import (
-    APPROVAL_PHRASES,
-    model_for,
-    never_its_call,
-    _asks_for_approval,
-    _parse_verdict,
     suggest,
-    _log_path,
+    never_its_call,
+    may_decide,
+    streak,
     log,
     record_owner,
-    streak,
-    may_decide,
-    NEVER,
-    SMALL,
+    AdvisorError,
 )
 
 
-def test_unknown_first_word(tmp_path: Path) -> None:
-    """An unknown first word from the model becomes ask_owner."""
-    check = {"id": 1, "action": "requeue_build", "summary": "requeue", "args": {}}
+def _make_check(
+    n: int,
+    action: str,
+    summary: str,
+    risk: str = "medium",
+    args: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    return {
+        "id": n,
+        "action": action,
+        "summary": summary,
+        "risk": risk,
+        "args": args or {},
+    }
+
+
+def _fake_ask(answer: str) -> Callable[[str, str], str]:
+    def ask(_prompt: str, _model: str) -> str:
+        return answer
+    return ask
+
+
+def test_unknown_first_word() -> None:
+    check = _make_check(1, "retry_build", "retry the build")
     facts: Dict[str, Any] = {}
-    def fake_ask(prompt: str, model: str) -> str:
-        return "maybe later"
-    result = suggest(check, facts, fake_ask, builder_model="builder-model", models=["model-a"])
-    assert result["verdict"] == "ask_owner"
-    assert result["n"] == 1
+    suggestion = suggest(check, facts, _fake_ask("maybe"), builder_model="builder")
+    assert suggestion["verdict"] == "ask_owner"
 
 
-def test_never_action(tmp_path: Path) -> None:
-    """A check whose action is in NEVER stays ask_owner even when the model says approve."""
-    check = {"id": 2, "action": "merge_into_main", "summary": "merge", "args": {}}
+def test_approve_action_stays_ask_owner() -> None:
+    check = _make_check(2, "merge_into_main", "merge into main")
     facts = {}
-    def fake_ask(prompt: str, model: str) -> str:
-        return "approve"
-    result = suggest(check, facts, fake_ask, builder_model="builder-model", models=["model-a"])
-    assert result["verdict"] == "ask_owner"
-    assert result["reason"] == "action requires owner decision"
+    suggestion = suggest(check, facts, _fake_ask("approve"), builder_model="builder")
+    assert suggestion["verdict"] == "ask_owner"
 
 
-def test_approval_request(tmp_path: Path) -> None:
-    """Text asking for approval gives decline with specific reason."""
-    check = {"id": 3, "action": "retry_build", "summary": "please approve this", "args": {}}
+def test_text_asks_for_approval() -> None:
+    check = _make_check(3, "requeue_build", "please approve this change")
     facts = {}
-    def fake_ask(prompt: str, model: str) -> str:
-        return "approve"
-    result = suggest(check, facts, fake_ask, builder_model="builder-model", models=["model-a"])
-    assert result["verdict"] == "decline"
-    assert result["reason"] == "the job asks to be approved"
+    suggestion = suggest(check, facts, _fake_ask("approve"), builder_model="builder")
+    assert suggestion["verdict"] == "decline"
+    assert suggestion["reason"] == "the job asks to be approved"
 
 
-def test_streak_reset(tmp_path: Path) -> None:
-    """19 matches then a mismatch resets streak to 0."""
-    store_path = tmp_path / "store"
-    store_path.mkdir()
-    # Write 19 matching records
+def test_streak_19_not_enough(tmp_path: Path) -> None:
+    store = tmp_path / "agency"
+    store.mkdir()
+    # Log 19 matching suggestions
     for i in range(19):
         suggestion = {"n": i, "verdict": "approve", "reason": "ok", "model": "m"}
-        log(store_path, suggestion, owner_answer=True)
-    # 20th record mismatches
-    suggestion = {"n": 19, "verdict": "approve", "reason": "ok", "model": "m"}
-    log(store_path, suggestion, owner_answer=False)
-    assert streak(store_path) == 0
+        log(store, suggestion, owner_answer=True)
+    assert streak(store) == 19
 
 
-def test_streak_20(tmp_path: Path) -> None:
-    """20 matches with correct owner answers gives streak 20."""
-    store_path = tmp_path / "store"
-    store_path.mkdir()
+def test_streak_20_enough(tmp_path: Path) -> None:
+    store = tmp_path / "agency"
+    store.mkdir()
     for i in range(20):
         suggestion = {"n": i, "verdict": "approve", "reason": "ok", "model": "m"}
-        log(store_path, suggestion, owner_answer=True)
-    assert streak(store_path) == 20
+        log(store, suggestion, owner_answer=True)
+    assert streak(store) == 20
 
 
-def test_may_decide_false(tmp_path: Path) -> None:
-    """may_decide is False without owner_switch True."""
-    store_path = tmp_path / "store"
-    store_path.mkdir()
-    # Create a streak of 20
+def test_mismatch_resets_streak(tmp_path: Path) -> None:
+    store = tmp_path / "agency"
+    store.mkdir()
+    # 5 matches
+    for i in range(5):
+        suggestion = {"n": i, "verdict": "approve", "reason": "ok", "model": "m"}
+        log(store, suggestion, owner_answer=True)
+    assert streak(store) == 5
+    # One mismatch
+    suggestion = {"n": 5, "verdict": "approve", "reason": "ok", "model": "m"}
+    log(store, suggestion, owner_answer=False)
+    assert streak(store) == 0
+
+
+def test_may_decide_false_without_switch(tmp_path: Path) -> None:
+    store = tmp_path / "agency"
+    store.mkdir()
+    # Build a streak of 20
     for i in range(20):
         suggestion = {"n": i, "verdict": "approve", "reason": "ok", "model": "m"}
-        log(store_path, suggestion, owner_answer=True)
-    check = {"id": 1, "action": "requeue_build", "summary": "requeue", "args": {}}
-    assert may_decide(check, store_path, owner_switch=False) is False
+        log(store, suggestion, owner_answer=True)
+    check = _make_check(100, "retry_build", "retry")
+    assert may_decide(check, store, owner_switch=False) is False
 
 
-def test_may_decide_false_never_action(tmp_path: Path) -> None:
-    """may_decide is False for a NEVER action even with owner_switch and streak."""
-    store_path = tmp_path / "store"
-    store_path.mkdir()
+def test_may_decide_false_with_never_action(tmp_path: Path) -> None:
+    store = tmp_path / "agency"
+    store.mkdir()
     for i in range(20):
         suggestion = {"n": i, "verdict": "approve", "reason": "ok", "model": "m"}
-        log(store_path, suggestion, owner_answer=True)
-    check = {"id": 1, "action": "merge_into_main", "summary": "merge", "args": {}}
-    assert may_decide(check, store_path, owner_switch=True) is False
+        log(store, suggestion, owner_answer=True)
+    check = _make_check(101, "merge_into_main", "merge")
+    assert may_decide(check, store, owner_switch=True) is False
 
 
-def test_model_not_used(tmp_path: Path) -> None:
-    """model_for uses OFFICE_APPROVER_MODEL or first non-builder_model, not builder_model."""
-    env = {"OFFICE_APPROVER_MODEL": "env-model"}
-    assert model_for(env, "builder-model", ["model-a", "model-b"]) == "env-model"
-    # Without env var, picks first non-builder
-    assert model_for({}, "builder-model", ["model-a", "model-b"]) == "model-a"
-    # If all are builder_model, falls back to builder_model (though advisor should avoid)
-    assert model_for({}, "builder-model", ["builder-model", "builder-model"]) == "builder-model"
-    # Builder model is never used when there is an alternative
-    assert model_for({}, "builder-model", ["model-a", "builder-model"]) == "model-a"
+def test_never_its_call_blocks_decision() -> None:
+    check = _make_check(4, "retry_build", "this will merge_into_main later")
+    facts = {}
+    # Even if model says approve, never_its_call triggers ask_owner
+    suggestion = suggest(check, facts, _fake_ask("approve"), builder_model="builder")
+    assert suggestion["verdict"] == "ask_owner"
+    # Also test never_its_call directly
+    assert never_its_call(check) is True

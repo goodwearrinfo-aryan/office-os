@@ -1,16 +1,44 @@
 """Owner mind: recall past decisions, build a brief, suggest a next step, and sanitise text for public use."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .store import Store, agency_root
+from .decisions import entries, record
+from .store import agency_root
 
 
-def _decisions_store(settings) -> Store:
-    """Return the Store that holds owner decisions."""
-    return Store(agency_root(settings), "decisions")
+class _DecisionStore:
+    """Adapter that presents decisions.jsonl entries in the shape the old Store returned."""
+
+    def __init__(self, settings) -> None:
+        self._settings = settings
+
+    def all(self) -> List[Dict[str, Any]]:
+        raw = entries(self._settings)
+        transformed = []
+        for d in raw:
+            transformed.append({
+                "id": d["id"],
+                "title": d["job"],
+                "kind": d["kind"],
+                "choice": d["choice"],
+            })
+        return transformed
+
+    def add(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        """Add a decision via decisions.record, mapping title->job."""
+        kind = item.get("kind", "")
+        title = item.get("title", "")
+        choice = item.get("choice", "")
+        reason = item.get("reason", "")
+        # decisions.record expects kind, choice, reason, job
+        return record(self._settings, kind=kind, choice=choice, reason=reason, job=title)
+
+
+def _decisions_store(settings) -> _DecisionStore:
+    """Return an object with an .all() method that yields decisions in the legacy format."""
+    return _DecisionStore(settings)
 
 
 def _guide_path(settings) -> Path:
@@ -104,3 +132,29 @@ def public_safe(text: Any) -> str:
             continue
         kept.append(line)
     return "\n".join(kept)
+
+
+def read_decisions(settings) -> List[Dict[str, Any]]:
+    """Read all decisions from decisions.jsonl via decisions.entries.
+
+    Returns empty list if file is missing or unreadable.
+    """
+    try:
+        return entries(settings)
+    except Exception:
+        return []
+
+
+def get_decision_by_id(settings, decision_id: str) -> Optional[Dict[str, Any]]:
+    """Find a single decision by its id.
+
+    Returns None if not found or on any read error.
+    """
+    try:
+        all_decisions = entries(settings)
+        for d in all_decisions:
+            if str(d.get("id")) == str(decision_id):
+                return d
+        return None
+    except Exception:
+        return None

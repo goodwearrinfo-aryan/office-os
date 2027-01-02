@@ -1,103 +1,170 @@
-"""Job schedule: keep a list of schedules and fire them when due.
-
-Schedules are stored in store.agency_root(settings)/job_schedule.json.
-due returns schedules due since last run and marks them run.
-queue_due calls add_job once per due schedule.
-remove deletes a schedule.
-listing shows all schedules.
-"""
 from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
-from pathlib import Path
+import re
+import time
+from datetime import datetime, timezone, timedelta
 from typing import Any, Callable, Dict, List, Optional
 
-from .store import agency_root
+from .store import Store, agency_root
 from .triggers import parse_schedule, next_time
 
 
-def _schedule_path(settings) -> Path:
-    root = agency_root(settings)
-    root.mkdir(parents=True, exist_ok=True)
-    return root / "job_schedule.json"
+class JobScheduleError(RuntimeError):
+    pass
 
 
-def _load(path: Path) -> List[Dict[str, Any]]:
-    if not path.exists():
-        return []
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return data if isinstance(data, list) else []
+def _store(settings) -> Store:
+    return Store(agency_root(settings), "job_schedule")
 
 
-def _save(path: Path, data: List[Dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f)
+def _tz(env: Optional[Dict[str, str]] = None) -> timezone:
+    raw = (os.environ if env is None else env).get("OFFICE_TZ_OFFSET", "+05:30").strip()
+    m = re.match(r"^([+-])(\d{1,2}):?(\d{2})$", raw)
+    if not m:
+        return timezone(timedelta(hours=5, minutes=30))
+    mins = int(m.group(2)) * 60 + int(m.group(3))
+    return timezone(timedelta(minutes=mins if m.group(1) == "+" else -mins))
 
 
-def add(settings, name: str, when: str, kind: str, title: str, inputs: Dict[str, Any]) -> None:
-    """Add a schedule to the store."""
-    path = _schedule_path(settings)
-    data = _load(path)
-    # parse to validate
-    parse_schedule(when)
-    entry: Dict[str, Any] = {
+def _now_ts(now: Optional[float] = None) -> float:
+    return time.time() if now is None else now
+
+
+def _date_str(ts: float, env: Optional[Dict[str, str]] = None) -> str:
+    return datetime.fromtimestamp(ts, _tz(env)).strftime("%Y-%m-%d")
+
+
+def _active_items(settings) -> List[Dict[str, Any]]:
+    """Return all non-deleted schedules."""
+    return [item for item in _store(settings).all() if not item.get("deleted", False)]
+
+
+def add(
+    settings,
+    name: str,
+    when: str,
+    kind: str,
+    title: str,
+    inputs: Optional[Dict[str, Any]] = None,
+    now: Optional[float] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Add a job schedule. `when` uses trigger words: 'daily 09:00', 'weekdays 18:30',
+    'every 2h', 'weekly mon,thu 10:00'. Times are in OFFICE_TZ_OFFSET (default IST)."""
+    name = str(name or "").strip()[:80]
+    if not name:
+        raise JobScheduleError("give the schedule a name")
+    kind = str(kind or "").strip()[:40]
+    if not kind:
+        raise JobScheduleError("give the job a kind")
+    title = str(title or "").strip()[:120]
+    if not title:
+        raise JobScheduleError("give the job a title")
+
+    rule = parse_schedule(when)
+    now_ts = _now_ts(now)
+    next_at = next_time(rule, now_ts, env)
+
+    item: Dict[str, Any] = {
         "name": name,
         "when": when,
+        "rule": rule,
         "kind": kind,
         "title": title,
         "inputs": dict(inputs or {}),
-        "last_run": 0,
+        "last_run": None,
+        "next_at": next_at,
+        "created_at": now_ts,
+        "deleted": False,
     }
-    data.append(entry)
-    _save(path, data)
+    saved = _store(settings).add(item)
+    return saved
 
 
-def due(settings, now: float, env: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
-    """Return schedules due since their last run and mark them run."""
-    path = _schedule_path(settings)
-    data = _load(path)
-    due_list: List[Dict[str, Any]] = []
-    for entry in data:
-        rule = parse_schedule(entry["when"])
-        last = entry.get("last_run", 0)
-        nxt = next_time(rule, last, env)
-        if nxt <= now:
-            due_list.append({
-                "name": entry["name"],
-                "title": entry["title"],
-                "when": entry["when"],
-                "kind": entry["kind"],
-                "inputs": entry["inputs"],
-            })
-            entry["last_run"] = now
-    _save(path, data)
-    return due_list
+def due(
+    settings,
+    now: Optional[float] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Return schedules due since their last run and mark them run. A missed time runs once."""
+    now_ts = _now_ts(now)
+    due_items: List[Dict[str, Any]] = []
+
+    for item in _active_items(settings):
+        if item["next_at"] > now_ts:
+            continue
+        nxt = next_time(item["rule"], now_ts, env)
+        due_at = item["next_at"]
+        _store(settings).update(
+            item["id"],
+            lambda x: dict(x, last_run=due_at, next_at=nxt),
+        )
+        due_items.append(dict(item, last_run=due_at, next_at=nxt))
+
+    return due_items
 
 
-def queue_due(settings, now: float, add_job: Callable[[str, str, Dict[str, Any], str], None],
-              env: Optional[Dict[str, str]] = None) -> None:
-    """Call add_job once for each schedule due since last run."""
-    due_schedules = due(settings, now, env)
-    for sched in due_schedules:
-        # ref format: sched:<name>:<date> where date is YYYY-MM-DD of the run time
-        run_date = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
-        ref = f"sched:{sched['name']}:{run_date}"
-        add_job(sched["kind"], sched["title"], sched["inputs"], ref)
+def queue_due(
+    settings,
+    now: Optional[float] = None,
+    add_job: Callable[[str, str, Dict[str, Any], str], Any] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Call `add_job(kind, title, inputs, ref)` once per due schedule.
+    `ref` is 'sched:<name>:<date>' so a restart never queues it twice."""
+    if add_job is None:
+        raise JobScheduleError("add_job callable is required")
+    now_ts = _now_ts(now)
+    queued: List[Dict[str, Any]] = []
+
+    for item in _active_items(settings):
+        if item["next_at"] > now_ts:
+            continue
+        nxt = next_time(item["rule"], now_ts, env)
+        due_at = item["next_at"]
+        ref = f"sched:{item['name']}:{_date_str(due_at, env)}"
+        _store(settings).update(
+            item["id"],
+            lambda x: dict(x, last_run=due_at, next_at=nxt),
+        )
+        add_job(item["kind"], item["title"], dict(item["inputs"]), ref)
+        queued.append(dict(item, last_run=due_at, next_at=nxt, ref=ref))
+
+    return queued
 
 
-def remove(settings, name: str) -> None:
-    """Remove the schedule with the given name."""
-    path = _schedule_path(settings)
-    data = _load(path)
-    filtered = [e for e in data if e.get("name") != name]
-    _save(path, filtered)
+def remove(settings, name: str) -> bool:
+    """Remove a schedule by name. Returns True if removed."""
+    store = _store(settings)
+    for item in store.all():
+        if item["name"] == name and not item.get("deleted", False):
+            store.update(item["id"], lambda x: dict(x, deleted=True))
+            return True
+    return False
 
 
-def listing(settings) -> List[Dict[str, Any]]:
-    """Return all schedules stored."""
-    path = _schedule_path(settings)
-    return _load(path)
+def listing(settings, env: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """List all schedules with next run time in local timezone."""
+    tz = _tz(env)
+    out = []
+    for item in _active_items(settings):
+        next_local = datetime.fromtimestamp(item["next_at"], tz).strftime("%d %b %Y %H:%M")
+        last_local = (
+            datetime.fromtimestamp(item["last_run"], tz).strftime("%d %b %Y %H:%M")
+            if item["last_run"]
+            else "never"
+        )
+        out.append(
+            {
+                "id": item["id"],
+                "name": item["name"],
+                "when": item["when"],
+                "kind": item["kind"],
+                "title": item["title"],
+                "next": next_local,
+                "last_run": last_local,
+            }
+        )
+    return out

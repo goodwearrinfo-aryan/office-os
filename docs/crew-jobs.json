@@ -2,6 +2,46 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
+      "key": "app-screen-score",
+      "version": "v1",
+      "title": "Office app: today's score, each team's goal and whether it was hit",
+      "write": [
+        "office_os/webapp/screen_score.js"
+      ],
+      "show": [
+        "tests/test_accept_app_score.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_score.js, window.OfficeScreens.score = (data, ui) => tree. data.teams is a list of {team, number, now, target, hit, why} and may be missing; data.scored is true after the evening. Return one div with class score. First child: h2 with 'Today's score' when data.scored is true, else 'Today so far'. With no teams, or none in data: a p 'No goals for today yet.' and no list. Else one ul with class list and one li per team, in the given order. Each li holds, in this order: b with the team; a span with class 'state' and the word 'Hit' when hit is true, class 'state bad' and the word 'Missed' when hit is false, class 'state' and the words 'Still open' when hit is null or undefined; one small with NUMBER: NOW, goal TARGET, as in 'builds finished: 14, goal 20'. When now is null or undefined write 'no number yet' in its place; when target is null or undefined write ', no goal set' in place of ', goal TARGET'. Only when hit is false and why isn't empty, a last child p with the why. An absent child is null, never an empty element. Every element is [tag, {props}, ...children], also with empty props {}. Start with \"use strict\"; and window.OfficeScreens = window.OfficeScreens || {};. It is a pure function: no document, fetch, timers or HTML strings. Text from data is always a plain string child, so <b> stays as written. Write plain JavaScript, at most 45 lines. The test tests/test_accept_app_score.py is already in the repo, can't be edited, and every case for this file must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-voice",
+      "version": "v1",
+      "title": "Office app: speak to Dost, the words land in the box",
+      "write": [
+        "office_os/webapp/voice.js"
+      ],
+      "show": [
+        "tests/test_accept_app_voice.py"
+      ],
+      "goal": "Write office_os/webapp/voice.js: it listens with the browser's own speech recognition and hands the words over. It never sends anything. Start with \"use strict\"; then one function wrapper that ends by setting window.OfficeVoice = {able, start, stop}. Look the recogniser up inside each call, never once at load: window.SpeechRecognition || window.webkitSpeechRecognition. able(): true when it exists, else false. start(onWords, onEnd): false when able() is false; else stop a recogniser that is still running, make a new one, set lang 'en-IN', interimResults true, continuous false, set its handlers, call start() on it, keep it as the running one, and return true. onresult(event): event.results is a list; each item is list-like with [0].transcript and has isFinal. Join every transcript, turn runs of spaces into one, trim, and call onWords(text, done) where done is the isFinal of the LAST item. onerror(event) only remembers why: error 'not-allowed' or 'service-not-allowed' gives \"Your browser isn't letting Office listen. Allow the microphone, then try again.\"; 'no-speech' gives \"I didn't hear anything.\"; 'aborted' gives ''; any other gives 'Listening stopped. Type it instead.'. onend: call onEnd(why) once per start, with '' when nothing went wrong; a second onend does nothing; and this recogniser is no longer the running one. stop(): call stop() on the running recogniser and forget it, so a second stop() does nothing. No fetch, no storage, no HTML. Write plain JavaScript, at most 60 lines. The test tests/test_accept_app_voice.py is already in the repo, can't be edited, and every case for this file must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-buzz",
+      "version": "v1",
+      "title": "Office app: a notice on the laptop when something needs you",
+      "write": [
+        "office_os/webapp/buzz.js"
+      ],
+      "show": [
+        "tests/test_accept_app_buzz.py"
+      ],
+      "goal": "Write office_os/webapp/buzz.js: it shows Office's news as the browser's own notices while Office is open in the background. Start with \"use strict\"; then one function wrapper that ends by setting window.OfficeBuzz = {state, ask, show}. Always look up window.Notification and window.navigator.serviceWorker inside the calls, never at load. state(): 'off' when window.Notification, window.navigator or its serviceWorker is missing; else by Notification.permission: 'granted' is 'on', 'denied' is 'blocked', anything else is 'ask'. async ask(): only when state() is 'ask', await Notification.requestPermission(); then return state(). async show(list): list holds {key, title, body, open}. Return 0 at once unless state() is 'on' and document.visibilityState is 'hidden'. Read the keys already told from localStorage item 'office-buzz', a JSON list; when it is missing, broken or not a list, start with an empty one. For each notice whose key isn't in it: await the registration in window.navigator.serviceWorker.ready and call its showNotification(title, {body: body, tag: key, data: {open: open}}), then add the key at the end. After the list, keep only the last 200 keys, write them back as JSON, and return how many were shown. Never ask for permission inside show. No fetch, no HTML. Write plain JavaScript, at most 50 lines. The test tests/test_accept_app_buzz.py is already in the repo, can't be edited, and every case for this file must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
       "key": "app-pause-loads",
       "version": "v2",
       "first": true,
@@ -61,63 +101,34 @@
       "first": true
     },
     {
-      "key": "addons-core",
+      "key": "addon-loader",
       "version": "v1",
       "first": true,
-      "title": "Add-ons, part 1: which files to keep, and their fingerprint",
-      "write": [
-        "office_os/agency/addons_core.py",
-        "tests/test_agency_addons_core.py"
-      ],
-      "show": [],
-      "goal": "Write office_os/agency/addons_core.py: small pure helpers for add-ons, the outside GitHub repos that Office can switch on. It writes no file, opens no network and takes no settings.\n1. Addon: a frozen dataclass with these fields in this order: key, name, line, repo, commit, version, licence, notice, keep, digest. All are str, but keep is a tuple of repo paths.\n2. matches(path, keep) -> bool: split path and each pattern in keep on '/'. True when some pattern has as many parts as path and each part of path fits the same part of the pattern by fnmatch.fnmatchcase. With keep = ('Readme.markdown', 'python/*.py'), 'Readme.markdown' and 'python/qrcodegen.py' are True; 'python/a/b.py', 'docs/Readme.markdown' and 'readme.markdown' are False.\n3. fingerprint(files) -> str: files is a dict of path to bytes. For each path in sorted order make path + '\\n' + hashlib.sha256(its bytes).hexdigest() + '\\n', join these texts, and return the sha256 hexdigest of the whole in UTF-8. {'b/x.txt': b'two', 'a.txt': b'one'} gives 'ed7d27b31e6fab48d5ecac0a1f9895fb450df83bbb3c4d13654a02e2acc9dd30'.\n4. unpack(data, keep) -> dict of path to bytes: data is the bytes of a .tar.gz, read in memory with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz'). Look only at members whose isfile() is True, so links and folders are left out. Skip a name that starts with '/' or has a '..' part. Take the first folder off the name ('repo-720f/python/x.py' becomes 'python/x.py'), skip it if nothing is left, and keep it when matches(path, keep).\n5. card(text) -> (dict, str): when the first line is '---' and a later line is '---', each 'key: value' line between them goes into the dict, split at the first ':', both sides stripped, one pair of outer double or single quotes taken off the value; the str is everything after the closing line. card('---\\nname: \"Fix\"\\n---\\nBody\\n') gives ({'name': 'Fix'}, 'Body\\n'). Without such a block it gives ({}, text).\ntests/test_agency_addons_core.py: one test for each of the five, with the values above. For unpack, build a small tar.gz in memory with one kept file, one file not in keep, one symlink and one name with '..', and expect only the kept file. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
-      "note": "addon-loader in four small parts, part 1. Needs nothing first."
-    },
-    {
-      "key": "addons-run",
-      "version": "v1",
-      "first": true,
-      "title": "Add-ons, part 2: run outside code apart from Office's keys",
-      "write": [
-        "office_os/agency/addons_run.py",
-        "tests/test_agency_addons_run.py"
-      ],
-      "show": [],
-      "goal": "Write office_os/agency/addons_run.py: it runs a few lines of Python on an add-on's folder in a separate process that can't see Office's keys.\n1. class AddonError(RuntimeError): raised with a plain message when an add-on can't be used.\n2. BOOT = 'import sys, json\\nsys.path.insert(0, sys.argv[1])\\nDATA = json.load(sys.stdin)\\n'\n3. run_python(folder, code, data, timeout=60, run=subprocess.run): call run once with the list [sys.executable, '-I', '-S', '-c', BOOT + code, str(folder)] and the keyword arguments input=json.dumps(data), capture_output=True, text=True, timeout=timeout, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'} and cwd= a folder from tempfile.TemporaryDirectory(). Never pass a shell or os.environ. Return json.loads of its stdout. subprocess.TimeoutExpired raises AddonError('The add-on took too long'). A returncode other than 0 raises AddonError with the last line of stderr that isn't blank, cut to 200 characters. Output that isn't JSON raises AddonError('The add-on gave no readable answer').\ntests/test_agency_addons_run.py. These run the real Python with tmp_path as folder: code 'print(json.dumps({\"double\": DATA[\"n\"] * 2}))' with data {'n': 21} returns {'double': 42}; a file helper.py holding 'VALUE = 7' in tmp_path and code 'import helper\\nprint(json.dumps(helper.VALUE))' with data {} returns 7; code 'raise ValueError(\"bad input\")' raises AddonError that matches 'bad input'; code 'print(\"hello\")' raises AddonError that matches 'readable'. With monkeypatch.setenv('MADE_UP_KEY', 'x'), code 'import os\\nprint(json.dumps(\"MADE_UP_KEY\" in os.environ))' returns False. A fake run that raises subprocess.TimeoutExpired('python', 60) gives AddonError that matches 'too long'. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
-      "note": "addon-loader in four small parts, part 2. Needs nothing first."
-    },
-    {
-      "key": "addons-get",
-      "version": "v1",
-      "first": true,
-      "title": "Add-ons, part 3: download one, check it, then switch it on",
-      "write": [
-        "office_os/agency/addons_get.py",
-        "tests/test_agency_addons_get.py"
-      ],
-      "show": [
-        "office_os/agency/addons_core.py",
-        "office_os/agency/addons_run.py"
-      ],
-      "goal": "Write office_os/agency/addons_get.py: it downloads an add-on's files at one exact commit, checks them, then switches it on. Import fingerprint and unpack from .addons_core, AddonError from .addons_run, and store from the same package.\n1. download(url, opener=urllib.request.urlopen) -> bytes: AddonError unless url starts with 'https://codeload.github.com/'. with opener(url, timeout=60) as r: (put # nosec B310 on that line), AddonError when urllib.parse.urlsplit(r.geturl()).hostname isn't 'codeload.github.com', then read at most MAX + 1 bytes and raise AddonError when there are more than MAX = 60 * 1024 * 1024. An OSError becomes an AddonError.\n2. folder(settings, addon) -> Path: store.agency_root(settings) / 'addons' / addon.key / addon.commit.\n3. is_on(settings, addon) -> bool: that folder holds a file named .ready.\n4. need(settings, addon) -> Path: the folder when it is on, else AddonError(f'{addon.name} is off. Switch it on with: python3 -m office_os.agency.addons add {addon.key}').\n5. add(settings, addon, get=download, check=None) -> Path: when it is on, return the folder and call nothing. Else files = unpack(get(f'https://codeload.github.com/{addon.repo}/tar.gz/{addon.commit}'), addon.keep), and a tarfile.TarError or OSError there becomes an AddonError. When fingerprint(files) isn't addon.digest raise AddonError before anything is written. Make the target's parent folder, then a temporary folder in it with tempfile.mkdtemp(dir=parent, prefix='.new-'); write each file there, making its folders; call check(temp) when check is given; write an empty .ready; os.replace(temp, target). If any of this raises, shutil.rmtree(temp, ignore_errors=True) and raise again.\ntests/test_agency_addons_get.py: settings from the office fixture; a tar.gz built in memory with one file 'repo-1/a.txt' holding b'one'; an Addon with key 'demo', commit 'c1', keep ('a.txt',) and digest fingerprint({'a.txt': b'one'}); get is a fake that returns the tar and counts its calls. Test: need before add raises AddonError that matches 'add demo'; add returns a folder whose a.txt holds b'one', and so does need; a second add doesn't call get again; a wrong digest raises AddonError and leaves no 'addons' folder; a check that raises leaves nothing in the parent folder; download of 'https://example.com/x' raises AddonError. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
-      "note": "addon-loader in four small parts, part 3. Waits by itself for parts 1 and 2."
-    },
-    {
-      "key": "addons-list",
-      "version": "v1",
-      "first": true,
-      "title": "Add-ons, part 4: list them, switch one on, show their licences",
+      "title": "Add-ons, part 1: the loader that fetches an outside repo at one exact commit",
       "write": [
         "office_os/agency/addons.py",
         "tests/test_agency_addons.py"
       ],
       "show": [
-        "office_os/agency/addons_core.py",
-        "office_os/agency/addons_run.py",
-        "office_os/agency/addons_get.py"
+        "office_os/agency/store.py"
       ],
-      "goal": "Write office_os/agency/addons.py: the one door to Office's add-ons. The work is done in three finished modules, shown below; import from them and write none of it again.\n1. Import Addon, card, fingerprint, matches and unpack from .addons_core, AddonError and run_python from .addons_run, and add, download, folder, is_on and need from .addons_get. Put all these names in __all__, so other modules can import them from here. In the module's docstring give each one line with its arguments, such as 'need(settings, addon) -> the folder, or AddonError'.\n2. modules() -> dict: for each module name in the office_os.agency package (pkgutil.iter_modules(agency.__path__), with 'from office_os import agency' inside the function) that starts with 'addon_', importlib.import_module it, and when it has an ADDON put the module under ADDON.key. None yet gives {}.\n3. In the next three, mods=None means modules(). catalogue(mods=None) -> dict of key to ADDON, sorted by key. notices(mods=None) -> str, one line per add-on: '- NAME: REPO at COMMIT, LICENCE. NOTICE'.\n4. tool(settings, mods=None) -> {'id': 'addons', 'name': 'Add-ons', 'line': 'Outside tools Office can switch on', 'columns': ['Add-on', 'What it does', 'Licence', 'State'], 'rows': one list [name, line, licence, 'On' or 'Off'] per add-on}.\n5. main(argv=None, settings=None, mods=None, get=download) -> int: argparse with the commands list, add KEY and notices; settings None means config.load() (from office_os import config). list prints 'KEY: LINE (On)' or '(Off)' per add-on. add runs add(settings, ADDON, get=get, check=getattr(module, 'check', None)) and prints 'NAME is on'. An unknown key or an AddonError prints one plain line and returns 1; all else returns 0. End the file with: if __name__ == '__main__': raise SystemExit(main()).\ntests/test_agency_addons.py: settings from the office fixture; mods is {'demo': types.SimpleNamespace(ADDON=Addon(...), check=None)} with made-up values. Test catalogue, the notices line, tool before and after the folder holds .ready (make that file yourself), list, an unknown key returning 1, and that every name in __all__ exists in the module. Standard library only, Python 3.9+. Made-up data in tests, no network in tests, no keys or personal data. Say Office, never crew, in any text a person reads.",
-      "note": "addon-loader in four small parts, part 4. Waits by itself for parts 1 to 3; addon-qr-code-generator and the other add-ons import the addons.py it makes."
+      "goal": "Write office_os/agency/addons.py. Add-ons are outside GitHub repos that Office clones at one exact commit when a person switches one on. AddonError(RuntimeError). Frozen dataclass Addon(key, name, line, repo, commit, version, licence, notice, keep, digest). keep: repo paths, exact, or with * inside one part. matches(path, keep): true when some pattern has as many /-separated parts as path and each part matches by fnmatch.fnmatchcase, so 'python/*.py' takes 'python/qrcodegen.py' but not 'python/a/b.py', and 'Readme.markdown' only itself. fingerprint(files), files = {path: bytes}: sha256 hex over, for each path in sorted order, path + '\\n' + sha256 hex of its bytes + '\\n'; {'b/x.txt': b'two', 'a.txt': b'one'} gives ed7d27b31e6fab48d5ecac0a1f9895fb450df83bbb3c4d13654a02e2acc9dd30. folder(settings, addon) = store.agency_root(settings)/'addons'/key/commit; it is on when it holds a file .ready. need(settings, addon) returns that folder or raises AddonError naming the command that adds it: python3 -m office_os.agency.addons add <key>. add(settings, addon, get=None, check=None): already on, no download. Else get(url) returns the bytes of https://codeload.github.com/<repo>/tar.gz/<commit>; the default get is urllib, 60 s, no token, at most 60 MB, and refuses an answer from another host (# nosec B310 on that line). Read the tar in memory; drop each name's first folder, take regular files only (no links), skip absolute names and '..', keep what matches. A fingerprint that isn't digest raises AddonError and writes nothing. Write to a temporary folder beside the target, run check(folder), write .ready, then os.replace; a failed check leaves nothing. run_python(folder, code, data, timeout=60, run=subprocess.run): [sys.executable, '-I', '-S', '-c', BOOT + code, str(folder)], stdin json.dumps(data), env only PATH=/usr/bin:/bin and LANG=C.UTF-8, cwd a temporary folder; BOOT puts sys.argv[1] first on sys.path and loads stdin into DATA; returns stdout as JSON; a timeout, bad exit or bad JSON raises AddonError with stderr's last line, 200 characters at most. card(text) -> (dict, body): 'key: value' lines between two --- lines at the top, outer quotes off; none gives ({}, text). catalogue(): the ADDON of every office_os.agency.addon_* module (pkgutil), by key. notices(): name, repo, commit, licence and notice of each. tool(settings): {id 'addons', name 'Add-ons', line, columns ['Add-on','What it does','Licence','State'], rows}, state On or Off. main(argv): list, add KEY (with that module's check), notices.\ntests/test_agency_addons.py uses tmp_path, a fake get and a made-up add-on (no outside code, no network) and covers matches, the fingerprint example, add with a good and a bad digest, a failed check leaving nothing, need, run_python, card and tool. Nothing sends, pays or deletes. Standard library only, Python 3.9+, short functions with a one-line docstring, made-up data, no network, no keys or personal data in the repo. Say Office, never crew, in any text a person reads."
+    },
+    {
+      "key": "addons-list-fix",
+      "version": "v1",
+      "first": true,
+      "title": "Add-ons: the list finds them, and the switch-on command works",
+      "write": [
+        "office_os/agency/addons.py",
+        "tests/test_agency_addons_list.py"
+      ],
+      "show": [
+        "office_os/agency/addons.py",
+        "tests/test_agency_addons.py"
+      ],
+      "goal": "Change office_os/agency/addons.py, shown below (its end is cut off). Two faults: catalogue() is always empty, because pkgutil.iter_modules puts its prefix in front of each name and doesn't filter by it; and the command 'add KEY' switches nothing on.\nCopy everything above 'def _load_addon_modules' exactly as it is, and notices() too. Write the rest anew:\n1. _modules() in place of _load_addon_modules -> dict of key to module, sorted by key: with 'from office_os import agency' inside it, go through pkgutil.iter_modules(agency.__path__), take names that start with 'addon_', importlib.import_module('office_os.agency.' + name), and keep a module that has an ADDON under ADDON.key. Skip one whose import raises an Exception.\n2. catalogue() -> dict of key to that module's ADDON.\n3. tool(settings) -> {'id': 'addons', 'name': 'Add-ons', 'line': 'Outside tools Office can switch on', 'columns': ['Add-on', 'What it does', 'Licence', 'State'], 'rows': a list [name, line, licence, 'On' or 'Off'] per add-on}; On when folder(settings, addon) holds a file .ready.\n4. main(argv=None, settings=None, get=None) -> int: argv None means sys.argv[1:]; settings None means config.load(), with 'from office_os import config' inside. ['list'] prints 'KEY: LINE (On)' or '(Off)' per add-on. ['notices'] prints name, repo, commit, licence and notice per add-on. ['add', KEY] calls add(settings, module.ADDON, get=get, check=getattr(module, 'check', None)) and prints 'NAME is on'. These return 0. An unknown KEY, or an AddonError, OSError or tarfile.TarError from add, prints one plain line and returns 1; so does anything else. End the file with: if __name__ == '__main__': raise SystemExit(main()).\ntests/test_agency_addons_list.py: a fixture writes tmp_path / 'addon_demo.py' with \"from office_os.agency.addons import Addon, fingerprint\\nADDON = Addon('demo', 'Demo', 'A made-up tool', 'a/b', 'c1', '1', 'MIT', 'Demo', ('a.txt',), fingerprint({'a.txt': b'one'}))\\n\", then monkeypatch.setattr(agency, '__path__', list(agency.__path__) + [str(tmp_path)]), monkeypatch.delitem(sys.modules, 'office_os.agency.addon_demo', raising=False) and importlib.invalidate_caches(). settings is the office fixture; get is a fake that returns a tar.gz built in memory with one file 'b-1/a.txt'. Test: catalogue() has 'demo'; main(['list'], office) prints 'demo: A made-up tool (Off)'; main(['add', 'demo'], office, get) returns 1 with b'two' in the tar and 0 with b'one', and then the tool row says On; main(['add', 'nope'], office) returns 1. tests/test_agency_addons.py must still pass as it is. Standard library only, Python 3.9+, no network, no personal data. Say Office, never crew, in any text a person reads.",
+      "note": "fixes two faults in addon-loader's result. Waits by itself until tests/test_agency_addons.py, which came with the loader, is on claude/crew-builds"
     },
     {
       "key": "addon-qr-code-generator",

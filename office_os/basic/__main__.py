@@ -30,6 +30,7 @@ def _help_lines() -> list:
         "Basic Office: one command, a live page, no key, no account.",
         "  python3 office.pyz                 start the sample office and open the page",
         "  python3 office.pyz mine            show your own agents",
+        '  python3 office.pyz ask Scout "Send it?" [--timeout SECONDS]   ask and wait for yes or no',
         '  python3 office.pyz watch "Scout" -- python3 my_agent.py   put a command of yours on the page',
         "  python3 office.pyz claude-code     print the settings that put Claude Code on the page",
         "Options: --port N, --no-browser, --help, --version",
@@ -38,7 +39,7 @@ def _help_lines() -> list:
 
 def _parse(argv: list, out) -> object:
     """Return (options, words, tail) or None after printing a helpful line."""
-    options = {"port": None, "no_browser": False}
+    options = {"port": None, "no_browser": False, "timeout": None}
     words, tail = [], []
     i = 0
     while i < len(argv):
@@ -54,6 +55,16 @@ def _parse(argv: list, out) -> object:
                 options["port"] = int(argv[i + 1])
             except ValueError:
                 out("--port needs a number, for example --port 4747.")
+                return None
+            i += 2
+        elif arg == "--timeout":
+            if i + 1 >= len(argv):
+                out("--timeout needs a number of seconds, for example --timeout 30.")
+                return None
+            try:
+                options["timeout"] = int(argv[i + 1])
+            except ValueError:
+                out("--timeout needs a number of seconds, for example --timeout 30.")
                 return None
             i += 2
         elif arg == "--no-browser":
@@ -74,15 +85,61 @@ def _parse(argv: list, out) -> object:
     return options, words, tail
 
 
-def _board_fn(kind: str):
-    """Return a callable that builds the board to serve."""
-    if kind == "sample":
-        from . import sample
-        start = time.monotonic()
-        return lambda: sample.board(time.monotonic() - start)
-    from . import events
+def _mine_board_fn():
+    """Return a board builder that adds waiting asks to your board."""
+    from . import asks, events
     folder = str(_home())
-    return lambda: events.board(folder)
+
+    def board():
+        """Build your board with the waiting asks on it."""
+        b = events.board(folder)
+        b["asks"] = asks.waiting(folder)
+        return b
+
+    def answer(i, yes):
+        """Record an answer given on the page."""
+        asks.answer(folder, i, yes)
+
+    return board, answer
+
+
+def _sample_board_fn():
+    """Return a board builder whose sample agents can be answered."""
+    from . import sample
+    start = time.monotonic()
+    state = {"answered": {}, "names": {}, "log": []}
+
+    def board():
+        """Build the sample board with asks and the answer log."""
+        at = time.monotonic() - start
+        b = sample.board(at)
+        asks = []
+        for group in b.get("groups", []):
+            for agent in group.get("agents", []):
+                state["names"][agent["id"]] = agent.get("name", agent["id"])
+                if agent.get("state") == "waiting" and agent.get("question") \
+                        and agent["id"] not in state["answered"]:
+                    asks.append({"id": agent["id"], "agent": agent.get("name", agent["id"]),
+                                 "question": agent["question"], "at": at})
+        b["asks"] = asks
+        b["log"] = (state["log"] + list(b.get("log", [])))[:8]
+        return b
+
+    def answer(i, yes):
+        """Remember the press, drop the question and log the reply."""
+        state["answered"][i] = yes
+        name = state["names"].get(i, i)
+        state["log"].insert(0, {"at": time.monotonic() - start,
+                                "text": "You said %s to %s" % ("yes" if yes else "no", name)})
+
+    return board, answer
+
+
+def _board_fn(kind: str):
+    """Return a callable that builds the board to serve, with its answer hook."""
+    if kind == "sample":
+        return _sample_board_fn()
+    return _mine_board_fn()
 
 
 def run_server(kind: str, port, no_browser: bool, out=print, open_page=None) -> int:
@@ -90,12 +147,12 @@ def run_server(kind: str, port, no_browser: bool, out=print, open_page=None) -> 
     from . import server
     if open_page is None:
         open_page = webbrowser.open
-    board = _board_fn(kind)
+    board, answer = _board_fn(kind)
     ports = [port] if port is not None else list(range(PORT_FIRST, PORT_LAST + 1))
     made = None
     for try_port in ports:
         try:
-            made = server.make(board, port=try_port)
+            made = server.make(board, port=try_port, answer=answer)
             break
         except OSError:
             made = None
@@ -123,6 +180,23 @@ def run_server(kind: str, port, no_browser: bool, out=print, open_page=None) -> 
         pass
     made.server_close()
     return 0
+
+
+def run_ask(name: str, question: str, timeout, out=print) -> int:
+    """Ask NAME a question and wait for the answer on the page."""
+    from . import asks
+    folder = str(_home())
+    i = asks.ask(folder, name, question)
+    got = asks.wait(folder, i, timeout=timeout)
+    out("%s answers on the page of 'python3 office.pyz mine'." % name)
+    if got is True:
+        out("%s said yes." % name)
+        return 0
+    if got is False:
+        out("%s said no." % name)
+        return 1
+    out("Time is up; no answer from %s." % name)
+    return 3
 
 
 def run_watch(name: str, command: list) -> int:
@@ -177,6 +251,11 @@ def main(argv=None, out=print, open_page=None) -> int:
     head = words[0]
     if head == "mine":
         return run_server("mine", options["port"], options["no_browser"], out, open_page)
+    if head == "ask":
+        if len(words) < 3:
+            out('Ask a question, for example: ask Scout "Send it?"')
+            return 2
+        return run_ask(words[1], words[2], options["timeout"], out)
     if head == "watch":
         if len(words) < 2 or not tail or len(tail) < 2:
             out('Name a command to watch, for example: watch "Scout" -- python3 my_agent.py')

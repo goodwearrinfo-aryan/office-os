@@ -6,7 +6,7 @@ name: sync-hf-space
 #
 # Set once in this repo's Settings > Secrets and variables > Actions:
 #   secret   HF_TOKEN   a Hugging Face token that can write to the Space
-#   variable SPACE_ID   the Space, e.g. aryan11142/office-os-dashboard
+#   variable SPACE_ID   the Space, e.g. your-name/office-os-dashboard
 # Nothing runs until both are set.
 
 on:

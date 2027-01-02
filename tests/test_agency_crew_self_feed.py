@@ -97,7 +97,8 @@ def test_a_model_nim_wont_serve_or_that_keeps_timing_out_sits_out(office):
     b._bench("nvidia/nemotron-3-ultra-550b-a55b", 404)
     b._bench("moonshotai/kimi-k3.1-pro", TIMED_OUT)
     assert b.benched() == ["nvidia/nemotron-3-ultra-550b-a55b"]  # one time-out isn't enough
-    b._bench("moonshotai/kimi-k3.1-pro", TIMED_OUT)
+    for _ in range(Brain.BENCH_SLOW_AFTER - 1):
+        b._bench("moonshotai/kimi-k3.1-pro", TIMED_OUT)
     assert "moonshotai/kimi-k3.1-pro" in b.benched()
     root = Path(agency_root(office))
     served = ["z-ai/glm-5.3-flash", "nvidia/nemotron-3-ultra-550b-a55b", "moonshotai/kimi-k3.1-pro",

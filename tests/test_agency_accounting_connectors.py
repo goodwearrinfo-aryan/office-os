@@ -348,7 +348,7 @@ def test_odoo_fetch():
 
 # --- ERPNext ----------------------------------------------------------------
 
-ERP_ENV = {"ERPNEXT_URL": "https://erp.goodwearr.in/", "ERPNEXT_KEY": "k1", "ERPNEXT_SECRET": "s1"}
+ERP_ENV = {"ERPNEXT_URL": "https://erp.example.in/", "ERPNEXT_KEY": "k1", "ERPNEXT_SECRET": "s1"}
 
 
 def test_erpnext_journal():
@@ -358,7 +358,7 @@ def test_erpnext_journal():
     out = C.make("erpnext", env, fake).push_voucher(bill_voucher())
     assert out == {"app": "erpnext", "id": "ACC-JV-2026-00012", "docstatus": 0}
     call = fake.calls[0]
-    assert (call["method"], call["url"]) == ("POST", "https://erp.goodwearr.in/api/resource/Journal%20Entry")
+    assert (call["method"], call["url"]) == ("POST", "https://erp.example.in/api/resource/Journal%20Entry")
     assert call["headers"]["Authorization"] == "token k1:s1"
     body = call["body"]
     assert body["voucher_type"] == "Journal Entry" and body["posting_date"] == "2026-12-05"
@@ -377,7 +377,7 @@ def test_erpnext_fetch():
     assert [(d.number, d.party, d.issued, d.total, d.tax, d.paid) for d in docs] == [
         ("FC/88", "Fabric Co", date(2026, 12, 3), 52500, 2500, 0)]
     url = fake.calls[0]["url"]
-    assert url.startswith("https://erp.goodwearr.in/api/resource/Purchase%20Invoice?")
+    assert url.startswith("https://erp.example.in/api/resource/Purchase%20Invoice?")
     assert json.loads(query(url)["filters"]) == [["docstatus", "=", 1], ["posting_date", ">=", "2026-12-01"]]
     inv = C.make("erpnext", ERP_ENV, Fake({"data": [
         {"name": "SINV-1", "customer": "Myntra", "posting_date": "2026-12-02", "net_total": 1000,
@@ -441,7 +441,7 @@ def test_business_central_fetch():
 # --- webhook bridge ---------------------------------------------------------
 
 def test_erp_webhook_bridge():
-    env = {"ERP_WEBHOOK_URL": "https://n8n.goodwearr.in/webhook/erp", "ERP_WEBHOOK_SECRET": "hook-secret",
+    env = {"ERP_WEBHOOK_URL": "https://n8n.example.in/webhook/erp", "ERP_WEBHOOK_SECRET": "hook-secret",
            "ERP_WEBHOOK_NAME": "SAP"}
     fake = Fake({"id": "SAP-5100000123"},
                 {"documents": [{"number": "90001", "party": "Myntra", "issued": "02/12/2026", "due": "2026-12-31",
@@ -453,7 +453,7 @@ def test_erp_webhook_bridge():
     v = bill_voucher()
     assert conn.push_voucher(v) == {"app": "webhook", "id": "SAP-5100000123", "erp": "SAP"}
     push = fake.calls[0]
-    assert (push["method"], push["url"]) == ("POST", "https://n8n.goodwearr.in/webhook/erp")
+    assert (push["method"], push["url"]) == ("POST", "https://n8n.example.in/webhook/erp")
     assert push["headers"]["X-Office-Secret"] == "hook-secret"
     assert push["body"]["event"] == "voucher" and push["body"]["erp"] == "SAP"
     assert push["body"]["voucher"] == v.to_dict()
@@ -467,7 +467,7 @@ def test_erp_webhook_bridge():
     assert [(b.kind, b.number, b.total, b.tax, b.taxable) for b in bills] == [("bill", "FC/88", 52500, 2500, 50000)]
 
     with pytest.raises(C.ConnectorError, match="https"):
-        C.make("webhook", {"ERP_WEBHOOK_URL": "http://n8n.goodwearr.in/webhook/erp"})
+        C.make("webhook", {"ERP_WEBHOOK_URL": "http://n8n.example.in/webhook/erp"})
     with pytest.raises(C.ConnectorError, match="said: ledger locked"):
         C.make("webhook", env, Fake({"error": "ledger locked"})).push_voucher(v)
 
@@ -510,7 +510,7 @@ def test_fixed_bases_are_https():
 
 def test_registry_and_bad_map():
     assert set(C.CONNECTORS) == {"tally", "zoho_books", "quickbooks", "xero", "odoo", "erpnext",
-                                 "business_central", "webhook"}
+                                 "business_central", "netsuite", "sage", "webhook"}
     assert isinstance(C.make("Zoho", {"ZOHO_BOOKS_TOKEN": "t", "ZOHO_BOOKS_ORG": "1"}), C.CONNECTORS["zoho_books"])
     with pytest.raises(C.ConnectorError, match="no connector called"):
         C.make("sap-direct", {})

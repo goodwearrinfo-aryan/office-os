@@ -1,0 +1,11 @@
+order_id,channel,sku,qty,status,created_date,shipped_date
+SO-1001,shopify,SO-BLK-M,2,pending,2025-01-12,
+SO-1002,myntra,SO-WHT-L,1,shipped,2025-01-12,2025-01-13
+SO-1003,meesho,SO-NAV-S,3,pending,2025-01-09,
+SO-1004,shopify,SO-BLK-M,1,returned,2025-01-08,
+SO-1005,myntra,SO-WHT-L,2,pending,2025-01-11,
+SO-1006,meesho,SO-NAV-S,1,shipped,2025-01-10,2025-01-11
+SO-1007,shopify,SO-BLK-M,4,pending,2025-01-05,
+SO-1008,myntra,SO-NAV-S,2,pending,2025-01-12,
+SO-1009,meesho,SO-WHT-L,1,returned,2025-01-07,
+SO-1010,shopify,SO-NAV-S,2,pending,2025-01-12,

@@ -9,7 +9,7 @@ class Brainy(ScriptedBrain):
 
 def test_models_get_jobs_and_the_log_says_what_they_do(office):
     checks.ask(office, "whatsapp", "whatsapp.send", {}, "Reply to Priya: we open at 10", risk="low")
-    made = orchestra.plan(office, [{"agency": "InfyOm Technologies", "new": ["New: voice AI receptionist"]}])
+    made = orchestra.plan(office, [{"agency": "Agency B", "new": ["New: voice AI receptionist"]}])
     kinds = [j["kind"] for j in made]
     assert "upgrade" in kinds and "watch" in kinds and "triage" in kinds
     assert orchestra.plan(office) == []  # nothing is planned twice

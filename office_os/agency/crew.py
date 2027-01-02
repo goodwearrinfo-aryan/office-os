@@ -191,11 +191,14 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
         wenv[f"OFFICE_NIM_{w['tier'].upper()}_MODEL"] = w["model"]
         brain = (brain_for or (lambda e: Brain(settings, env=e)))(wenv)
         has_fast = any(x["tier"] == "fast" for x in crew)
+        has_hard = any(x["tier"] == "hard" for x in crew)
         try:
             while not stop.is_set() and time.time() < deadline:
                 _beat(w["name"])
                 if w["tier"] == "fast":
                     job = orchestra.claim(settings, w["name"], ("fast",))
+                    if job is None and not has_hard:  # no hard model works today: fast workers take hard jobs
+                        job = orchestra.claim(settings, w["name"], ("hard",))
                 else:
                     job = orchestra.claim(settings, w["name"], ("hard",))
                     if job is None:  # nothing hard: help with an easy job the fast workers haven't reached
@@ -203,7 +206,13 @@ def run(settings, env: Optional[Dict[str, str]] = None, seconds: float = 50.0,
                                               older_than=HELP_AFTER if has_fast else 0)
                 if job is None:
                     return
-                if orchestra.lane(job) != w["tier"]:
+                if orchestra.lane(job) != w["tier"] and w["tier"] == "fast":
+                    orchestra.log(settings, job, "running", f"Orchestrator: no hard model is working today, "
+                                                            f"so {w['name']} takes this hard job")
+                    tier_env = dict(wenv)
+                    tier_env["OFFICE_NIM_HARD_MODEL"] = w["model"]  # its own model answers the hard call
+                    brain_now = (brain_for or (lambda e: Brain(settings, env=e)))(tier_env)
+                elif orchestra.lane(job) != w["tier"]:
                     orchestra.log(settings, job, "running", f"Orchestrator: {w['name']} had no hard job, "
                                                             f"so it helps with this easy one")
                     tier_env = dict(wenv)
@@ -281,7 +290,20 @@ class Loop:
                 self.pipelines()
             except Exception as exc:  # a broken pipeline never stops the crew
                 orchestra.log(self.s, {"kind": "pipeline"}, "failed", f"Scheduled pipelines: {type(exc).__name__}")
-        self.last = run(self.s, env=self.env)
+        from . import autonomy
+        if autonomy.frozen(self.s):  # Freeze: no new work of any kind starts
+            self.last = {"ran": 0, "frozen": True, "note": "Office is frozen."}
+            return self.last
+        from . import health
+        try:  # room to work: close leftovers and take fewer jobs when it's tight, restart once if that fails
+            health.tick(self.s, dict(self.env), save=(lambda: self.after({"ran": 0, "reason": "restart"}))
+                        if self.after else (lambda: None))
+        except Exception:  # nosec B110: a failed look never stops the crew
+            pass
+        if autonomy.slowed(self.s) or health.fewer(self.s):  # after a stall, or while the server is nearly full
+            self.last = run(self.s, env=self.env, fast=1, hard=1)
+        else:
+            self.last = run(self.s, env=self.env)
         if self.after and self.last.get("ran"):
             try:
                 self.after(self.last)  # e.g. save the Space's state after work was done
@@ -315,5 +337,7 @@ def status(settings, loop: Optional[Loop] = None) -> str:
     on = "running in the background" if loop and loop.running() else "not running"
     who = ", ".join(f"{j.get('worker') or j.get('model')} on #{j['id']}" for j in run_[:8]) or "nobody"
     team = f"{len(_ROSTER)} workers: {', '.join(_ROSTER)}. " if _ROSTER else ""
+    from . import health
+    room = health.line(settings)
     return (f"Crew {on}. {team}Busy now: {who}. Waiting: {lanes['hard']} hard, {lanes['fast']} easy. "
-            f"Done: {sum(1 for j in js if j['status'] == 'done')}.")
+            f"Done: {sum(1 for j in js if j['status'] == 'done')}." + (f" {room}" if room else ""))

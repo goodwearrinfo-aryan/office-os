@@ -15,7 +15,7 @@ def load_script():
 
 def test_keep_awake_script(monkeypatch, capsys):
     mod = load_script()
-    assert mod.space_host("Aryan11142/office-os_dashboard") == "https://aryan11142-office-os-dashboard.hf.space"
+    assert mod.space_host("Owner-Name/office-os_dashboard") == "https://owner-name-office-os-dashboard.hf.space"
     monkeypatch.delenv("HF_TOKEN", raising=False)
     assert mod.main() == 0 and "isn't set" in capsys.readouterr().out
     calls = []
@@ -29,7 +29,7 @@ def test_keep_awake_script(monkeypatch, capsys):
         return 200, 'event: complete\ndata: [{"waiting": 2}]\n'
     monkeypatch.setattr(mod, "call", fake)
     monkeypatch.setenv("HF_TOKEN", "hf_secret")
-    monkeypatch.setenv("SPACE_ID", "aryan11142/office-os-dashboard")
+    monkeypatch.setenv("SPACE_ID", "your-name/office-os-dashboard")
     assert mod.main() == 0
     out = capsys.readouterr().out
     assert "hf_secret" not in out and '"waiting": 2' in out

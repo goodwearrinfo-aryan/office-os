@@ -11,9 +11,17 @@ over both transports.
 
 | Scope | Tools |
 |---|---|
-| `read` | `office_health`, `office_needs_you`, `office_tasks`, `office_task`, `office_search`, `office_events`, `office_brief`, `office_digest`, `office_agents`, `office_throughput`, `office_locks`, `office_approvals`, `office_approval`, `office_rules`, `office_audit`, `mini_queue`, `mini_result`, `mini_stats` |
-| `submit` | `submit_brain_task`, `submit_mini_task` (they only queue work) |
+| `read` | `office_health`, `office_needs_you`, `office_tasks`, `office_task`, `office_search`, `office_events`, `office_brief`, `office_digest`, `office_agents`, `office_throughput`, `office_locks`, `office_approvals`, `office_approval`, `office_rules`, `office_audit`, `mini_queue`, `mini_result`, `mini_stats`, `crew_status`, `crew_jobs`, `crew_job`, `crew_reviews` |
+| `submit` | `submit_brain_task`, `submit_mini_task`, `crew_queue_job` (they only queue work) |
 | `approve` | `approve_request`, `decline_request` |
+
+Dost's task list ([DOST.md](DOST.md)) adds:
+
+| Scope | Tools |
+|---|---|
+| `read` | `dost_board`, `dost_task`, `dost_drafts`, `dost_outbox`, `dost_brief`, `dost_routines`, `dost_memory`, `dost_memory_recall`, `dost_memory_context`, `dost_review`, `dost_search`, `dost_chat_history`, `dost_handoff`, `dost_doctor`, `dost_docs`, `dost_doc`, `dost_crew_jobs`, `dost_practice` |
+| `submit` | `dost_task_add`, `dost_task_note`, `dost_task_steps`, `dost_task_step`, `dost_task_ask`, `dost_task_wait`, `dost_task_block`, `dost_task_resume`, `dost_task_propose_done`, `dost_draft_add`, `dost_draft_edit`, `dost_draft_withdraw`, `dost_draft_sent`, `dost_outbox_ack`, `dost_sync_brain`, `dost_checkin`, `dost_remind`, `dost_reminder_end`, `dost_routine_add`, `dost_watch_add`, `dost_routine_set`, `dost_run_due`, `dost_memory_guess`, `dost_browse`, `dost_task_start`, `dost_doc_write`, `dost_research`, `dost_crew_hand`, `dost_crew_follow`, `dost_practice_run` |
+| `approve` | `dost_task_answer`, `dost_draft_approve`, `dost_draft_decline`, `dost_task_close`, `dost_task_reopen`, `dost_remember`, `dost_memory_confirm`, `dost_memory_correct`, `dost_memory_forget`, `dost_browse_answer`, `dost_handoff_set` (each needs `owner_said`), `dost_say` (the owner's own message), `dost_practice_rollback` |
 
 Every tool carries MCP annotations (read-only, idempotent) so a client can show
 what it does before it runs, and object results come back as structured content.
@@ -27,6 +35,10 @@ what it does before it runs, and object results come back as structured content.
 
 Also: `logging/setLevel` (acting calls are reported as log notifications on
 stdio), and `completion/complete` for approval ids, task ids and hours.
+
+## Handing jobs to the free crew
+
+The `crew_*` tools make Office one connector for every client: Claude, ChatGPT, Codex or anything else that speaks MCP can see Office's free NVIDIA NIM crew and hand it work. `crew_status`, `crew_jobs`, `crew_job` and `crew_reviews` only read; `crew_reviews` gives a PASS or FAIL with reasons for every PR the crew reviewed. `crew_queue_job` (scope `submit`) queues a build job or a plan. A build job lists 1 to 6 files under `office_os/`, `tests/` or `docs/`. A worker writes those files, runs every test and opens a draft PR. A plan is a short build plan. Queueing never merges, deploys, sends, pays or deletes anything. Give each client its own token with only the scopes it needs, for example `office_os token add chatgpt --scopes read,submit`.
 
 ## Approving through Office OS
 

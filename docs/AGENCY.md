@@ -6,10 +6,14 @@ theirs was used; their offerings were read from their public pages only.
 
 | Agency | What they sell (their own pages) |
 |---|---|
-| Satva Solutions | n8n and AI automation for accounting and ERP: AP/AR, invoices, bank reconciliation, close, expenses, reports; QuickBooks, Xero, Zoho Books, SAP, NetSuite, Odoo and more; hosted and supported |
-| InfyOm Technologies | self-hosted n8n setup, monitoring, backups and upkeep; 300+ app integrations; voice and WhatsApp agents |
-| AI Garage | n8n builds the client owns; a WhatsApp agent that asks a person before each action |
-| RisonAI Tech | LLM agents and multi-agent systems, WhatsApp Business chatbots, RAG, custom CRMs, agent workflows with approval checkpoints |
+| Agency A | n8n and AI automation for accounting and ERP: AP/AR, invoices, bank reconciliation, close, expenses, reports; QuickBooks, Xero, Zoho Books, SAP, NetSuite, Odoo and more; hosted and supported |
+| Agency B | self-hosted n8n setup, monitoring, backups and upkeep; 300+ app integrations; voice and WhatsApp agents |
+| Agency D | n8n builds the client owns; a WhatsApp agent that asks a person before each action |
+| Agency C | LLM agents and multi-agent systems, WhatsApp Business chatbots, RAG, custom CRMs, agent workflows with approval checkpoints |
+
+The firms go by letters because this repo is public. To have `compare-daily`
+re-read their pages, put `{"Agency A": "https://..."}` in
+`<state>/agency/compare-pages.json`, which stays with Office's private state.
 
 ## The rule: nothing runs without a yes
 
@@ -32,7 +36,7 @@ theirs was used; their offerings were read from their public pages only.
 | `whatsapp.py` | WhatsApp Cloud API agent. Signed webhooks only, Meta's retries skipped, STOP opts out, answers only from the business's own notes, every reply waits for a yes (dashboard, or the owner texting `YES 12`). The owner can let named low-risk intents go out alone. Refuses free text outside the 24-hour window. Numbers masked everywhere. |
 | `accounting.py` | Bank-to-books reconciliation from any CSV export: by reference, by amount and date, split payouts (one bank line = several book lines), then suggested journal entries for bank-only lines. Entries are never posted: each is a check, and approved ones export as CSV. GST: GSTIN check digit, CGST+SGST vs IGST, rates, totals, duplicate invoice numbers. |
 | `ledger.py` | Office's own double-entry ledger in paise: vouchers must balance, every posting waits for a yes and runs once, a locked month refuses new entries, posted receipts and bill payments settle their invoice or bill. |
-| `connectors/` | Tally (XML server, or an XML file to import by hand), Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext and Business Central: read invoices and bills, push approved journals (as drafts where the app has them). SAP, NetSuite, Sage and anything else through an n8n, Zapier or Make webhook. Secrets from environment variables only, https only, no redirects. |
+| `connectors/` | Tally (XML server, or an XML file to import by hand), Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext, Business Central, NetSuite and Sage Accounting: read invoices and bills, push approved journals (as drafts where the app has them; NetSuite journals carry an externalId so a resend can't post twice). SAP and anything else through an n8n, Zapier or Make webhook. Secrets from environment variables only, https only, no redirects. |
 | `invoices.py` | Invoice and bill capture from PDF, text or a photo (NIM vision). Code re-checks every figure the model reads: GSTIN check digit, GST maths, totals, and that the number is really on the page. Works with no model too, by rules. Duplicates flagged. Only clean documents go to Approvals. |
 | `apar.py` | Receivables and payables aging, bank lines matched to open invoices and bills, reminders drafted for a yes (never sent from here), a pay plan for the cash that's free. |
 | `close.py` | Month-end checklist: bank reconciled, nothing waiting, trial balance, late customers chased, bills booked, missing recurring costs accrued, depreciation, GST summary. The month locks only after a yes. |
@@ -44,6 +48,8 @@ theirs was used; their offerings were read from their public pages only.
 | `tds_credit.py` | The other side of TDS: what customers kept back when they paid. It reads a Form 26AS (Part I) or AIS export as CSV, skipping the lines above the header, and matches each deductor to a customer in the books by TAN or by name without "Pvt Ltd" and the like. Then it lists missing credit (a customer paid short but nothing shows in 26AS), credit gaps (26AS shows a different amount than they kept back), and TDS from someone who isn't a customer or on more than was invoiced (income may be missing). A note asking a customer for their TDS certificate can be drafted onto the Approvals tab; nothing is sent, and Office never signs in to TRACES. |
 | `cashflow.py` | A 13-week cash forecast from the books. Each open invoice lands on its due date plus the days that customer usually pays late (the median of their paid invoices, learnt from dated receipts), and an invoice more than 90 days late is left out and listed as doubtful. Open bills land on their due date, overdue ones in the first week, and repeats like salary or rent go monthly on a day or every N days. It shows each week's money in, money out and closing balance, the lowest point, and the first week under the floor you set with the bills due that week. It only reads. |
 | `msme.py` | Bills from micro and small suppliers against section 15 of the MSMED Act: the agreed day, never more than 45 days after acceptance, or 15 days with no written agreement. A supplier register (CSV) or the bill's own fields say who is micro, small or medium and who only trades; medium enterprises and traders aren't covered. For each bill it gives the last day to pay and whether it's late, due soon or was paid late, a pay-first list, and per financial year the bills whose expense moves to the year they're paid, or that need paying by their last day to keep it. Suppliers with open bills and no status on file are listed so you can ask them. It only reads; check the numbers with your CA. |
+| `builder.py` | Build jobs for the free NIM crew. A worker downloads the base branch through GitHub's API, asks the hard tier for whole files in a fixed block format, writes only files the job allows under office_os/, tests/ and docs/, and runs the whole suite in its own process with no secrets and a time limit. Failing output goes back to the model twice; then the job and its partial files pass to the next worker. Once the tests pass it opens a draft PR with OFFICE_BUILD_TOKEN (without one, the files wait on the job). It never merges. `PLAN` holds the first twelve jobs: a shared job board with heartbeats and handoffs, workflow steps, GEPA-style prompt tuning, a Shopify, Myntra and Meesho order and stock view, an MSME close step, a boss and eight managers, a model scoreboard, per-kind memory notes, a morning brief of the night's work, a nightly scorecard with a failure ladder, and a 'no, because' loop where only a real test pass counts as a yes, and a list-only cleanup report. More jobs live in docs/crew-jobs.json, which the crew rereads from its base branch every planning round and queues once each, so a new job needs a push, not a redeploy: a skills library, a weekly skills check, a scrubbed backup to its own branch, swarming, priority lanes and a nightly dress rehearsal on dummy data. |
+| `automerge.py` | Office merges a PR only when its own worker built it (job record at that exact commit), every check is green with pytest among them, its reviewers said PASS on that commit, and it deletes nothing, changes no existing test and touches none of the merge rule, reviewers, builder or deploy. Off unless `OFFICE_AUTO_MERGE=on`; a stop file turns it off; one merge per round; every decision logged privately. Needs `OFFICE_BUILD_TOKEN`. |
 | `bankfile.py` | Reads bank statements as Indian banks export them: account details above the header, any of the usual column names (Withdrawal Amt., Debit, DR, Withdrawal Amount (INR )), one amount with a Dr/Cr column, totals and legends below, CSV, tab- or semicolon-separated files and Excel (.xlsx, standard library only; old .xls asks to be saved again). Where there's a running balance, each line is checked against the one before, so a missing, doubled or changed line shows up between two rows; newest-first statements are handled. UPI, NEFT, IMPS and RTGS narrations give the reference and the other party's name. Overlapping downloads are kept once. Reconciliation and receipt matching on the dashboard use it. |
 | `close.py` (TDS step) | The month-end checklist now has a TDS step: the year's bills in the books are checked under section 393(1), and the month's bills must have no short deduction, missing PAN or unknown category before the month can close without an explanation. It also says how much TDS to deposit and by when. A bank statement whose running balance breaks keeps the bank step open, since a missing line can't be reconciled. |
 | `orders.py` | WhatsApp orders: when a customer orders on WhatsApp, the model only says which items and how many; prices, GST and totals come from the owner's catalogue CSV (sku, name, price, gst, hsn, stock, aliases). Unknown, ambiguous or out-of-stock items go to a person. Each order waits on the Approvals tab; once approved it's booked as a sales invoice and stock goes down, and only then can the confirmation, written from the priced order, go to the customer after its own yes. The catalogue is uploaded on the Space's WhatsApp tab (or set `OFFICE_CATALOG` to a file), where a typed order can be priced as a preview; stock changes are saved back to it. |
@@ -58,6 +64,10 @@ theirs was used; their offerings were read from their public pages only.
 | Crew, no end date | When the queue is empty after planning, the crew feeds itself: up to `OFFICE_CREW_SELF_FEED` (default 6, 0 stops it) code reviews of Office's own files, a different part of each file every week and again whenever a file changes. A hard worker names the most likely bug, anything unsafe and a test that would catch it; nothing is changed. The crew also paces the daily cap over the UTC day (by noon, at most 60% of it plus 10%), waiting five minutes when it's ahead, so it keeps working until midnight instead of stopping early. `OFFICE_CREW_PACE=off` turns pacing off. |
 | `approvers.py` | Approve or decline from Telegram (bot webhook, secret header, allow-listed chats), Slack (slash command, signed and under 5 minutes old, allow-listed users) or email (reply to the notice; counts only with DKIM or SPF passing for the owner's own domain). Same words everywhere: `yes 12 send it`. |
 | `brain.py` | NVIDIA NIM: Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) for quick calls, GLM 5.3 Flash (`z-ai/glm-5.3-flash`, then `zai-org/glm-5.3-flash`, then Nemotron 3 Ultra) for hard ones, falling back to the next model if NVIDIA retires one. A daily call cap and a token log. Key from `NVIDIA_API_KEY` only, trimmed, and hidden from every error. |
+| `n8n.py` | Runs a self-hosted n8n for you (automations 81). Checks health, groups failed runs per workflow and has the NIM brain explain each one in plain words, finds active workflows that stopped succeeding, backs every workflow up as JSON and says what changed between two backups, reviews the compose file and `.env` (and folds in n8n's own audit), writes a safe compose file and `.env` for a new instance, and spots newer n8n releases. Switching a workflow off, retrying a run, restoring, importing and upgrading each wait for a yes, and an upgrade takes a backup first. |
+| `migrate.py` | Moves automations from Zapier or Make into n8n (automation 82). Reads a Make blueprint or a Zapier export and writes an n8n workflow, switched off: filters become IF nodes, routers and paths become branches, `{{1.email}}` and `{{123__email}}` become n8n expressions on the right node, and OpenAI-style steps move onto the NIM brain. The report says how many steps moved fully, which need a person, which logins to recreate and which expressions to check. Importing into n8n waits for a yes. |
+| `sales.py` | Sales and leads (automations 1 to 10). Website, WhatsApp and Instagram leads in one list, merged by phone or email. A 0-10 score from plain rules, sharpened by the fast NIM model. A first reply drafted the moment a lead arrives. Follow-ups after 1, 3 and 7 days that stop when the lead answers. Free meeting slots, GST-correct quotes (CGST+SGST in state, IGST across), duplicate contacts found and merged, call notes with next steps, one nudge for a quiet quote, and referral codes with win rates. Every message and CRM change waits for a yes. |
+| `d2c.py` | E-commerce and D2C (automations 22 to 30). COD confirmation by WhatsApp (a "no" asks to cancel), abandoned-cart reminders only to people who agreed to marketing, Shopify/Myntra/Meesho listings checked against one master, days of stock cover and reorder amounts, competitor undercuts, product copy checked against each marketplace's limits and banned claims, the cheapest courier for a pincode with volumetric weight and COD fees, return-to-origin risk, and reorder reminders with bought-together pairs. Messages, cancellations, listing changes and bookings wait for a yes. |
 
 ## How they compare today
 
@@ -72,6 +82,9 @@ as proof passed.
 | whatsapp | 23 passed | **ahead**: covers all 7 of theirs, adds 7 | nothing |
 | accounting | 66 passed | **ahead**: covers all 8 of theirs, adds 9 | nothing |
 | pipelines | 14 passed | **ahead**: covers all 6 of theirs, adds 2 | nothing |
+| n8n | 25 passed | not ahead yet: covers 11 of their 12 and adds 7 | hosting it for the client (Agency A hosts; ours runs on the client's own server) |
+| sales | 11 passed | **ahead**: covers all 5 of theirs, adds 7 | voice booking (ours books by text); their pages list little detail |
+| d2c | 10 passed | **ahead**: covers both of theirs, adds 7 | their pages name e-commerce and Shopify automation with no detail, so this is a thin comparison |
 
 Where ours is already ahead: approvals in the owner's own words, single-use
 approvals that expire, a deploy gate tied to tests, WhatsApp approvals by
@@ -86,6 +99,11 @@ python3 -m office_os.agency checks --status pending
 python3 -m office_os.agency reconcile bank.csv books.csv --ask
 python3 -m office_os.agency gst invoices.csv
 python3 -m office_os.agency verify whatsapp
+N8N_URL=https://n8n.example.in N8N_API_KEY=… NVIDIA_API_KEY=… \
+python3 -m office_os.agency n8n-check          # on a timer: health, failures, backup
+python3 -m office_os.agency n8n-run            # carry out the n8n checks you approved
+python3 -m office_os.agency n8n-setup ./n8n --version 1.x.y --domain flows.example.in
+python3 -m office_os.agency migrate blueprint.json --out ./moved --ask
 WHATSAPP_APP_SECRET=… WHATSAPP_VERIFY_TOKEN=… WHATSAPP_TOKEN=… \
 WHATSAPP_PHONE_NUMBER_ID=… WHATSAPP_OWNER_NUMBERS=91… NVIDIA_API_KEY=… \
 python3 -m office_os.agency whatsapp-webhook   # behind HTTPS
@@ -105,7 +123,8 @@ Keys live only in environment variables, never in this repo.
 `deploy/hf-space/` is a Gradio app with every piece on one page, in tabs:
 Approvals (checks, releases, the comparison, model spend), WhatsApp agent,
 Accounting (upload a bank statement and a books export to reconcile, or
-invoices to check GST), Agent pipelines and Browser (the browser tool's
+invoices to check GST), Agent pipelines, n8n upkeep (check and back up now,
+or upload a Make blueprint or Zapier export to convert) and Browser (the browser tool's
 action log, read from `<state>/browser/actions.jsonl`). Make the Space
 private, copy the three files in, and put keys in the Space's secrets.
 
@@ -117,7 +136,7 @@ its `run_jobs` endpoint, which sends notices of new checks (Telegram, Slack,
 email) and reads email answers. The Space stays the only writer of state.
 It needs, in this repo's Actions settings, a secret `HF_TOKEN` (a Hugging Face
 token that can read the Space) and a variable `SPACE_ID`
-(e.g. `aryan11142/office-os-dashboard`). Scheduled workflows run from the
+(e.g. `your-name/office-os-dashboard`). Scheduled workflows run from the
 default branch, so it starts once this is merged.
 
 ### On a phone

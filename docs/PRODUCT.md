@@ -29,6 +29,9 @@ agents doing, who allowed it, and can we prove it.
 
 ## How it's deployed
 
+The code is free to read, and running it needs a paid licence. See
+[LICENSE](../LICENSE).
+
 * **Self-hosted.** Each customer runs their own instance, or one install
   serves several offices kept apart. It runs in Docker (compose file
   included) or as a hardened systemd service. No data leaves your network

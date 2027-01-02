@@ -1,136 +1,145 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Office — the offer for small automation agencies</title>
-<style>
-  :root{
-    --paper:#ffffff;
-    --ink:#14181f;
-    --muted:#39414e;
-    --line:#c4cad4;
-    --soft:#f2f4f8;
-  }
-  @media (prefers-color-scheme: dark){
-    :root{
-      --paper:#12151b;
-      --ink:#eef1f6;
-      --muted:#c6cdd9;
-      --line:#3a4250;
-      --soft:#1b2029;
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Office for Automation Agencies</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #1a1a1a;
+      --muted: #4a4a4a;
+      --line: #d0d0d0;
+      --accent: #0066cc;
+      --accent-hover: #0052a3;
     }
-  }
-  @media print{
-    :root{
-      --paper:#ffffff;
-      --ink:#14181f;
-      --muted:#2f3742;
-      --line:#9aa2b0;
-      --soft:#f4f5f7;
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1a1a1a;
+        --fg: #f0f0f0;
+        --muted: #b0b0b0;
+        --line: #404040;
+        --accent: #66a3ff;
+        --accent-hover: #8ab4ff;
+      }
     }
-    body{font-size:10pt;line-height:1.35;}
-    .card{break-inside:avoid;}
-    header{break-after:avoid;}
-  }
-  @page{size:A4;margin:12mm;}
-  *{box-sizing:border-box;}
-  html,body{margin:0;padding:0;}
-  body{
-    background:var(--paper);
-    color:var(--ink);
-    font-family:"Segoe UI",Roboto,"Noto Sans",Arial,Helvetica,sans-serif;
-    font-size:11pt;
-    line-height:1.4;
-    padding:10mm;
-    max-width:190mm;
-  }
-  header{border-bottom:2px solid var(--ink);padding-bottom:4mm;margin-bottom:4mm;}
-  h1{font-size:20pt;margin:0 0 1mm 0;letter-spacing:0.2px;}
-  h2{font-size:11.5pt;margin:0 0 1.5mm 0;text-transform:uppercase;letter-spacing:0.6px;}
-  p{margin:0 0 1.5mm 0;}
-  ul,ol{margin:0 0 1.5mm 0;padding-left:5mm;}
-  li{margin-bottom:1mm;}
-  .tag{color:var(--muted);font-size:10pt;}
-  .grid{display:block;}
-  .card{
-    background:var(--soft);
-    border:1px solid var(--line);
-    border-radius:2mm;
-    padding:3mm 4mm;
-    margin-bottom:3mm;
-  }
-  .two{display:block;}
-  .yes{font-weight:600;}
-  .foot{
-    border-top:1px solid var(--line);
-    margin-top:3mm;
-    padding-top:3mm;
-    display:block;
-  }
-  .slot{
-    display:inline-block;
-    border:1px dashed var(--line);
-    border-radius:1mm;
-    padding:0.5mm 2mm;
-    font-weight:600;
-  }
-  strong{font-weight:700;}
-  @media (min-width:900px){
-    .two{display:flex;gap:4mm;}
-    .two > .card{flex:1;}
-    .foot{display:flex;justify-content:space-between;gap:4mm;}
-  }
-</style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 12pt; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+      max-width: 210mm;
+      margin: 0 auto;
+      padding: 20mm 15mm;
+    }
+    @media print {
+      body { padding: 15mm 10mm; font-size: 11pt; }
+      @page { margin: 0; size: A4; }
+    }
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+      color: var(--fg);
+    }
+    .subtitle {
+      font-size: 1.1rem;
+      color: var(--muted);
+      margin-bottom: 2rem;
+    }
+    section { margin-bottom: 1.75rem; page-break-inside: avoid; }
+    h2 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.25rem;
+      border-bottom: 2px solid var(--line);
+      color: var(--fg);
+    }
+    p { margin-bottom: 0.5rem; color: var(--fg); }
+    ul { margin: 0.5rem 0 0.5rem 1.5rem; color: var(--fg); }
+    li { margin-bottom: 0.35rem; }
+    .price-box {
+      background: var(--line);
+      border: 1px solid var(--line);
+      padding: 1rem;
+      margin: 1rem 0;
+      font-size: 1.1rem;
+    }
+    .price-box strong { color: var(--fg); }
+    .contact-box {
+      background: var(--line);
+      border: 1px solid var(--line);
+      padding: 1rem;
+      margin-top: 1.5rem;
+      text-align: center;
+      font-size: 1.1rem;
+    }
+    .contact-box strong { color: var(--fg); }
+    .step { margin-bottom: 0.75rem; }
+    .step strong { display: inline-block; width: 2rem; }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .footer { margin-top: 2rem; font-size: 0.85rem; color: var(--muted); text-align: center; }
+  </style>
 </head>
 <body>
+  <header>
+    <h1>Office for Automation Agencies</h1>
+    <p class="subtitle">An open-source automation suite you own, priced for small Indian agencies</p>
+  </header>
 
-<header>
-  <h1>Office</h1>
-  <p class="tag">An automation suite for small Indian businesses. This page is the offer for small automation agencies.</p>
-</header>
-
-<section class="card">
-  <h2>Who it is for</h2>
-  <p>Small automation agencies in India that build and look after books, billing and chat flows for the businesses they serve. You already know the ground work: bank exports, invoice piles, GST months, order messages. Office is the set of pieces you can put under that work, on your own machine, with your own data.</p>
-</section>
-
-<section class="card">
-  <h2>What an agency gets</h2>
-  <ul>
-    <li><strong>Accounting and GST automations.</strong> Bank-to-books reconciliation from any CSV export, by reference, by amount and date, split payouts, then suggested journal entries for bank-only lines. GSTIN check digits, CGST plus SGST against IGST, rates, totals, duplicate invoice numbers. GSTR-3B and TDS worksheets to copy onto the portal.</li>
-    <li><strong>Connectors.</strong> Tally, Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext and Business Central: read invoices and bills, push approved journals as drafts where the app has them. Secrets from environment variables only, https only.</li>
-    <li><strong>WhatsApp orders.</strong> Signed webhooks only, STOP opts out, answers only from the business's own notes, and every reply waits for a yes.</li>
-    <li><strong>Agent pipelines on free open models.</strong> Build jobs write only the files a job allows and run the whole suite in their own process before anything is offered to you.</li>
-    <li class="yes"><strong>Nothing runs without the owner's yes.</strong> Every action that reaches a person, books money or changes a record waits as a check. An approved check runs once; an old one expires.</li>
-  </ul>
-</section>
-
-<div class="two">
-  <section class="card">
-    <h2>What a first pilot looks like</h2>
-    <ol>
-      <li><strong>Pick one job.</strong> One bank export, one month of invoices, or one order flow.</li>
-      <li><strong>Point Office at it.</strong> Import the export or the documents, and let the checks fill up.</li>
-      <li><strong>Say yes, once, by hand.</strong> Approve the checks you agree with; approved ones run once and export as CSV or as drafts.</li>
-    </ol>
+  <section>
+    <h2>Who this is for</h2>
+    <p>Small automation agencies in India that build and run workflows for clients using tools like n8n, WhatsApp Business, and accounting software. You want to offer more without hiring more, and you want your clients to own what you build.</p>
   </section>
 
-  <section class="card">
+  <section>
+    <h2>What an agency gets</h2>
+    <p>Office includes accounting and GST automations, connectors, WhatsApp orders, and agent pipelines on free open models. Nothing runs without the owner's yes.</p>
+    <ul>
+      <li><strong>Accounting and GST:</strong> Bank-to-books reconciliation from any CSV export, GSTIN validation, CGST/SGST/IGST math, duplicate invoice detection, GSTR-3B worksheet, TDS and MSME compliance — every entry waits for approval.</li>
+      <li><strong>Connectors:</strong> Tally, Zoho Books, QuickBooks Online, Xero, Odoo, ERPNext, Business Central, NetSuite, Sage Accounting; SAP and others via n8n, Zapier or Make webhooks. Secrets from environment variables only, HTTPS only.</li>
+      <li><strong>WhatsApp orders:</strong> Signed Cloud API webhooks, STOP opt-out, answers only from the business's own notes, every reply waits for a yes (dashboard or owner texting YES). Low-risk intents can be allowed to go alone.</li>
+      <li><strong>Agent pipelines on free open models:</strong> Invoice and bill capture from PDF, text or photo with figure re-checking; receivables and payables aging; month-end checklist; expense claims against policy; 13-week cash forecast — all as checks awaiting approval.</li>
+      <li><strong>Owner control:</strong> Every action that reaches a person, books money or changes a record waits as a check. An approved check runs once; an old one expires after a day. The dashboard at /agency shows what waits on you.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>First pilot in three steps</h2>
+    <div class="step"><strong>1.</strong> Connect one client's bank CSV and WhatsApp number; Office builds reconciliation checks and a WhatsApp order flow.</div>
+    <div class="step"><strong>2.</strong> You and the client approve checks from the dashboard for two weeks; Office runs only what you both say yes to.</div>
+    <div class="step"><strong>3.</strong> Review the GSTR-3B worksheet, TDS list and cash forecast Office produced; decide whether to continue.</div>
+  </section>
+
+  <section>
     <h2>What Office does not do</h2>
-    <p>It never files, pays or sends without a person's yes. No GST return is filed, no tax is deposited, no money moves, no message leaves from Office. Journals are never posted on their own; reminders and worksheets are drafted for a person to send.</p>
+    <ul>
+      <li>It never files returns, pays taxes, or deposits TDS.</li>
+      <li>It never sends a WhatsApp message, email, or reminder without a person's yes.</li>
+      <li>It never posts a journal, locks a month, or pushes to an accounting app without an approved check.</li>
+      <li>It never signs in to government portals (GST, TRACES, MCA) or banking portals.</li>
+      <li>It never runs an agent action outside the 24-hour WhatsApp window without a template approval.</li>
+    </ul>
+    <p class="muted">Every output is a worksheet or draft for a person to review and act on.</p>
   </section>
-</div>
 
-<section class="card">
-  <h2>How to start</h2>
-  <p>Tell us the one job you want first. Office is set up on your own machine, the pilot runs on your own data, and you keep the checks. Money is held in paise as whole numbers throughout.</p>
-</section>
+  <section>
+    <h2>How to start</h2>
+    <div class="price-box">
+      <p><strong>First agency:</strong> free two-week pilot.</p>
+      <p><strong>After pilot:</strong> ₹15,000 a month.</p>
+    </div>
+    <p>You get the full suite, source code, and the /agency dashboard. No lock-in. You host it.</p>
+    <div class="contact-box">
+      <p>Contact: <strong>[CONTACT]</strong></p>
+    </div>
+  </section>
 
-<footer class="foot">
-  <p>Price: the first agency gets a free two-week pilot. After that, Office is &#8377;15,000 a month.</p>
-  <p>Contact: <span class="slot">[CONTACT]</span></p>
-</footer>
-
+  <footer class="footer">
+    <p>Office — open-source automation for small Indian businesses. This page is a draft; nothing is posted, sent, or paid for.</p>
+  </footer>
 </body>
 </html>

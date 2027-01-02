@@ -25,7 +25,7 @@ from . import app_desk, app_words, auth, dost, dost_chat, dost_docs, dost_routin
 from .config import Settings
 
 WEB = Path(__file__).with_name("webapp")
-NAMES = ("chat", "map", "control", "work", "terminals", "code", "approvals", "results", "schedules", "tools", "settings")
+NAMES = ("chat", "map", "control", "team", "work", "terminals", "code", "approvals", "results", "schedules", "tools", "settings")
 STYLES = ("layout.css", "look.css", "fleet.css", "code.css")
 SCRIPTS = ("client.js", "dom.js", "fleet.js") + tuple(f"screen_{n}.js" for n in NAMES) + ("main.js",)
 KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
@@ -137,6 +137,38 @@ def control(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
                           for h in status["handovers"]]}
 
 
+def team(settings: Settings, name: str, worker: str = "", now: Optional[float] = None) -> Dict[str, Any]:
+    """One team up close, or one of its workers: goal, desks, the live log and what the owner can press."""
+    from . import app_control, app_worker
+    from .agency import company, orchestra, space, steer
+    now = time.time() if now is None else now
+    jobs = [dict(j, title=app_words.title(j.get("title"))) for j in _jobs(settings)]
+    status = space.company_status(settings)
+    for t in status["teams"]:
+        for j in t["running"]:
+            j["title"] = app_words.title(j["title"])
+    view = app_control.view(status, company.numbers(jobs, company.day(now), now=now), [], steer.paused(settings), frozen(settings))
+    found = next((t for t in view["teams"] if t["team"] == name), None)
+    if found is None:
+        raise Refused(404, "Office has no team with that name.")
+    found["does"] = found["does"][:1].upper() + found["does"][1:]
+    if not worker:
+        return {"team": found, "worker": None}
+    if all(w["name"] != worker for w in found["workers"]):
+        raise Refused(404, "That worker isn't on this team now.")
+    job = next((j for j in jobs if j.get("status") == "running" and j.get("worker") == worker), None)
+    log = [dict(a, note=_plain(a.get("note"))) for a in orchestra.activity(settings, 1500)] if job else []
+    return {"team": found, "worker": app_worker.detail(worker, job, log, now)}
+
+
+# What an empty table is waiting for, in the owner's words
+EMPTY = {"releases": "Nothing waits to be released. A new version of Office's tools shows here with its tests, for your yes.",
+         "pipelines": "No pipeline has run yet. One shows here when a schedule or a form starts it.",
+         "triggers": "No pipeline runs on a schedule yet. You add one on the old dashboard for now.",
+         "leads": "No sales leads yet. They show here when a form or a file brings one in.",
+         "browser": "Office hasn't used its web browser yet. Each page it opens will be listed here."}
+
+
 def tools(settings: Settings) -> Dict[str, Any]:
     """What the old dashboard shows, one table per tool. Only to look at: its uploads and buttons are still there."""
     from .agency import space
@@ -161,7 +193,7 @@ def tools(settings: Settings) -> Dict[str, Any]:
             out.append({"id": key, "name": name, "line": line(), "columns": columns, "rows": rows()[:100]})
         except Exception:  # one tool that can't be read mustn't hide the others
             out.append({"id": key, "name": name, "line": "Office couldn't read this one just now.", "columns": columns, "rows": []})
-    return {"tools": out}
+    return {"tools": [dict(t, empty=EMPTY.get(t["id"], "")) for t in out]}
 
 
 def terminals(settings: Settings, now: Optional[float] = None) -> Dict[str, Any]:
@@ -306,11 +338,31 @@ def decide(settings: Settings, body: Dict[str, Any], person: Dict[str, Any], dev
 
 def press(settings: Settings, body: Dict[str, Any], who: str) -> Dict[str, Any]:
     """Every other button. An unknown one is refused."""
+    from .agency import steer
     act, ref, value = str(body.get("act", "")), body.get("ref"), str(body.get("value") or "")
     said = f"pressed {act} in the Office app"
     if act == "edit" and str(ref).startswith("draft:"):
         d = dost.edit_draft(settings, str(ref)[len("draft:"):], body=value)
         return {"ok": True, "revision": d["revision"]}
+    try:
+        if act in ("pause", "resume") and str(ref).startswith(("team:", "worker:")):
+            steer.set_paused(settings, str(ref), act == "pause")
+            return {"ok": True}
+        if act in ("tell", "lesson"):
+            steer.tell(settings, int(ref), value, lesson=act == "lesson")
+            return {"ok": True}
+        if act in ("first", "again", "stop-job"):
+            {"first": steer.start_next, "again": steer.again, "stop-job": steer.stop}[act](settings, ref)
+            return {"ok": True}
+        if act == "goal":
+            aim = float(value)
+            if not 0 <= aim <= 1000:
+                raise steer.SteerError("Give a number from 0 to 1,000.")
+            from .agency import space
+            space.set_team_goal(settings, str(ref), aim, "owner")
+            return {"ok": True}
+    except steer.SteerError as no:
+        raise Refused(409, str(no)) from no
     if act in ("pause", "resume"):
         dost_routines.set_routine_state(settings, ref, act)
     elif act == "end-reminder":
@@ -408,6 +460,8 @@ def _api(settings: Settings, method: str, name: str, raw: bytes, headers: Dict[s
             "settings": lambda: settings_view(settings, can, agent)}
         if name.startswith("results/"):
             data = result(settings, name[len("results/"):])
+        elif name.startswith("team/"):
+            data = team(settings, *name[len("team/"):].split("/", 1))
         elif name == "code" or name.startswith("code/"):
             if not owner:
                 raise Refused(403, "Only the owner can open the Code page.")

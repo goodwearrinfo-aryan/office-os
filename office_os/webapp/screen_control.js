@@ -33,6 +33,7 @@ window.OfficeScreens.control = (data, ui) => {
   };
 
   const findNode = id => nodes.find(n => n.id === id);
+  const inside = n => n.id !== "team:Helpers" && (n.kind === "team" || (["lead", "worker"].includes(n.kind) && n.state !== "gone"));
   const getChildren = parentId => nodes.filter(n => n.parent === parentId);
 
   const viewButtons = ["div", { class: "fseg", role: "group", label: "Show as" }, ...["tree", "orbit", "list"].map(v => [
@@ -87,6 +88,7 @@ window.OfficeScreens.control = (data, ui) => {
         node.title ? ["p", {}, node.title] : null,
         ["div", { class: "row" },
           node.job ? ["button", { class: "btn go", act: "open", ref: node.id }, "Open terminal"] : null,
+          inside(node) ? ["button", { class: "btn" + (node.job ? "" : " go"), act: "into", ref: node.id }, node.kind === "team" ? "Open the team" : "Notes and freeze"] : null,
           ["button", { class: "btn", act: "close" }, "Close"]]
       ];
     }

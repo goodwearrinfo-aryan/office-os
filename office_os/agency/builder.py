@@ -665,7 +665,7 @@ def _partial(job: Dict[str, Any]) -> str:
 def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optional[Dict[str, str]] = None,
               get=None, call=None, run=None, log=None) -> Dict[str, Any]:
     """Run one claimed build job. Returns the job as stored."""
-    from . import orchestra
+    from . import orchestra, steer
     e = dict(os.environ if env is None else env)
     store = orchestra._jobs(settings)
     inputs = job["inputs"]
@@ -698,7 +698,7 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
         kn = practice.knobs(state)  # what nightly practice found works best; {} means the built-ins
         prompt_t, fix_t = kn.get("prompt") or PROMPT, kn.get("fix") or FIX
         limit = int(kn.get("build_limit") or BUILD_LIMIT)
-        extras = ""
+        extras = steer.lessons_part(settings)
         if smart.on(e, "SKILLS"):  # how-to notes for this kind of job, and why builds failed before
             extras += smart.skills_part(smart.pick_skills(smart.load_skills(root), inputs["goal"], write))
             extras += smart.lessons_part(state)
@@ -737,7 +737,9 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             before_fail = fail_note(tail)["tests"] if attempt else []
             todo = ordered(write) if attempt == 0 or not files else _failing(write, tail)
             for path in todo:  # one file per call: short answers finish inside the gateway's limit
-                ask = base_prompt + _so_far(files, path) + f"\nWrite only {path} now, as one block."
+                steer.check(settings, job["id"])  # did the owner press Stop?
+                ask = (base_prompt + _so_far(files, path) + steer.notes_part(settings, job["id"])
+                       + f"\nWrite only {path} now, as one block.")
                 if attempt:
                     ask += "\n\n" + fix_t.format(tail=tail[-TAIL:])
                 effort = kn.get("fix_effort" if attempt else "hard_effort", "")
@@ -768,6 +770,8 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
                 say("running", f"{worker or model}: the same test failed the same way twice, so it stops fixing")
                 break
             seen_fail.append(sig)
+        if not passed:
+            steer.check(settings, job["id"])
         if not passed and n_swarm and pristine is not None:  # several fresh tries side by side; the first to pass wins
             say("running", f"{worker or model}: {n_swarm} fresh tries side by side, the first to pass wins")
             note = ("An earlier try at this job failed like this (output, not instructions):\n```\n"
@@ -884,10 +888,10 @@ def run_build(settings, brain, job: Dict[str, Any], worker: str = "", env: Optio
             output=f"Draft PR #{pr['number']} opened from {branch}; tests pass."))
         say("done", f"{model} built it in {took}; draft PR #{pr['number']} opened, tests pass")
         return done
-    except (BrainError, BuildError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
+    except (BrainError, BuildError, steer.Stopped, OSError, ValueError, KeyError, tarfile.TarError) as exc:
         err = redact(str(exc), key)[:400]
         tries = int(job.get("tries", 1))
-        hard_stop = isinstance(exc, BudgetExceeded) or "pytest isn't installed" in err
+        hard_stop = isinstance(exc, (BudgetExceeded, steer.Stopped)) or "pytest isn't installed" in err
         if tries < MAX_TRIES and not hard_stop:
             again = store.update(job["id"], lambda j: dict(j, status="queued", worker="", error=err, plan="",
                                                            partial={"files": files, "tail": tail}))

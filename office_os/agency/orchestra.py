@@ -365,15 +365,19 @@ def claim(settings, worker: str = "", lanes=("fast", "hard"), older_than: float 
     """Take the oldest queued job on one of `lanes` (the first lane first) for `worker`, only
     one queued at least `older_than` seconds ago. The pick and the change happen under one
     lock, so no two workers get the same job."""
+    from . import steer
     lanes = tuple(lanes)
     cutoff = time.time() - older_than
+    allowed = steer.may_take(settings, worker)  # the owner may have frozen this worker or the job's team
     return _jobs(settings).take(
         lambda j: j["status"] == "queued" and lane(j) in lanes
         and float(j.get("updated_at") or j.get("created_at") or 0) <= cutoff
-        and float(j.get("not_before") or 0) <= time.time(),  # a job waiting for an earlier job's file
+        and float(j.get("not_before") or 0) <= time.time()  # a job waiting for an earlier job's file
+        and allowed(j),
         lambda j: dict(j, status="running", started_at=time.time(), worker=worker,
                        tries=int(j.get("tries", 0)) + 1),
-        order=lambda j: (lanes.index(lane(j)) if lane(j) in lanes else 9, 0 if j.get("first") else 1,
+        order=lambda j: (0 if j.get("next") else 1,  # the owner pressed Start next on it
+                         lanes.index(lane(j)) if lane(j) in lanes else 9, 0 if j.get("first") else 1,
                          int(j.get("rank", 10 ** 6)) if j.get("first") else 0,  # first jobs in the file's order
                          FIRST.get(j.get("kind"), 9), j.get("id", 0)))  # jobs the owner put first go first
 

@@ -18,7 +18,7 @@ window.OfficeScreens.tools = (data, ui) => {
         "li", {},
         ["button", {class: "row", act: "tool", ref: t.id},
           ["b", {}, t.name],
-          t.line ? ["small", {}, t.line] : null
+          t.line || !(t.rows || []).length ? ["small", {}, t.line || "Nothing yet"] : null
         ]
       ])]);
     }
@@ -33,7 +33,7 @@ window.OfficeScreens.tools = (data, ui) => {
 
   const rows = openTool.rows || [];
   if (rows.length === 0) {
-    kids.push(["p", {}, "Nothing here yet."]);
+    kids.push(["p", {}, openTool.empty || "Nothing here yet."]);
   } else {
     kids.push(["div", {class: "tablebox"}, [
       "table", {},

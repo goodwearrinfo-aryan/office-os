@@ -4,6 +4,9 @@ window.OfficeScreens = window.OfficeScreens || {};
 window.OfficeScreens.approvals = function (data, ui) {
   const { cards, can, decided } = data;
   const editingRef = ui.editing;
+  const marked = ui.marked || [];
+  const simple = cards.filter(c => c.kind !== "question");   // a question has its own answers, so it is never part of "all"
+  const ticked = simple.filter(c => marked.includes(c.ref));
 
   function countLine(n) {
     if (n === 0) return "Nothing waits for you.";
@@ -56,7 +59,9 @@ window.OfficeScreens.approvals = function (data, ui) {
   function buildCard(card) {
     const isEditing = editingRef === card.ref;
     const children = [
-      ["h3", {}, card.title],
+      can && simple.length > 1 && card.kind !== "question" && !isEditing
+        ? ["button", { class: "tick", role: "checkbox", act: "mark", ref: card.ref, checked: marked.includes(card.ref) }, ["i", {}], ["h3", {}, card.title]]
+        : ["h3", {}, card.title],
       buildMeta(card),
       ["div", { class: "paper" }, card.text]
     ];
@@ -92,6 +97,17 @@ window.OfficeScreens.approvals = function (data, ui) {
     ["h1", {}, "Approvals"],
     ["p", {}, countLine(cards.length)]
   ];
+
+  if (can && simple.length > 1) {
+    const warned = ticked.filter(c => c.warning).length, n = ticked.length;
+    mainChildren.push(["div", { class: "many" }, ...(ui.sure && n
+      ? [["p", {}, `Allow ${n === 1 ? "this one" : "these " + n}?` + (warned ? ` ${warned} of them ${warned === 1 ? "has" : "have"} a warning.` : "") + " You have ten seconds to undo each."],
+        ["div", { class: "row" }, ["button", { class: "btn go", act: "many-yes" }, `Yes, allow ${n}`], ["button", { class: "btn", act: "many-no" }, "Not now"]]]
+      : [["div", { class: "row" },
+        ["button", { class: "btn", act: "mark-all" }, n === simple.length ? "Clear all" : "Select all"],
+        n ? ["button", { class: "btn go", act: "many" }, `Allow ${n}`] : null,
+        n ? ["button", { class: "btn", act: "many-decline" }, `Decline ${n}`] : null]])]);
+  }
 
   for (const card of cards) {
     mainChildren.push(buildCard(card));

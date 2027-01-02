@@ -1,103 +1,95 @@
-from __future__ import annotations
-
+"""Pause and resume workers or teams."""
 import json
-import os
-import threading
 from pathlib import Path
-from typing import Any, List
-
-from office_os.exceptions import PermissionError, ValueError
+from typing import List
 
 
-def _ensure_folder(path: Path) -> None:
-    """Create the folder for *path* if it does not exist."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+def _validate_name(kind: str, name: str) -> str:
+    """Validate a team or worker name after the prefix."""
+    if not name or not name.strip():
+        raise ValueError(f"{kind} name cannot be blank")
+    if "\n" in name or "\r" in name:
+        raise ValueError(f"{kind} name must be a single line")
+    if len(name) > 80:
+        raise ValueError(f"{kind} name cannot exceed 80 characters")
+    return name.strip()
 
 
-def _read(path: Path) -> List[str]:
-    """Read the paused list from *path*.
+def _parse_spec(spec: str) -> tuple[str, str]:
+    """Parse a spec like 'team:Quality' or 'worker:Nemotron #1'."""
+    if spec.startswith("team:"):
+        name = spec[5:]
+        return "team", _validate_name("team", name)
+    elif spec.startswith("worker:"):
+        name = spec[7:]
+        return "worker", _validate_name("worker", name)
+    else:
+        raise ValueError("spec must start with 'team:' or 'worker:'")
 
-    Returns an empty list if the file is missing or empty.
-    Raises ``ValueError`` for any problem with the content.
-    """
-    if not path.is_file():
+
+def _read_paused(path: Path) -> List[str]:
+    """Read the paused list from file. Raises PermissionError if unreadable."""
+    if not path.exists():
         return []
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        raise ValueError("cannot read paused file") from None
-
-    if not isinstance(data, list):
-        raise ValueError("paused file must contain a list")
-    for item in data:
-        if not isinstance(item, str):
-            raise ValueError("paused file items must be strings")
-    return data
-
-
-def _write(path: Path, data: List[str]) -> None:
-    """Write *data* to a temporary file in the same folder and replace it atomically."""
-    _ensure_folder(path)
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+        if isinstance(data, list):
+            return [str(x) for x in data]
+        return []
+    except (json.JSONDecodeError, OSError):
+        raise PermissionError("cannot read pause file")
 
 
 def paused(path: Path) -> List[str]:
-    """Return the list of paused teams or workers.
-
-    An empty list means nothing is paused.  A missing file is treated as empty.
-    """
-    return _read(path)
-
-
-def pause(path: Path, who: str, by: str) -> None:
-    """Add *who* to the paused list.
-
-    Only the ``owner`` may change the list; otherwise a ``PermissionError`` is raised.
-    The *who* must be either ``team:NAME`` or ``worker:NAME``; any other value raises ``ValueError``.
-    """
-    if by != "owner":
-        raise PermissionError("only owner may pause")
-    if not (who.startswith("team:") and who[5:].isidentifier()) and not (who.startswith("worker:") and who[7:].isidentifier()):
-        raise ValueError("invalid who")
-    current = _read(path)
-    if who not in current:
-        current.append(who)
-        _write(path, current)
-
-
-def resume(path: Path, who: str, by: str) -> None:
-    """Remove *who* from the paused list.
-
-    Only the ``owner`` may change the list; otherwise a ``PermissionError`` is raised.
-    The *who* must be either ``team:NAME`` or ``worker:NAME``; any other value raises ``ValueError``.
-    """
-    if by != "owner":
-        raise PermissionError("only owner may resume")
-    if not (who.startswith("team:") and who[5:].isidentifier()) and not (who.startswith("worker:") and who[7:].isidentifier()):
-        raise ValueError("invalid who")
-    current = _read(path)
-    if who in current:
-        current.remove(who)
-        _write(path, current)
+    """Return list of paused specs like ['team:Quality', 'worker:Nemotron #1']."""
+    try:
+        return _read_paused(path)
+    except PermissionError:
+        return []
 
 
 def may_work(path: Path, worker: str, team: str) -> bool:
-    """Return ``True`` if *worker* may work in *team*.
-
-    ``worker`` must be ``worker:NAME``; ``team`` must be a team name.
-    If the paused file cannot be read or does not contain a proper list, ``False`` is returned.
-    If the file is missing, ``True`` is returned.
-    """
-    if not worker.startswith("worker:") or not worker[7:].isidentifier():
-        raise ValueError("invalid worker")
-    if team == "":
-        raise ValueError("invalid team")
+    """Return True if neither the worker nor their team is paused."""
     try:
-        paused_list = _read(path)
-    except ValueError:
+        paused_list = _read_paused(path)
+    except PermissionError:
         return False
-    return f"team:{team}" not in paused_list
+    worker_spec = f"worker:{worker}"
+    team_spec = f"team:{team}"
+    return worker_spec not in paused_list and team_spec not in paused_list
+
+
+def pause(path: Path, spec: str, by: str) -> None:
+    """Pause a team or worker. Only 'owner' can pause."""
+    if by != "owner":
+        raise PermissionError("only owner can pause")
+    kind, name = _parse_spec(spec)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        current = _read_paused(path)
+    except PermissionError:
+        current = []
+    spec_full = f"{kind}:{name}"
+    if spec_full not in current:
+        current.append(spec_full)
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(current, f)
+
+
+def resume(path: Path, spec: str, by: str) -> None:
+    """Resume a team or worker. Only 'owner' can resume."""
+    if by != "owner":
+        raise PermissionError("only owner can resume")
+    kind, name = _parse_spec(spec)
+    if not path.exists():
+        return
+    try:
+        current = _read_paused(path)
+    except PermissionError:
+        raise PermissionError("cannot read pause file to resume")
+    spec_full = f"{kind}:{name}"
+    if spec_full in current:
+        current.remove(spec_full)
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(current, f)

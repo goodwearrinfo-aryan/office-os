@@ -4,9 +4,9 @@
 (function () {
   const Office = window.Office, Screens = window.OfficeScreens, draw = window.OfficeDraw;
   const Fleet = window.OfficeFleet;
-  const NAMES = ["chat", "control", "work", "terminals", "code", "approvals", "results", "schedules", "tools", "settings", "more"];
+  const NAMES = ["chat", "control", "team", "work", "terminals", "code", "approvals", "results", "schedules", "tools", "settings", "more"];
   const IN_MORE = {code: "Code", schedules: "Schedules", tools: "Tools", settings: "Settings"};   // on a phone these sit behind More
-  const OFF = ["new", "take", "tell", "pause", "stop", "invite", "sign-out"];   // Office can't do these to one worker yet, and his private office has no guests or sign-out of its own, so no page offers them
+  const OFF = ["new", "take", "tell", "pause", "stop", "invite", "sign-out"];   // a terminal is only to watch (a worker's page has these), and his private office has no guests or sign-out of its own
   const OFF_CODE = ["lesson", "merge"];   // a lesson has no reader yet, and merging is his own press on GitHub
   const ICONS = {code: "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14", chat: "M4 5h16v11H10l-5 4v-4H4z", more: "M5 11a1 1 0 1 0 .01 0M12 11a1 1 0 1 0 .01 0M19 11a1 1 0 1 0 .01 0", tools: "M4 8h16v11H4zM9 8V5h6v3M4 13h16", control: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
     work: "M5 21V4h14v17M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4",
@@ -17,10 +17,11 @@
     chat: {messages: [], waiting: 0, can: false},
     work: {frozen: false, at_work: 0, workers: [], jobs: {working: [], waiting: [], failed: [], finished: []}},
     approvals: {cards: [], decided: [], can: false}, results: {rows: [], open: null},
-    schedules: {can: false, scheduled: [], watches: [], reminders: []}, settings: null, terminals: null, control: null, tools: null, code: null, more: {}};
+    schedules: {can: false, scheduled: [], watches: [], reminders: []}, settings: null, terminals: null, control: null, team: null, tools: null, code: null, more: {}};
   const before = Number(localStorage.getItem("office-seen")) || 0;   // when this device last had Office open, for "new lines"
   const data = Object.assign({}, EMPTY), held = {}, edited = {}, decided = [];
-  const ui = {draft: "", busy: false, picked: null, editing: null, error: "", name: "", open: null};
+  const ui = {draft: "", busy: false, picked: null, editing: null, error: "", name: "", open: null, job: null, marked: [], sure: false, can: true};
+  const into = {team: "", worker: "", goal: false};   // the team or worker that is open up close
   const map = {view: "tree", picked: null, find: "", only: "all"};   // what Mission control is showing
   const code = {tab: "chat", find: "", path: "", typed: {}};   // the Code page: which tab and file, and words not saved yet
   const $ = id => document.getElementById(id);
@@ -76,12 +77,13 @@
     for (const s of NAMES) boxes[s].hidden = s !== name;
     for (const a of document.querySelectorAll("#nav a")) {
       const to = a.getAttribute("href").slice(1);
-      if (to === (name === "terminals" ? "work" : name) || (to === "more" && IN_MORE[name])) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      if (to === ({terminals: "work", team: "control"}[name] || name) || (to === "more" && IN_MORE[name])) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     if (badge) { badge.textContent = n; badge.hidden = !n; }
     document.querySelector("main").classList.toggle("wide", name === "control");
     if (name === "control") { control(); return; }
     if (name === "code") { drawCode(); return; }
+    if (name === "team") { if (data.team) draw(boxes.team, Screens.team(data.team, into)); return; }
     if (name === "more") { draw(boxes.more, ["div", {class: "col"}, ["h1", {}, "More"], ["ul", {class: "list"}, ...Object.entries(IN_MORE).map(([to, words]) => ["li", {}, ["a", {class: "row", href: "#" + to}, words]])]]); return; }
     const d = view(name), log = boxes.chat.querySelector(".log");
     const low = log && log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -129,10 +131,14 @@
     test: async () => { for (const path of Object.keys(code.typed)) if (!await saveCode(path)) return; if (await codePress("test")) say("Sent. GitHub is running the tests."); },
     fresh: async () => { if (Object.keys(code.typed).length) { say("You have words that aren't saved yet. Save them first."); return; } code.path = ""; if (await codePress("fresh")) say("A new copy of the newest code."); }};
 
+  const teamPath = () => "team/" + encodeURIComponent(into.team) + (into.worker ? "/" + encodeURIComponent(into.worker) : "");
+  function enter(team, worker) { Object.assign(into, {team, worker, goal: false}); data.team = null; boxes.team.replaceChildren(); if (current() === "team") load("team"); else location.hash = "team"; }
+
   async function load(name) {
     if (name === "more") return;
+    if (name === "team" && !into.team) { location.hash = "control"; return; }
     try {
-      const got = name === "work" ? await Office.getWork() : name === "approvals" ? await Office.getApprovals() : await ask(name === "code" && code.path ? "code/" + encodeURI(code.path) : name);
+      const got = name === "work" ? await Office.getWork() : name === "approvals" ? await Office.getApprovals() : await ask(name === "code" && code.path ? "code/" + encodeURI(code.path) : name === "team" ? teamPath() : name);
       data[name] = got && got.data ? got.data : got;
       show();
     } catch (e) { trouble(e); }
@@ -176,13 +182,37 @@
 
   // Everything else is one call that says what was pressed; the server decides whether this person may.
   async function press(act, ref, value) {
-    try { await ask("do", {act, ref, value}); } catch (e) { trouble(e); }
-    load(current());
+    let done = true;
+    try { await ask("do", {act, ref, value}); } catch (e) { trouble(e); done = false; }
+    await load(current()); return done;
+  }
+  async function word(act, ref, thanks) {
+    const box = $("tell-text"), text = box ? box.value.trim() : "";
+    if (!text) { say("Write something first."); return; }
+    if (await press(act, ref, text)) { const b = $("tell-text"); if (b) b.value = ""; say(thanks); }
+  }
+  // Every ticked card goes through the same single yes or no, one by one, each with its own undo.
+  function many(choice) {
+    const refs = view("approvals").cards.filter(c => c.kind !== "question" && ui.marked.includes(c.ref)).map(c => c.ref);
+    ui.marked = []; ui.sure = false;
+    refs.forEach(ref => decide(ref, choice));
+    if (refs.length) say(`${refs.length} ${choice === "allow" ? "allowed" : "declined"}. You have ten seconds to undo.`);
   }
 
   const ACTS = {
     ask: ref => send(ref), desk: ref => { ui.picked = ui.picked === ref ? null : ref; show(); },
-    job: ref => { const j = data.work.jobs.working.find(x => String(x.id) === ref); if (j) { ui.picked = j.worker; show(); document.querySelector("main").scrollTop = 0; } },
+    job: ref => { ui.job = ui.job === ref ? null : ref; const j = data.work.jobs.working.find(x => String(x.id) === ref); if (j && ui.job) ui.picked = j.worker; show(); },
+    watch: ref => { location.hash = "terminals"; next = ref; }, result: ref => { location.hash = "results"; openNext = "job:" + ref; },
+    first: async ref => { if (await press("first", ref)) say("It goes next, when a worker is free."); }, again: async ref => { if (await press("again", ref)) say("Back on the list, in front."); },
+    "stop-job": async ref => { if (await press("stop-job", ref)) say("It stops at its next step. Its work is kept."); },
+    mark: ref => { ui.sure = false; ui.marked = ui.marked.includes(ref) ? ui.marked.filter(x => x !== ref) : ui.marked.concat(ref); show(); },
+    "mark-all": () => { const all = view("approvals").cards.filter(c => c.kind !== "question").map(c => c.ref); ui.sure = false; ui.marked = all.every(r => ui.marked.includes(r)) ? [] : all; show(); },
+    many: () => { ui.sure = true; show(); }, "many-no": () => { ui.sure = false; show(); }, "many-yes": () => many("allow"), "many-decline": () => many("decline"),
+    into: ref => { const n = data.control.nodes.find(x => x.id === ref); if (!n) return; if (n.kind === "team") enter(n.name, ""); else enter((data.control.nodes.find(x => x.id === n.parent) || {}).name || "", n.name); },
+    worker: ref => enter(into.team, ref), back: () => { if (into.worker) enter(into.team, ""); else location.hash = "control"; },
+    goal: () => { into.goal = true; show(); const g = $("goal-n"); if (g) g.focus(); }, "goal-no": () => { into.goal = false; show(); },
+    "goal-save": async ref => { const n = $("goal-n").value; if (n === "") { say("Write a number first."); return; } if (await press("goal", ref, n)) { into.goal = false; say("That's today's goal now."); show(); } },
+    tell: ref => word("tell", ref, "Kept for the worker."), lesson: ref => word("lesson", ref, "Saved. Every later build reads it."),
     allow: ref => decide(ref, "allow"), decline: ref => decide(ref, "decline"), answer: (ref, value) => decide(ref, value), undo,
     edit: ref => { ui.editing = ref; show(); const t = $("edit-text"); if (t) t.focus(); }, unedit: () => { ui.editing = null; show(); },
     save: ref => { edited[ref] = $("edit-text").value; ui.editing = null; say("Your words are saved. Allow sends them."); show(); },
@@ -217,16 +247,16 @@
     if (e.target.id === "text" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(e.target.value); }
     if (e.key === "Escape" && ((current() === "results" && data.results.open) || (current() === "control" && map.picked))) ACTS.close();
   });
-  let next = null;   // the terminal to open on the next page
-  window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; ui.open = next; next = null; show(); document.querySelector("main").scrollTop = 0; load(current()); const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
+  let next = null, openNext = null;   // the terminal, or the result, to open on the next page
+  window.addEventListener("hashchange", () => { ui.editing = null; ui.error = ""; ui.open = next; next = null; show(); document.querySelector("main").scrollTop = 0; load(current()); if (openNext && current() === "results") { ACTS.open(openNext); openNext = null; } const h = boxes[current()].querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } });
 
   if (!$("waiting")) {
     const badge = document.createElement("span"), link = document.querySelector('#nav a[href="#approvals"]');
     badge.id = "waiting"; badge.hidden = true; link.append(" ", badge);
   }
-  for (const [id, after] of [["terminals", "work"], ["code", "work"], ["control", "chat"], ["tools", "schedules"], ["more", "settings"]]) {
+  for (const [id, after] of [["terminals", "work"], ["code", "work"], ["control", "chat"], ["team", "control"], ["tools", "schedules"], ["more", "settings"]]) {
     if (!$(id)) { const s = document.createElement("section"); s.id = id; s.hidden = true; $(after).after(s); }
-    if (id === "terminals" || document.querySelector(`#nav a[href="#${id}"]`)) continue;
+    if (id === "terminals" || id === "team" || document.querySelector(`#nav a[href="#${id}"]`)) continue;
     const a = document.createElement("a"); a.href = "#" + id; a.textContent = {control: "Mission", code: "Code", tools: "Tools", more: "More"}[id];
     if (id === "control") { const all = document.createElement("span"), w = document.createElement("span"); w.className = "lap"; w.textContent = " control"; all.append("Mission", w); a.replaceChildren(all); }
     if (id === "more") a.className = "pho";
@@ -242,5 +272,5 @@
   for (const name of NAMES) { boxes[name] = $(name); boxes[name].replaceChildren(); boxes[name].removeAttribute("aria-labelledby"); boxes[name].setAttribute("aria-label", name); }
   show(); ["chat", "work", "approvals"].forEach(load); if (!["chat", "work", "approvals"].includes(current())) load(current());
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-  Office.poll(work => { data.work = work; if (current() === "work") show(); if (["terminals", "control"].includes(current()) || (current() === "code" && data.code && (data.code.running || data.code.tests.state === "running"))) load(current()); if (!Object.keys(held).length) load("approvals"); }, trouble);
+  Office.poll(work => { data.work = work; if (current() === "work") show(); if (["terminals", "control", "team"].includes(current()) || (current() === "code" && data.code && (data.code.running || data.code.tests.state === "running"))) load(current()); if (!Object.keys(held).length) load("approvals"); }, trouble);
 })();

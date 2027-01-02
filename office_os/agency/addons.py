@@ -203,26 +203,26 @@ def card(text: str) -> Tuple[Dict[str, str], str]:
     return {}, text
 
 
-def _load_addon_modules() -> Dict[str, Addon]:
-    """Import all office_os.agency.addon_* modules and return their ADDON by key."""
-    addons = {}
-    # Import the parent package to get its __path__
+def _modules() -> Dict[str, Any]:
+    """Import office_os.agency.addon_* modules; return module by ADDON key, sorted."""
     from office_os import agency
-    for _, modname, _ in pkgutil.iter_modules(agency.__path__, 'office_os.agency.addon_'):
+    modules: Dict[str, Any] = {}
+    for _, name, _ in pkgutil.iter_modules(agency.__path__):
+        if not name.startswith('addon_'):
+            continue
         try:
-            module = importlib.import_module(modname)
-            addon = getattr(module, 'ADDON', None)
-            if addon is not None:
-                addons[addon.key] = addon
+            module = importlib.import_module('office_os.agency.' + name)
         except Exception:
-            # Ignore modules that fail to import or don't have ADDON
-            pass
-    return addons
+            continue
+        addon = getattr(module, 'ADDON', None)
+        if addon is not None:
+            modules[addon.key] = module
+    return {key: modules[key] for key in sorted(modules)}
 
 
 def catalogue() -> Dict[str, Addon]:
-    """Return a dict of all addons from office_os.agency.addon_* modules, keyed by addon.key."""
-    return _load_addon_modules()
+    """Return each add-on's ADDON by key."""
+    return {key: module.ADDON for key, module in _modules().items()}
 
 
 def notices() -> List[Dict[str, str]]:
@@ -241,51 +241,60 @@ def notices() -> List[Dict[str, str]]:
 
 def tool(settings) -> Dict[str, Any]:
     """Return a tool description for the addons dashboard."""
-    addons = catalogue()
     rows = []
-    for addon in addons.values():
-        target = folder(settings, addon)
-        state = 'On' if (target / '.ready').is_file() else 'Off'
+    for addon in catalogue().values():
+        state = 'On' if (folder(settings, addon) / '.ready').is_file() else 'Off'
         rows.append([addon.name, addon.line, addon.licence, state])
     return {
         'id': 'addons',
         'name': 'Add-ons',
-        'line': 'Manage optional add-ons for Office',
+        'line': 'Outside tools Office can switch on',
         'columns': ['Add-on', 'What it does', 'Licence', 'State'],
         'rows': rows,
     }
 
 
-def main(argv: List[str]) -> int:
-    """CLI entry point: list, add KEY, notices."""
-    if len(argv) < 2:
-        print("Usage: python3 -m office_os.agency.addons [list|add KEY|notices]")
-        return 1
-    cmd = argv[1]
-    if cmd == 'list':
-        for addon in catalogue().values():
-            print(f"{addon.key}: {addon.name} ({addon.line})")
+def main(argv: Optional[List[str]] = None, settings=None,
+         get: Optional[Callable[[str], bytes]] = None) -> int:
+    """Command line entry: list, notices, add KEY."""
+    from office_os import config
+    if argv is None:
+        argv = sys.argv[1:]
+    if settings is None:
+        settings = config.load()
+    command = argv[0] if argv else 'list'
+    if command == 'list':
+        for key, addon in catalogue().items():
+            state = 'On' if (folder(settings, addon) / '.ready').is_file() else 'Off'
+            print(f"{key}: {addon.line} ({state})")
         return 0
-    if cmd == 'add':
-        if len(argv) != 3:
-            print("Usage: python3 -m office_os.agency.addons add KEY")
+    if command == 'notices':
+        for item in notices():
+            print(item['name'])
+            print(item['repo'])
+            print(item['commit'])
+            print(item['licence'])
+            print(item['notice'])
+        return 0
+    if command == 'add' and len(argv) == 2:
+        modules = _modules()
+        if argv[1] not in modules:
+            print(f"Unknown add-on: {argv[1]}")
             return 1
-        key = argv[2]
-        addons = catalogue()
-        if key not in addons:
-            print(f"Unknown addon: {key}")
+        module = modules[argv[1]]
+        try:
+            add(settings, module.ADDON, get=get, check=getattr(module, 'check', None))
+        except (AddonError, OSError, tarfile.TarError) as e:
+            print(str(e)[:200])
             return 1
-        addon = addons[key]
-        # We need settings; in CLI we don't have them, so this is a placeholder.
-        # In reality, the CLI would load settings from the environment.
-        # For the purpose of this module, we just print the command.
-        print(f"To install {addon.key}, run the add function with settings.")
+        except Exception as e:
+            print(str(e)[:200])
+            return 1
+        print(f"{module.ADDON.name} is on")
         return 0
-    if cmd == 'notices':
-        for n in notices():
-            print(f"{n['name']} ({n['repo']}@{n['commit']}) - {n['licence']}")
-            if n['notice']:
-                print(f"  {n['notice']}")
-        return 0
-    print(f"Unknown command: {cmd}")
+    print("Usage: addons [list|notices|add KEY]")
     return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

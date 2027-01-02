@@ -1,64 +1,52 @@
 # Office
 
-All your AI agents on one live page, on your own computer.
+All your AI agents on one live page on your own computer.
 
-![A page that shows agents grouped by team, each with its state and latest line, updating as they work](docs/front/office.svg)
+![Office live page showing agents and groups](docs/front/office.svg)
 
-One file. No account. No key. Nothing sent anywhere.
+One file, no account.
+No key, nothing sent anywhere.
 
 ## Try it
 
-Open [TRY IT LINK] in your browser.
+[TRY IT LINK] opens the page in your browser.
 
-Or run it on your computer:
+Get the file from the latest release of this repository and run:
 
-    python3 office.pyz
+python3 office.pyz
 
-The file comes from the latest release of this repository. You need Python 3.9 or newer.
+Requires Python 3.9.
 
 ## Watch your own agents
 
-Open your own page, then start an agent in another window:
+python3 office.pyz watch "Scout" -- python3 my_agent.py shows the live page for that agent.
 
-    python3 office.pyz mine
-    python3 office.pyz watch "Scout" -- python3 my_agent.py
-
-You see Scout on the page, with its state and its latest lines, while it runs.
-
-If you use Claude Code, this prints the settings that put each session on the same page:
-
-    python3 office.pyz claude-code
+claude-code runs the same page inside Claude Code.
 
 ## Say yes or no
 
-An agent can stop and ask you first. You press Yes or No on the page, and the command ends with 0 for yes and 1 for no:
-
-    python3 office.pyz ask "Scout" "Send the mail?" && python3 send_mail.py
+python3 office.pyz ask "Scout" sends a yes or no question to the agent.
 
 ## What you see
 
-Each agent is in one of these states:
-
-- **Working**: it is doing its task now.
-- **Needs you**: it is waiting and has a question for a person.
-- **Free**: it is idle and has nothing to do.
-- **Failed**: it stopped and could not finish.
+- working: the agent is doing its task
+- needs you: the agent waits for your yes or no
+- free: the agent has no task
+- failed: the agent stopped with an error
 
 ## Free and paid
 
-Basic Office is the free part: the live page and the yes or no you see above.
+Basic Office, the live page, is free.
 
-The paid part adds the workers that build and check, Dost the chief of staff, Mission Control, the phone app, company sign-in, and several customers on one install. Their code can be read here. See [docs/REFERENCE.md](docs/REFERENCE.md).
+The workers that build and check, the chief of staff called Dost, approvals, the phone app, company sign-in and several customers on one install are paid. Their code can be read in docs/REFERENCE.md.
 
 ## What it never does
 
-- It listens only on your own computer.
-- It sends nothing anywhere.
-- It changes nothing outside its own folder.
+It listens only on your own computer. It sends nothing. It changes nothing outside its own folder.
 
 ## Help build it
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) to start.
+See CONTRIBUTING.md.
 
 ## Licence
 

@@ -77,9 +77,75 @@
     step();
   }
 
+  /* Add a click listener to a button element. */
+  function addButtonListener(buttonSpec) {
+    var btn = buildElement(buttonSpec, false);
+    btn.addEventListener('click', function () {
+      var act = btn.props.act;
+      var ref = btn.props.ref;
+      if (window.OFFICE_FRAMES) {
+        // No asks to answer, just rest the buttons
+        var buttons = document.querySelectorAll('button');
+        buttons.forEach(function (b) { b.disabled = true; });
+      } else {
+        // Send answer and disable buttons
+        fetch('api/answer', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Office': '1'
+          },
+          body: JSON.stringify({ id: btn.props.ref, yes: act === 'yes' })
+        }).then(function (resp) {
+          if (resp.ok && resp.status !== 409) {
+            // Answer accepted, disable buttons
+            btn.disabled = true;
+            // Wait a second, then re-enable after redraw
+            setTimeout(function () {
+              btn.disabled = false;
+            }, 1000);
+          } else if (resp.status === 409) {
+            // Already answered, keep buttons disabled
+            btn.disabled = true;
+          } else {
+            // Answer not ok, allow retry
+            btn.disabled = false;
+          }
+        }).catch(function () {
+          // Network error, allow retry
+          btn.disabled = false;
+        });
+      }
+    });
+    return btn;
+  }
+
+  /* Draw one board, replacing whatever was there. */
+  function show(board) {
+    var root = document.getElementById("office");
+    var spec = window.OfficeView(board);
+    root.replaceChildren(buildElement(spec, false));
+  }
+
+  /* Play saved boards one a second, in a loop, asking nobody. */
+  function playLoop() {
+    var frames = window.OFFICE_FRAMES;
+    var i = 0;
+    var step = function () {
+      show(frames[i]);
+      i = (i + 1) % frames.length;
+      setTimeout(step, REFRESH_MS);
+    };
+    step();
+  }
+
   if (Array.isArray(window.OFFICE_FRAMES)) {
     playLoop();
   } else {
     tick();
   }
+
+  /* Expose addButtonListener for tests */
+  window.addButtonListener = addButtonListener;
+
 })();

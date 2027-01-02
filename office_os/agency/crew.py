@@ -294,7 +294,13 @@ class Loop:
         if autonomy.frozen(self.s):  # Freeze: no new work of any kind starts
             self.last = {"ran": 0, "frozen": True, "note": "Office is frozen."}
             return self.last
-        if autonomy.slowed(self.s):  # the watchdog slowed things down after a stall
+        from . import health
+        try:  # room to work: close leftovers and take fewer jobs when it's tight, restart once if that fails
+            health.tick(self.s, dict(self.env), save=(lambda: self.after({"ran": 0, "reason": "restart"}))
+                        if self.after else (lambda: None))
+        except Exception:  # nosec B110: a failed look never stops the crew
+            pass
+        if autonomy.slowed(self.s) or health.fewer(self.s):  # after a stall, or while the server is nearly full
             self.last = run(self.s, env=self.env, fast=1, hard=1)
         else:
             self.last = run(self.s, env=self.env)
@@ -331,5 +337,7 @@ def status(settings, loop: Optional[Loop] = None) -> str:
     on = "running in the background" if loop and loop.running() else "not running"
     who = ", ".join(f"{j.get('worker') or j.get('model')} on #{j['id']}" for j in run_[:8]) or "nobody"
     team = f"{len(_ROSTER)} workers: {', '.join(_ROSTER)}. " if _ROSTER else ""
+    from . import health
+    room = health.line(settings)
     return (f"Crew {on}. {team}Busy now: {who}. Waiting: {lanes['hard']} hard, {lanes['fast']} easy. "
-            f"Done: {sum(1 for j in js if j['status'] == 'done')}.")
+            f"Done: {sum(1 for j in js if j['status'] == 'done')}." + (f" {room}" if room else ""))

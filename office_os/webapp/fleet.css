@@ -72,7 +72,7 @@ input.ffind{grid-area:find;min-width:0;width:100%;background:#0f121a;border:1.5p
 .fzoom button:hover,.fchips button:hover,.fseg button:not([aria-pressed=true]):hover{background:#1d2332}
 .ffoot{grid-area:foot;display:flex;gap:10px;align-items:center;margin:0 -12px;padding:7px 14px;background:#0b0d13;border-top:1px solid #1f2431;font-size:14px;line-height:1.25;color:var(--mute);min-height:36px}
 .ffoot p{font-size:14px;white-space:nowrap}.ffoot p:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
-.fpanel{grid-area:panel;min-width:0;background:#10131c;border:1.5px solid #3a4154;border-radius:14px;padding:12px 14px 14px;display:grid;gap:9px;box-shadow:0 14px 40px #000a}
+.fpanel{grid-area:panel;min-width:0;position:relative;z-index:2;background:#10131c;border:1.5px solid #3a4154;border-radius:14px;padding:12px 14px 14px;display:grid;gap:9px;box-shadow:0 14px 40px #000a}
 .fpanel h2{font-size:19px;line-height:1.2}.fpanel .row{display:flex;flex-wrap:wrap;gap:8px}
 .flist{grid-area:gap/gap/panel/gap;overflow-y:auto;overscroll-behavior:contain;background:#07080c;margin:0 -12px;padding:6px 16px 20px}
 .flist h2{margin:10px 0 2px}

@@ -1,213 +1,173 @@
-"""Moving picture of the office as an animated SVG."""
+"""One moving SVG picture of the office, a second per board."""
 import html
-from typing import Any
+
+STROKE = {"working": "#6d95ff", "waiting": "#ff6a5e", "idle": "#3a4154", "failed": "#ffd23f"}
+WINDOW = {"working": "#ffd98a", "waiting": "#ff6a5e", "idle": "#1a1e2a", "failed": "#ffd23f"}
+WORD = {"working": "Working", "waiting": "Needs you", "idle": "Free", "failed": "Failed"}
 
 
-def steps(values: list[Any]) -> list[tuple[int, Any]]:
-    """Keep only indices where value changes, starting with 0."""
-    if not values:
-        return []
-    result = [(0, values[0])]
-    for i, v in enumerate(values[1:], 1):
-        if v != result[-1][1]:
-            result.append((i, v))
-    return result
+def steps(values):
+    """Keep only the changes: [(i, v)] where i is 0 or v differs from the one before."""
+    out, prev = [], None
+    for i, v in enumerate(values):
+        if i == 0 or v != prev:
+            out.append((i, v))
+        prev = v
+    return out
 
 
-def animate(attr: str, values: list[str], n: int) -> str:
-    """Return SMIL animate tag for discrete animation, or empty string if constant."""
-    stepped = steps(values)
-    if len(stepped) == 1:
+def animate(attr, values):
+    """A discrete SMIL animate over one value per board, or '' when nothing changes."""
+    kept = steps(values)
+    if len(kept) == 1:
         return ""
-    key_times = ";".join(f"{i / n:.4f}" for i, _ in stepped)
-    vals = ";".join(v for _, v in stepped)
-    return f'<animate attributeName="{attr}" calcMode="discrete" dur="{n}s" repeatCount="indefinite" keyTimes="{key_times}" values="{vals}"/>'
+    n = len(values)
+    times = ";".join("%.4f" % (i / n) for i, _ in kept)
+    vals = ";".join(v for _, v in kept)
+    return ('<animate attributeName="%s" calcMode="discrete" dur="%ds" '
+            'repeatCount="indefinite" keyTimes="%s" values="%s"/>' % (attr, n, times, vals))
 
 
-STATE_COLORS = {
-    "working": "#6d95ff",
-    "waiting": "#ff6a5e",
-    "idle": "#3a4154",
-    "failed": "#ffd23f",
-}
-STATE_WORDS = {
-    "working": "Working",
-    "waiting": "Needs you",
-    "idle": "Free",
-    "failed": "Failed",
-}
-WIN_COLORS = {
-    "working": "#ffd98a",
-    "waiting": "#ff6a5e",
-    "idle": "#1a1e2a",
-    "failed": "#ffd23f",
-}
+def _places(groups):
+    """Map agent id to (column, row) from the first board's groups."""
+    places, col = {}, 0
+    for group in groups:
+        for row, agent in enumerate(group.get("agents", [])):
+            places[agent["id"]] = (col, row)
+        col += 1
+    return places
 
 
-def svg(boards: list[dict]) -> str:
-    """Return an animated SVG string showing the office across all boards."""
+def _card_mid(place):
+    """Middle point of an agent's card."""
+    col, row = place
+    return (230 + col * 300 + 135, 90 + row * 125 + 55)
+
+
+def _cut(text):
+    """Cut shown text to 34 characters."""
+    return (text or "")[:34]
+
+
+def _line_texts(x, y, values, colour):
+    """One text per different value, shown only on the boards that hold it."""
+    out, seen = [], []
+    for v in values:
+        if v not in seen:
+            seen.append(v)
+    for v in seen:
+        shown = ["1" if b == v else "0" for b in values]
+        out.append('<text x="%d" y="%d" font-size="15" fill="%s" opacity="%s">%s%s</text>'
+                   % (x, y, colour, shown[0], html.escape(_cut(v)), animate("opacity", shown)))
+    return out
+
+
+def _agent_over(boards, agent_id):
+    """The agent's record on each board, falling back to the first board's."""
+    first = None
+    out = []
+    for board in boards:
+        found = None
+        for group in board.get("groups", []):
+            for a in group.get("agents", []):
+                if a["id"] == agent_id:
+                    found = a
+        if found is None:
+            found = first
+        if first is None:
+            first = found
+        out.append(found or {})
+    return out
+
+
+def _card(agent, over, x, y):
+    """One agent card: animated stroke, name, task, newest line and state word."""
+    states = [a.get("state", "idle") for a in over]
+    out = ['<rect x="%d" y="%d" width="270" height="110" rx="12" fill="#12141c" '
+           'stroke-width="2" stroke="%s">%s</rect>'
+           % (x, y, STROKE[states[0]], animate("stroke", [STROKE[s] for s in states]))]
+    out.append('<text x="%d" y="%d" font-size="18" fill="#e8eaf2" font-weight="bold">%s</text>'
+               % (x + 16, y + 28, html.escape(agent.get("name", agent["id"]))))
+    out += _line_texts(x + 16, y + 54, [a.get("task", "") for a in over], "#9aa3b8")
+    out += _line_texts(x + 16, y + 76, [(a.get("lines") or [""])[0] for a in over], "#c8cede")
+    out += _line_texts(x + 16, y + 98, [WORD.get(s, s) for s in states], "#e8eaf2")
+    return out
+
+
+def _building(agents, over_by_id):
+    """A night-blue building with one animated window per agent, four across."""
+    out = ['<rect x="20" y="90" width="180" height="400" rx="6" fill="#141a2e"/>',
+           '<rect x="95" y="430" width="40" height="60" fill="#0a0d18"/>']
+    for i, agent in enumerate(agents):
+        states = [a.get("state", "idle") for a in over_by_id[agent["id"]]]
+        out.append('<rect class="win" x="%d" y="150" width="32" height="44" rx="4" '
+                   'fill="%s">%s</rect>'
+                   % (32 + (i % 4) * 40, WINDOW[states[0]],
+                      animate("fill", [WINDOW[s] for s in states])))
+    return out
+
+
+def _handovers(boards, places):
+    """A moving dot for each different handover, between the two cards' middles."""
+    span = {}
+    for i, board in enumerate(boards):
+        for h in board.get("handovers", []):
+            key = (h.get("from"), h.get("to"))
+            first, _last = span.get(key, (i, i))
+            span[key] = (first, i)
+    n = len(boards)
+    out = []
+    for (src, dst), (first, last) in span.items():
+        if src not in places or dst not in places:
+            continue
+        x1, y1 = _card_mid(places[src])
+        x2, y2 = _card_mid(places[dst])
+        start, end = first / n, min((last + 1) / n, 1.0)
+        if end >= 1.0:
+            points, times = "0;0;1", "0;%.4f;1" % start
+        else:
+            points, times = "0;0;1;1", "0;%.4f;%.4f;1" % (start, end)
+        visible = ["1" if any(h.get("from") == src and h.get("to") == dst
+                              for h in b.get("handovers", [])) else "0" for b in boards]
+        out.append('<circle r="6" fill="#ffd23f" opacity="%s">%s'
+                   '<animateMotion dur="%ds" repeatCount="indefinite" calcMode="linear" '
+                   'keyPoints="%s" keyTimes="%s" path="M%d %d L%d %d"/></circle>'
+                   % (visible[0], animate("opacity", visible), n, points, times,
+                      x1, y1, x2, y2))
+    return out
+
+
+def svg(boards):
+    """Return one looping SVG picture of the office, one second per board."""
     if not boards:
         raise ValueError("boards must not be empty")
-    n = len(boards)
     first = boards[0]
-
-    # Collect agents in order, with their fixed positions
-    agents = []  # list of (agent_id, group_idx, agent_idx_in_group, group_name, agent_name)
-    for gi, group in enumerate(first["groups"]):
-        for ai, agent in enumerate(group["agents"]):
-            agents.append((agent["id"], gi, ai, group["name"], agent["name"]))
-
-    # Card positions
-    card_w, card_h = 270, 110
-    group_x = [230 + gi * 300 for gi in range(len(first["groups"]))]
-    max_agents = max(len(g["agents"]) for g in first["groups"])
-    card_y = [90 + ai * 125 for ai in range(max_agents)]
-
-    # Building window positions (4 across)
-    win_w, win_h = 40, 30
-    win_start_x, win_start_y = 30, 60
-    win_gap_x, win_gap_y = 50, 40
-
-    # Precompute per-board values for each agent
-    agent_states = {aid: [] for aid, *_ in agents}
-    agent_tasks = {aid: [] for aid, *_ in agents}
-    agent_lines = {aid: [] for aid, *_ in agents}
-    agent_questions = {aid: [] for aid, *_ in agents}
-    for board in boards:
-        for group in board["groups"]:
-            for agent in group["agents"]:
-                aid = agent["id"]
-                agent_states[aid].append(agent["state"])
-                agent_tasks[aid].append(agent["task"])
-                agent_lines[aid].append(agent["lines"][0] if agent["lines"] else "")
-                agent_questions[aid].append(agent["question"])
-
-    # Precompute handover paths
-    handovers_seen = {}
-    for bi, board in enumerate(boards):
-        for h in board.get("handovers", []):
-            key = (h["from"], h["to"], h["task"])
-            if key not in handovers_seen:
-                handovers_seen[key] = [bi, bi]
-            else:
-                handovers_seen[key][1] = bi
-
-    # Build SVG parts
-    parts = []
-    parts.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img">')
-    parts.append(f"<title>{html.escape(first['title'])}</title>")
-    parts.append(f"<desc>Animated office board with {len(agents)} agents across {len(first['groups'])} groups</desc>")
-    parts.append('<rect width="1000" height="600" fill="#07080c"/>')
-    parts.append(f'<text x="500" y="40" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" fill="#e8e8e8">{html.escape(first["title"])}</text>')
-
-    # Building background
-    parts.append('<rect x="10" y="10" width="180" height="580" rx="8" fill="#0d1220" stroke="#1a1e2a" stroke-width="2"/>')
-    parts.append('<rect x="50" y="500" width="100" height="60" fill="#1a1e2a" stroke="#3a4154" stroke-width="2"/>')  # door
-
-    # Windows - one per agent, 4 across
-    for idx, (aid, gi, ai, gname, aname) in enumerate(agents):
-        col = idx % 4
-        row = idx // 4
-        wx = win_start_x + col * win_gap_x
-        wy = win_start_y + row * win_gap_y
-        win_values = [WIN_COLORS[agent_states[aid][bi]] for bi in range(n)]
-        anim = animate("fill", win_values, n)
-        parts.append(f'<rect class="win" x="{wx}" y="{wy}" width="{win_w}" height="{win_h}" rx="3" fill="{win_values[0]}" stroke="#3a4154" stroke-width="1">{anim}</rect>')
-
-    # Cards for each agent
-    for aid, gi, ai, gname, aname in agents:
-        cx = group_x[gi]
-        cy = card_y[ai]
-        # Card background
-        parts.append(f'<rect x="{cx}" y="{cy}" width="{card_w}" height="{card_h}" rx="8" fill="#0f141e" stroke="#3a4154" stroke-width="2"/>')
-        # Stroke animation
-        stroke_values = [STATE_COLORS[agent_states[aid][bi]] for bi in range(n)]
-        stroke_anim = animate("stroke", stroke_values, n)
-        parts.append(f'<rect x="{cx}" y="{cy}" width="{card_w}" height="{card_h}" rx="8" fill="none" stroke="{stroke_values[0]}" stroke-width="3">{stroke_anim}</rect>')
-        # Name
-        parts.append(f'<text x="{cx + 15}" y="{cy + 25}" font-family="system-ui, sans-serif" font-size="16" fill="#e8e8e8">{html.escape(aname)}</text>')
-        # Group name
-        parts.append(f'<text x="{cx + 15}" y="{cy + 45}" font-family="system-ui, sans-serif" font-size="12" fill="#8a8a8a">{html.escape(gname)}</text>')
-
-        # Three lines: task, newest line, state word
-        # Task
-        task_values = [html.escape(agent_tasks[aid][bi])[:34] for bi in range(n)]
-        task_opacity = ["1" if bi == 0 else "0" for bi in range(n)]
-        for bi, val in enumerate(task_values):
-            if bi == 0 or val != task_values[bi - 1]:
-                opacity_anim = animate("opacity", task_opacity, n) if len(set(task_opacity)) > 1 else ""
-                parts.append(f'<text x="{cx + 15}" y="{cy + 70}" font-family="system-ui, sans-serif" font-size="12" fill="#e8e8e8">{val}</text>')
-        # Newest line
-        line_values = [html.escape(agent_lines[aid][bi])[:34] for bi in range(n)]
-        line_opacity = ["1" if bi == 0 else "0" for bi in range(n)]
-        for bi, val in enumerate(line_values):
-            if bi == 0 or val != line_values[bi - 1]:
-                opacity_anim = animate("opacity", line_opacity, n) if len(set(line_opacity)) > 1 else ""
-                parts.append(f'<text x="{cx + 15}" y="{cy + 90}" font-family="system-ui, sans-serif" font-size="12" fill="#e8e8e8">{val}</text>')
-        # State word
-        state_values = [STATE_WORDS[agent_states[aid][bi]] for bi in range(n)]
-        state_opacity = ["1" if bi == 0 else "0" for bi in range(n)]
-        for bi, val in enumerate(state_values):
-            if bi == 0 or val != state_values[bi - 1]:
-                opacity_anim = animate("opacity", state_opacity, n) if len(set(state_opacity)) > 1 else ""
-                parts.append(f'<text x="{cx + 15}" y="{cy + 110}" font-family="system-ui, sans-serif" font-size="12" fill="#e8e8e8">{val}</text>')
-
-    # Handover circles
-    for key, (start_bi, end_bi) in handovers_seen.items():
-        from_id, to_id, task = key
-        # Find middles of cards for from and to agents on first board
-        from_agent = None
-        to_agent = None
-        for ag in first["groups"][0]["agents"] + first["groups"][1]["agents"] if len(first["groups"]) > 1 else first["groups"][0]["agents"]:
-            if ag["id"] == from_id:
-                from_agent = ag
-            if ag["id"] == to_id:
-                to_agent = ag
-        if from_agent is None or to_agent is None:
-            continue
-        # Card middle x: group_x[gi] + 135, y: card_y[ai] + 55
-        # Simplified: use agent positions from first board
-        from_gi = None
-        from_ai = None
-        to_gi = None
-        to_ai = None
-        for gi, group in enumerate(first["groups"]):
-            for ai, agent in enumerate(group["agents"]):
-                if agent["id"] == from_id:
-                    from_gi, from_ai = gi, ai
-                if agent["id"] == to_id:
-                    to_gi, to_ai = gi, ai
-        if from_gi is None or to_gi is None:
-            continue
-        from_cx = group_x[from_gi] + 135
-        from_cy = card_y[from_ai] + 55
-        to_cx = group_x[to_gi] + 135
-        to_cy = card_y[to_ai] + 55
-        # Duration n seconds, path between two points
-        dur = n
-        # start and end are board indices: first board is 0, last is n-1, end value is n
-        start_x = from_cx
-        start_y = from_cy
-        end_x = to_cx
-        end_y = to_cy
-        # keyPoints: 0;0;1;1 for two points, or 0;0;1 for one segment
-        if start_bi == end_bi - 1:  # consecutive boards
-            kp = "0;0;1"
-            kt = f"0;{start_bi / n:.4f};{(end_bi + 1) / n:.4f};1" if n > 1 else "0;0;1"
-        else:
-            kp = "0;0;1;1"
-            kt = f"0;{start_bi / n:.4f};{end_bi / n:.4f};1"
-        circle_cx = (from_cx + to_cx) / 2
-        circle_cy = (from_cy + to_cy) / 2
-        parts.append(f'<circle cx="{circle_cx}" cy="{circle_cy}" r="5" fill="#ffd23f" opacity="0.5">')
-        parts.append(f'<animateMotion dur="{dur}s" repeatCount="indefinite" path="M{start_x} {start_y} L{end_x} {end_y}" calcMode="linear" keyPoints="{kp}" keyTimes="{kt}"/>')
-        parts.append('</circle>')
-
-    parts.append('</svg>')
-    return "".join(parts)
+    groups = first.get("groups", [])
+    places = _places(groups)
+    agents = [a for g in groups for a in g.get("agents", [])]
+    over_by_id = {a["id"]: _agent_over(boards, a["id"]) for a in agents}
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 520" role="img" '
+           'font-family="system-ui, sans-serif">',
+           '<title>%s</title>' % html.escape(first.get("title", "Office")),
+           '<desc>%s</desc>' % html.escape("One moving picture of the office, a second per board."),
+           '<rect x="0" y="0" width="840" height="520" fill="#07080c"/>',
+           '<text x="230" y="50" font-size="26" fill="#e8eaf2">%s</text>'
+           % html.escape(first.get("title", "Office"))]
+    for g in groups:
+        col = next(i for i, gg in enumerate(groups) if gg is g)
+        out.append('<text x="%d" y="75" font-size="16" fill="#9aa3b8">%s</text>'
+                   % (230 + col * 300, html.escape(g.get("name", ""))))
+    for agent in agents:
+        col, row = places[agent["id"]]
+        out += _card(agent, over_by_id[agent["id"]], 230 + col * 300, 90 + row * 125)
+    out += _building(agents, over_by_id)
+    out += _handovers(boards, places)
+    out.append('</svg>')
+    return "".join(out)
 
 
 if __name__ == "__main__":
-    import sample
+    import importlib
+    sample = importlib.import_module("office_os.basic.sample")
     for t in range(60):
-        print(svg([sample.sample_board(t)]))
+        print(svg([sample.board(t)]))

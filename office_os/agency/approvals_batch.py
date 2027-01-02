@@ -1,115 +1,125 @@
-"""Approvals batch helpers for the Office Approvals page.
+"""Batch approvals for the Approvals page.
 
-Provides functions to turn pending checks into display rows, compute a warning
-line for risky selections, and approve many checks at once.
+Turns pending checks into display rows, builds a warning line for risky kinds,
+and approves many checks at once with an injected decide function.
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
-LINKEDIN_URL = "https://www.linkedin.com/feed/"
+KINDS = ("public_post", "delete", "money", "merge_main", "message", "other")
 
 
-def _kind(action: str, summary: str) -> str:
-    """Return the kind of action based on keywords in action and summary."""
-    text = (action + " " + summary).lower()
-    if any(w in text for w in ("post", "publish")):
+def _kind_from(action: str, summary: str) -> str:
+    """Map action and summary words to a kind."""
+    text = f"{action} {summary}".lower()
+    if "post" in text or "publish" in text:
         return "public_post"
-    if any(w in text for w in ("delete", "remove")):
+    if "delete" in text or "remove" in text:
         return "delete"
-    if any(w in text for w in ("pay", "spend", "money", "refund")):
+    if "pay" in text or "spend" in text or "money" in text or "refund" in text:
         return "money"
     if "merge_into_main" in text or "merge to main" in text:
         return "merge_main"
-    if any(w in text for w in ("send", "email", "message")):
+    if "send" in text or "email" in text or "message" in text:
         return "message"
     return "other"
 
 
-def _sentence(action: str, summary: str) -> str:
-    """Return a plain sentence combining action and summary."""
-    return f"{action}: {summary}"
+def _what_happens(action: str, summary: str) -> str:
+    """One plain sentence from action and summary."""
+    base = summary.strip()
+    if not base.endswith("."):
+        base += "."
+    return base[0].upper() + base[1:] if base else ""
 
 
 def rows(checks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Convert pending checks into display rows.
-
-    Each row contains: id, what_happens, full_text, kind, risky, copy_open, source.
-    """
-    result = []
-    for check in checks:
-        kind = _kind(check["action"], check["summary"])
-        what_happens = _sentence(check["action"], check["summary"])
-        full_text = check["summary"]
-        risky = kind in ("public_post", "merge_main")
+    """Convert pending checks into display rows."""
+    out = []
+    for c in checks:
+        kind = _kind_from(c.get("action", ""), c.get("summary", ""))
+        risky = c.get("risk") == "high"
         copy_open = None
         if kind == "public_post":
             copy_open = {
                 "label": "Copy and open LinkedIn",
-                "text": full_text,
-                "url": LINKEDIN_URL,
+                "text": c.get("summary", ""),
+                "url": "https://www.linkedin.com/feed/",
             }
-        result.append({
-            "id": check["id"],
-            "what_happens": what_happens,
-            "full_text": full_text,
+        out.append({
+            "id": c["id"],
+            "what_happens": _what_happens(c.get("action", ""), c.get("summary", "")),
+            "full_text": c.get("summary", ""),
             "kind": kind,
             "risky": risky,
             "copy_open": copy_open,
-            "source": check["source"],
+            "source": c.get("source", ""),
         })
-    return result
+    return out
 
 
-def warning(rows: List[Dict[str, Any]], ids: List[int]) -> str:
-    """Return a one-line warning counting risky kinds among the ticked ids.
-
-    Risky kinds are public_post and merge_main. Returns empty string if none.
-    """
-    kind_to_phrase = {
-        "public_post": "public posts",
-        "merge_main": "merge to main",
-    }
-    counts = {phrase: 0 for phrase in kind_to_phrase.values()}
-    for row in rows:
-        if row["id"] in ids:
-            phrase = kind_to_phrase.get(row["kind"])
-            if phrase:
-                counts[phrase] += 1
-    parts = []
-    for phrase in ("public posts", "merge to main"):
-        if counts[phrase]:
-            parts.append(f"{counts[phrase]} {phrase}")
+def warning(rows: List[Dict[str, Any]], ids: List[Any]) -> str:
+    """One line counting risky kinds for the given ids, or empty string."""
+    id_set = set(ids)
+    counts: Dict[str, int] = {}
+    for r in rows:
+        if r["id"] in id_set and r["risky"]:
+            kind = r["kind"]
+            if kind == "public_post":
+                label = "public posts"
+            elif kind == "merge_main":
+                label = "merge to main"
+            elif kind == "delete":
+                label = "deletes"
+            elif kind == "money":
+                label = "money actions"
+            elif kind == "message":
+                label = "messages"
+            else:
+                label = "other"
+            counts[label] = counts.get(label, 0) + 1
+    if not counts:
+        return ""
+    parts = [f"{v} {k}" for k, v in counts.items()]
     return ", ".join(parts)
 
 
 def approve_many(
-    ids: List[int],
+    ids: List[Any],
     rows: List[Dict[str, Any]],
-    decide: Callable[[int, bool, str, str], Any],
+    decide: Callable[[Any, bool, str, str], None],
     owner_said: str,
     by: str,
-) -> Dict[str, List[int]]:
+) -> Dict[str, List[Any]]:
     """Approve each ticked id by calling decide once per id.
 
     Returns dict with approved and skipped lists.
-    Refuses all (returns all skipped) when `by` is not 'owner'.
-    Skips ids not found in rows and rows where source equals `by` (self-block).
+    Refuses all if by is not 'owner'.
+    Skips ids not in rows.
+    Skips rows whose source equals by.
     """
-    if by != "owner":
-        return {"approved": [], "skipped": ids}
+    approved: List[Any] = []
+    skipped: List[Any] = []
 
-    row_by_id = {row["id"]: row for row in rows}
-    approved = []
-    skipped = []
-    for id_ in ids:
-        row = row_by_id.get(id_)
-        if row is None:
-            skipped.append(id_)
+    if by != "owner":
+        return {"approved": [], "skipped": list(ids)}
+
+    row_by_id = {r["id"]: r for r in rows}
+    seen = set()
+
+    for n in ids:
+        if n in seen:
             continue
-        if row["source"] == by:
-            skipped.append(id_)
+        seen.add(n)
+        row = row_by_id.get(n)
+        if not row:
+            skipped.append(n)
             continue
-        decide(id_, True, owner_said, by)
-        approved.append(id_)
+        if row.get("source") == by:
+            skipped.append(n)
+            continue
+        decide(n, True, owner_said, by)
+        approved.append(n)
+
     return {"approved": approved, "skipped": skipped}

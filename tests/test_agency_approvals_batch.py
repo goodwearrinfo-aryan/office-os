@@ -4,148 +4,205 @@ from __future__ import annotations
 import pytest
 
 from office_os.agency.approvals_batch import (
+    KINDS,
+    _kind_from,
+    _what_happens,
     rows,
     warning,
     approve_many,
-    _kind,
-    _sentence,
-    LINKEDIN_URL,
 )
 
 
-def test_plain_sentences():
-    """Checks that action/summary words map to correct kind."""
+def test_plain_sentences() -> None:
+    """what_happens returns a plain sentence ending with a period."""
     checks = [
-        {"id": 1, "action": "post", "summary": "Post on LinkedIn", "source": "pipeline"},
-        {"id": 2, "action": "pay", "summary": "Pay vendor 1000", "source": "whatsapp"},
-        {"id": 3, "action": "delete", "summary": "Remove old file", "source": "pipeline"},
-        {"id": 4, "action": "merge_into_main", "summary": "Merge branch to main", "source": "github"},
-        {"id": 5, "action": "send", "summary": "Email client", "source": "crm"},
-        {"id": 6, "action": "other", "summary": "Do something else", "source": "manual"},
+        {"id": 1, "action": "post", "summary": "Post about new feature", "risk": "low"},
+        {"id": 2, "action": "delete", "summary": "Remove old record", "risk": "high"},
     ]
-    rs = rows(checks)
-    kinds = [r["kind"] for r in rs]
-    assert kinds == ["public_post", "money", "delete", "merge_main", "message", "other"]
-
-    # what_happens is a plain sentence
-    assert rs[0]["what_happens"] == "post: Post on LinkedIn"
-    assert rs[1]["what_happens"] == "pay: Pay vendor 1000"
-
-    # copy_open only for public_post
-    assert rs[0]["copy_open"] == {
-        "label": "Copy and open LinkedIn",
-        "text": "Post on LinkedIn",
-        "url": LINKEDIN_URL,
-    }
-    for r in rs[1:]:
-        assert r["copy_open"] is None
+    out = rows(checks)
+    assert out[0]["what_happens"] == "Post about new feature."
+    assert out[1]["what_happens"] == "Remove old record."
 
 
-def test_warning_line():
-    """Verifies warning counts risky kinds or returns empty string."""
+def test_kinds_categorisation() -> None:
+    """Action and summary words map to the correct kind."""
+    cases = [
+        ("post", "Publish on LinkedIn", "public_post"),
+        ("publish", "Post update", "public_post"),
+        ("delete", "Remove user", "delete"),
+        ("remove", "Delete file", "delete"),
+        ("pay", "Spend money on ads", "money"),
+        ("spend", "Pay vendor", "money"),
+        ("refund", "Money back", "money"),
+        ("merge_into_main", "Merge to main branch", "merge_main"),
+        ("merge", "Merge to main", "merge_main"),
+        ("send", "Email customer", "message"),
+        ("email", "Send message", "message"),
+        ("message", "Notify team", "message"),
+        ("archive", "Old data", "other"),
+    ]
+    for action, summary, expected in cases:
+        assert _kind_from(action, summary) == expected
+
+
+def test_warning_line() -> None:
+    """warning returns a comma-separated count of risky kinds."""
     checks = [
-        {"id": 1, "action": "post", "summary": "Post A", "source": "pipeline"},
-        {"id": 2, "action": "post", "summary": "Post B", "source": "pipeline"},
-        {"id": 3, "action": "merge_into_main", "summary": "Merge to main", "source": "github"},
-        {"id": 4, "action": "send", "summary": "Email", "source": "crm"},  # not risky
+        {"id": 1, "action": "post", "summary": "Post A", "risk": "high"},
+        {"id": 2, "action": "post", "summary": "Post B", "risk": "high"},
+        {"id": 3, "action": "merge_into_main", "summary": "Merge to main", "risk": "high"},
+        {"id": 4, "action": "delete", "summary": "Remove", "risk": "low"},
     ]
-    rs = rows(checks)
-
-    # tick risky ones
-    line = warning(rs, [1, 2, 3])
+    r = rows(checks)
+    # Only ids 1,2,3 are high risk; 4 is low risk
+    line = warning(r, [1, 2, 3, 4])
     assert line == "2 public posts, 1 merge to main"
 
-    # tick non-risky only
-    line = warning(rs, [4])
-    assert line == ""
-
-    # tick none
-    line = warning(rs, [])
-    assert line == ""
+    # No risky kinds
+    line2 = warning(r, [4])
+    assert line2 == ""
 
 
-def test_select_all():
-    """Verifies approve_many approves every ticked id."""
+def test_select_all() -> None:
+    """approve_many processes all pending ids when all are selected."""
     checks = [
-        {"id": 1, "action": "post", "summary": "Post A", "source": "pipeline"},
-        {"id": 2, "action": "pay", "summary": "Pay vendor", "source": "whatsapp"},
+        {"id": 1, "source": "src1", "action": "post", "summary": "Post", "risk": "low"},
+        {"id": 2, "source": "src2", "action": "delete", "summary": "Delete", "risk": "high"},
     ]
-    rs = rows(checks)
+    r = rows(checks)
     calls = []
 
-    def decide(n, approve, owner_said, by):
-        calls.append((n, approve, owner_said, by))
+    def decide(n, approved, owner_said, by):
+        calls.append((n, approved, owner_said, by))
 
-    result = approve_many([1, 2], rs, decide, "I approve", "owner")
-    assert result == {"approved": [1, 2], "skipped": []}
-    assert calls == [(1, True, "I approve", "owner"), (2, True, "I approve", "owner")]
-
-
-def test_non_owner_refused():
-    """Calls approve_many with by='admin', expects all skipped."""
-    checks = [
-        {"id": 1, "action": "post", "summary": "Post A", "source": "pipeline"},
-    ]
-    rs = rows(checks)
-    calls = []
-
-    def decide(n, approve, owner_said, by):
-        calls.append((n, approve, owner_said, by))
-
-    result = approve_many([1], rs, decide, "I approve", "admin")
-    assert result == {"approved": [], "skipped": [1]}
-    assert calls == []  # decide never called
-
-
-def test_unknown_ids_skipped():
-    """Passes ids not in rows, expects them in skipped list."""
-    checks = [
-        {"id": 1, "action": "post", "summary": "Post A", "source": "pipeline"},
-    ]
-    rs = rows(checks)
-    calls = []
-
-    def decide(n, approve, owner_said, by):
-        calls.append((n, approve, owner_said, by))
-
-    result = approve_many([1, 999], rs, decide, "I approve", "owner")
-    assert result == {"approved": [1], "skipped": [999]}
-    assert calls == [(1, True, "I approve", "owner")]
-
-
-def test_decide_called_once():
-    """Verifies decide(n, True, owner_said, by) called exactly once per approved id."""
-    checks = [
-        {"id": 1, "action": "post", "summary": "Post A", "source": "pipeline"},
-        {"id": 2, "action": "pay", "summary": "Pay vendor", "source": "whatsapp"},
-    ]
-    rs = rows(checks)
-    calls = []
-
-    def decide(n, approve, owner_said, by):
-        calls.append((n, approve, owner_said, by))
-
-    approve_many([1, 2], rs, decide, "I approve", "owner")
+    result = approve_many([1, 2], r, decide, "owner says yes", "owner")
+    assert result["approved"] == [1, 2]
+    assert result["skipped"] == []
     assert len(calls) == 2
-    for n, approve, said, by in calls:
-        assert approve is True
-        assert said == "I approve"
-        assert by == "owner"
+    assert calls[0] == (1, True, "owner says yes", "owner")
+    assert calls[1] == (2, True, "owner says yes", "owner")
 
 
-def test_self_block_source_equals_by():
-    """A row whose source equals 'by' is skipped (self-block)."""
+def test_non_owner_refused() -> None:
+    """approve_many refuses all when by is not 'owner'."""
     checks = [
-        {"id": 1, "action": "post", "summary": "Post A", "source": "owner"},
-        {"id": 2, "action": "pay", "summary": "Pay vendor", "source": "pipeline"},
+        {"id": 1, "source": "src1", "action": "post", "summary": "Post", "risk": "low"},
     ]
-    rs = rows(checks)
+    r = rows(checks)
     calls = []
 
-    def decide(n, approve, owner_said, by):
-        calls.append((n, approve, owner_said, by))
+    def decide(n, approved, owner_said, by):
+        calls.append((n, approved, owner_said, by))
 
-    # by='owner' matches source of check 1
-    result = approve_many([1, 2], rs, decide, "I approve", "owner")
-    assert result == {"approved": [2], "skipped": [1]}
-    assert calls == [(2, True, "I approve", "owner")]
+    result = approve_many([1], r, decide, "owner says yes", "admin")
+    assert result["approved"] == []
+    assert result["skipped"] == [1]
+    assert calls == []
+
+
+def test_unknown_ids_skipped() -> None:
+    """approve_many skips ids not present in rows."""
+    checks = [
+        {"id": 1, "source": "src1", "action": "post", "summary": "Post", "risk": "low"},
+    ]
+    r = rows(checks)
+    calls = []
+
+    def decide(n, approved, owner_said, by):
+        calls.append((n, approved, owner_said, by))
+
+    result = approve_many([1, 999], r, decide, "owner says yes", "owner")
+    assert result["approved"] == [1]
+    assert result["skipped"] == [999]
+    assert len(calls) == 1
+
+
+def test_decide_called_once() -> None:
+    """decide is called exactly once per approved id."""
+    checks = [
+        {"id": 1, "source": "src1", "action": "post", "summary": "Post", "risk": "low"},
+        {"id": 2, "source": "src2", "action": "delete", "summary": "Delete", "risk": "high"},
+    ]
+    r = rows(checks)
+    call_count = {}
+
+    def decide(n, approved, owner_said, by):
+        call_count[n] = call_count.get(n, 0) + 1
+
+    approve_many([1, 2, 1], r, decide, "owner says yes", "owner")
+    assert call_count == {1: 1, 2: 1}
+
+
+def test_owner_said_parameter() -> None:
+    """owner_said string flows to decide."""
+    checks = [
+        {"id": 1, "source": "src1", "action": "post", "summary": "Post", "risk": "low"},
+    ]
+    r = rows(checks)
+    captured = {}
+
+    def decide(n, approved, owner_said, by):
+        captured["owner_said"] = owner_said
+
+    approve_many([1], r, decide, "I approve this", "owner")
+    assert captured["owner_said"] == "I approve this"
+
+
+def test_empty_rows_returns_empty() -> None:
+    """rows with empty input returns empty list."""
+    assert rows([]) == []
+
+
+def test_source_matching_by_prevents_self_approval() -> None:
+    """A row whose source equals by is skipped."""
+    checks = [
+        {"id": 1, "source": "owner", "action": "post", "summary": "Post", "risk": "low"},
+    ]
+    r = rows(checks)
+    calls = []
+
+    def decide(n, approved, owner_said, by):
+        calls.append(n)
+
+    result = approve_many([1], r, decide, "owner says yes", "owner")
+    assert result["approved"] == []
+    assert result["skipped"] == [1]
+    assert calls == []
+
+
+def test_copy_open_for_public_post() -> None:
+    """public_post rows get copy_open with label, text, and LinkedIn URL."""
+    checks = [
+        {"id": 1, "action": "post", "summary": "Hello LinkedIn", "risk": "low"},
+    ]
+    r = rows(checks)
+    assert r[0]["kind"] == "public_post"
+    assert r[0]["copy_open"] == {
+        "label": "Copy and open LinkedIn",
+        "text": "Hello LinkedIn",
+        "url": "https://www.linkedin.com/feed/",
+    }
+
+
+def test_copy_open_none_for_other_kinds() -> None:
+    """Non-public_post rows have copy_open set to None."""
+    checks = [
+        {"id": 1, "action": "delete", "summary": "Remove", "risk": "low"},
+        {"id": 2, "action": "pay", "summary": "Spend", "risk": "high"},
+    ]
+    r = rows(checks)
+    assert r[0]["copy_open"] is None
+    assert r[1]["copy_open"] is None
+
+
+def test_risky_flag_from_risk_high() -> None:
+    """risky is True only when risk is high."""
+    checks = [
+        {"id": 1, "action": "post", "summary": "Post", "risk": "high"},
+        {"id": 2, "action": "post", "summary": "Post", "risk": "medium"},
+        {"id": 3, "action": "post", "summary": "Post", "risk": "low"},
+    ]
+    r = rows(checks)
+    assert r[0]["risky"] is True
+    assert r[1]["risky"] is False
+    assert r[2]["risky"] is False

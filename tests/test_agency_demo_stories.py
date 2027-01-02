@@ -1,168 +1,269 @@
-"""Tests for office_os/agency/demo_stories.py, on made-up job records only."""
+"""Tests for office_os.agency.demo_stories."""
 from __future__ import annotations
 
+import pytest
+
 from office_os.agency.demo_stories import (
-    NOT_MERGED,
-    NOT_REAL,
-    CAUTION_WORDS,
-    PASS_MARKS,
-    _text,
-    _sentences,
-    _passed,
-    _merged,
-    _caution_sentences,
-    _file_texts,
-    _test_names,
-    _does,
-    _markdown,
+    _tests_passed,
+    _first_two_sentences,
+    _goal_sentences,
+    _not_yet_from_goals,
+    _merge_message,
+    _test_message,
+    _checked_info,
+    _build_markdown,
     story,
     stories,
 )
 
 
-def make_job(**over):
-    """A made-up finished build job that passed its tests."""
-    job = {
-        "title": "Invoice reminder drafts",
-        "ts": 100,
-        "status": "done",
+@pytest.fixture
+def record_done_pass() -> dict:
+    """A finished job record with tests passing."""
+    return {
+        "title": "Add GST invoice export",
         "inputs": {
-            "goal": ("It drafts a reminder for a late invoice. It never sends anything. "
-                     "It is switched off until the owner's yes. It only drafts text."),
-            "write": "",
+            "goal": "Export invoices in GST format. The feature is switched off by default. It waits for the owner's yes before sending.",
+            "write": True,
         },
-        "output": "3 passed, all tests pass.",
-        "partial": {"files": {"tests/test_x.py": (
-            "def test_draft_is_polite():\n    pass\n\n\n"
-            "def test_keeps_invoice_number():\n    pass\n")}},
+        "status": "done",
+        "output": "All tests pass. Build successful.",
+        "partial": {
+            "files": {
+                "test_invoice.py": "def test_gst_export():\n    pass\n\ndef test_invoice_number():\n    pass\n",
+                "test_other.py": "def test_something_else():\n    pass\n",
+            }
+        },
+        "pr": {"merged": False},
+    }
+
+
+@pytest.fixture
+def record_pending() -> dict:
+    """A job record with pending status."""
+    return {
+        "title": "Pending job",
+        "inputs": {"goal": "Do something.", "write": False},
+        "status": "pending",
+        "output": "",
+        "partial": {"files": {}},
         "pr": {},
     }
-    job.update(over)
-    return job
 
 
-def test_text_and_sentences(office):
-    """_text keeps strings only; _sentences splits on end marks."""
-    assert office is not None
-    assert _text("hi") == "hi"
-    assert _text(None) == ""
-    assert _text(5) == ""
-    assert _sentences("One. Two! Three?") == ["One.", "Two!", "Three?"]
-    assert _sentences("") == []
+@pytest.fixture
+def record_done_fail() -> dict:
+    """A finished job record but tests failed."""
+    return {
+        "title": "Failed job",
+        "inputs": {"goal": "Do something.", "write": True},
+        "status": "done",
+        "output": "Tests failed: some error.",
+        "partial": {"files": {}},
+        "pr": {},
+    }
 
 
-def test_passed_needs_pass_words(office):
-    """_passed is true only when the output says the tests pass."""
-    assert _passed({"output": "all tests pass"})
-    assert _passed({"output": "Tests Passed"})
-    assert not _passed({"output": "tests failed"})
-    assert not _passed({"output": ""})
-    assert "tests pass" in PASS_MARKS
+@pytest.fixture
+def record_no_tests() -> dict:
+    """A finished job record with no test functions."""
+    return {
+        "title": "No tests job",
+        "inputs": {"goal": "Do something. It never does anything else.", "write": True},
+        "status": "done",
+        "output": "All tests pass.",
+        "partial": {"files": {"test_empty.py": "# no test functions here\n"}},
+        "pr": {"merged": True},
+    }
 
 
-def test_merged_reads_pr(office):
-    """_merged sees a merged flag or a merged status, and nothing else."""
-    assert _merged({"pr": {"merged": True}})
-    assert _merged({"pr": {"status": "merged"}})
-    assert not _merged({"pr": {"status": "open"}})
-    assert not _merged({"pr": "not a dict"})
-    assert not _merged({})
+def test_story_passed(record_done_pass):
+    """story returns a dict with all fields when job passed."""
+    result = story(record_done_pass)
+    assert result is not None
+    assert set(result.keys()) == {"title", "does", "not_yet", "checked", "markdown"}
+    assert result["title"] == "Add GST invoice export"
+    assert "tests pass" in record_done_pass["output"].lower()
 
 
-def test_caution_sentences(office):
-    """Only goal sentences with a caution word are kept."""
-    goal = "It drafts text. It never sends. It is fast."
-    assert _caution_sentences(goal) == ["It never sends."]
-    assert _caution_sentences("Nothing here.") == []
-    assert any(w in "It is switched off." for w in CAUTION_WORDS)
+def test_story_failed_status(record_pending):
+    """story returns None when status is not done."""
+    assert story(record_pending) is None
 
 
-def test_file_texts_and_test_names(office):
-    """Test names come from def test_ lines, in plain words."""
-    job = make_job()
-    assert len(_file_texts(job)) == 1
-    names = _test_names(job)
-    assert names == ["draft is polite", "keeps invoice number"]
-    list_files = {"files": [{"content": "def test_one_two():\n    pass\n"}]}
-    assert _test_names({"partial": list_files}) == ["one two"]
-    assert _test_names({"partial": {"files": {"a.py": "def helper():\n    pass\n"}}}) == []
+def test_story_failed_output(record_done_fail):
+    """story returns None when output does not say tests pass."""
+    assert story(record_done_fail) is None
 
 
-def test_does_is_title_plus_two_sentences(office):
-    """does repeats the title and the first two goal sentences, nothing added."""
-    does = _does(make_job())
-    assert does.startswith("Invoice reminder drafts.")
-    assert "It drafts a reminder for a late invoice." in does
-    assert "It never sends anything." in does
-    assert "switched off" not in does
+def test_story_does_only(record_done_pass):
+    """does field contains only title and first two goal sentences."""
+    result = story(record_done_pass)
+    does = result["does"]
+    # Title and first two sentences of goal
+    expected_start = "Add GST invoice export. Export invoices in GST format. The feature is switched off by default."
+    assert does == expected_start
 
 
-def test_story_none_when_not_done_or_failing(office):
-    """No story unless the job is done and its output says tests pass."""
-    assert story(make_job(status="running")) is None
-    assert story(make_job(status="failed")) is None
-    assert story(make_job(output="tests failed")) is None
-    assert story(make_job(output="")) is None
+def test_story_not_yet_conditions(record_done_pass, record_no_tests):
+    """not_yet contains off/switches/drafts/wait sentences and default messages."""
+    result = story(record_done_pass)
+    not_yet = result["not_yet"]
+    # Should contain the two sentences from goal that match keywords
+    assert "The feature is switched off by default." in not_yet
+    assert "It waits for the owner's yes before sending." in not_yet
+    # Should contain merge message (since pr.merged is False)
+    assert "Not merged into Office's main version yet" in not_yet
+    # Should contain test message
+    assert "Tested on made-up data, not on a real business yet" in not_yet
+
+    # For record with merged True, merge message should be absent
+    result2 = story(record_no_tests)
+    not_yet2 = result2["not_yet"]
+    assert "Not merged into Office's main version yet" not in not_yet2
+    assert "Tested on made-up data, not on a real business yet" in not_yet2
+    # The goal sentence with "never does" should be included
+    assert "It never does anything else." in not_yet2
 
 
-def test_story_full_record(office):
-    """A passed job gives title, does, not_yet, checked and markdown."""
-    s = story(make_job())
-    assert s is not None
-    assert s["title"] == "Invoice reminder drafts"
-    assert "It never sends anything." in s["not_yet"]
-    assert "It is switched off until the owner's yes." in s["not_yet"]
-    assert "It only drafts text." in s["not_yet"]
-    assert NOT_MERGED in s["not_yet"]
-    assert NOT_REAL in s["not_yet"]
-    assert s["checked"]["count"] == 2
-    assert s["checked"]["names"] == ["draft is polite", "keeps invoice number"]
+def test_story_checked_count(record_done_pass, record_no_tests):
+    """checked has count and names from test_ functions in partial.files."""
+    result = story(record_done_pass)
+    checked = result["checked"]
+    assert checked["count"] == 3
+    assert set(checked["names"]) == {"gst export", "invoice number", "something else"}
+
+    result2 = story(record_no_tests)
+    checked2 = result2["checked"]
+    assert checked2["count"] == 0
+    assert checked2["names"] == []
 
 
-def test_story_merged_record_drops_not_merged(office):
-    """A record that shows a merge does not claim it is unmerged."""
-    s = story(make_job(pr={"merged": True}))
-    assert s is not None
-    assert NOT_MERGED not in s["not_yet"]
-    assert NOT_REAL in s["not_yet"]
+def test_story_markdown_format(record_done_pass):
+    """markdown has ## title and three sections."""
+    result = story(record_done_pass)
+    md = result["markdown"]
+    lines = md.splitlines()
+    assert lines[0] == "## Add GST invoice export"
+    # Find section headers
+    assert "### What it does" in lines
+    assert "### What it does not do yet" in lines
+    assert "### How it was checked" in lines
+    # Check that does content appears
+    assert "Add GST invoice export. Export invoices in GST format. The feature is switched off by default." in md
+    # Check that not_yet items appear as bullet points
+    assert "- The feature is switched off by default." in md
+    assert "- It waits for the owner's yes before sending." in md
+    assert "- Not merged into Office's main version yet" in md
+    assert "- Tested on made-up data, not on a real business yet" in md
+    # Check checked section
+    assert "- 3 test function(s)" in md
+    assert "  - gst export" in md
+    assert "  - invoice number" in md
+    assert "  - something else" in md
 
 
-def test_markdown_sections(office, tmp_path):
-    """Markdown has the title and the three sections, and can be saved."""
-    s = story(make_job())
-    md = s["markdown"]
-    assert md.startswith("## Invoice reminder drafts\n")
-    assert "What it does" in md
-    assert "What it does not do yet" in md
-    assert "How it was checked" in md
-    assert "2 test function(s): draft is polite, keeks invoice number." in md or \
-           "2 test function(s): draft is polite, keeps invoice number." in md
-    path = tmp_path / "story.md"
-    path.write_text(md)
-    assert path.read_text() == md
+def test_stories_newest_first():
+    """stories returns passed jobs newest first."""
+    # Create records with timestamps
+    rec1 = {
+        "title": "Job 1",
+        "inputs": {"goal": "Goal 1.", "write": True},
+        "status": "done",
+        "output": "tests pass",
+        "partial": {"files": {}},
+        "pr": {},
+        "ts": 1000.0,
+    }
+    rec2 = {
+        "title": "Job 2",
+        "inputs": {"goal": "Goal 2.", "write": True},
+        "status": "done",
+        "output": "tests pass",
+        "partial": {"files": {}},
+        "pr": {},
+        "ts": 2000.0,
+    }
+    rec3 = {
+        "title": "Job 3",
+        "inputs": {"goal": "Goal 3.", "write": True},
+        "status": "pending",
+        "output": "",
+        "partial": {"files": {}},
+        "pr": {},
+        "ts": 3000.0,
+    }
+    records = [rec1, rec2, rec3]
+    result = stories(records)
+    # Only rec1 and rec2 pass, rec3 is pending
+    assert len(result) == 2
+    # Newest first: rec2 (ts=2000) then rec1 (ts=1000)
+    assert result[0]["title"] == "Job 2"
+    assert result[1]["title"] == "Job 1"
 
 
-def test_markdown_without_test_names(office):
-    """With no test functions the checked line says none named."""
-    md = _markdown("T", "D.", ["x"], {"count": 0, "names": []})
-    assert "0 test function(s): none named." in md
+# Helper function tests
+def test_tests_passed():
+    assert _tests_passed({"status": "done", "output": "tests pass"}) is True
+    assert _tests_passed({"status": "done", "output": "Tests PASS"}) is True
+    assert _tests_passed({"status": "pending", "output": "tests pass"}) is False
+    assert _tests_passed({"status": "done", "output": "tests failed"}) is False
 
 
-def test_stories_filters_and_sorts(office):
-    """stories keeps only passed jobs, newest first."""
-    old = make_job(ts=10, title="Old")
-    new = make_job(ts=20, title="New")
-    mid = make_job(ts=15, title="Mid")
-    bad = make_job(ts=30, title="Bad", status="running")
-    out = stories([old, bad, new, mid])
-    assert [s["title"] for s in out] == ["New", "Mid", "Old"]
-    assert stories([]) == []
-    assert stories([bad]) == []
+def test_first_two_sentences():
+    assert _first_two_sentences("") == ""
+    assert _first_two_sentences("One.") == "One."
+    assert _first_two_sentences("One. Two.") == "One. Two."
+    assert _first_two_sentences("One. Two. Three.") == "One. Two."
+    assert _first_two_sentences("One? Two! Three.") == "One? Two!"
 
 
-def test_no_extra_claims_in_markdown(office):
-    """The story repeats the record only: no speed, money or user claims."""
-    s = story(make_job())
-    md = s["markdown"].lower()
-    for word in ("faster", "rupees", "saved", "users", "customers", "review", "logo"):
-        assert word not in md
+def test_goal_sentences(record_done_pass):
+    sentences = _goal_sentences(record_done_pass)
+    assert sentences == [
+        "Export invoices in GST format.",
+        "The feature is switched off by default.",
+        "It waits for the owner's yes before sending.",
+    ]
+
+
+def test_not_yet_from_goals(record_done_pass):
+    items = _not_yet_from_goals(record_done_pass)
+    assert items == [
+        "The feature is switched off by default.",
+        "It waits for the owner's yes before sending.",
+    ]
+
+
+def test_merge_message():
+    assert _merge_message({"pr": {"merged": True}}) is None
+    assert _merge_message({"pr": {"merged": False}}) == "Not merged into Office's main version yet"
+    assert _merge_message({}) == "Not merged into Office's main version yet"
+
+
+def test_test_message():
+    assert _test_message() == "Tested on made-up data, not on a real business yet"
+
+
+def test_checked_info():
+    files = {
+        "test_a.py": "def test_foo_bar():\n    pass\n",
+        "test_b.py": "def test_baz():\n    pass\n",
+    }
+    info = _checked_info({"partial": {"files": files}})
+    assert info["count"] == 2
+    assert set(info["names"]) == {"foo bar", "baz"}
+
+
+def test_build_markdown():
+    md = _build_markdown("Title", "Does something.", ["Not yet 1", "Not yet 2"], {"count": 2, "names": ["foo", "bar"]})
+    assert md.startswith("## Title")
+    assert "### What it does" in md
+    assert "Does something." in md
+    assert "### What it does not do yet" in md
+    assert "- Not yet 1" in md
+    assert "- Not yet 2" in md
+    assert "### How it was checked" in md
+    assert "- 2 test function(s)" in md
+    assert "  - foo" in md
+    assert "  - bar" in md

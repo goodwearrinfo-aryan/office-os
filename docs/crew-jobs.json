@@ -2,6 +2,72 @@
   "about": "Build jobs for Office's free NIM crew. The crew reads this file from its base branch every planning round and queues each job once, by key and version. Each job writes only the files it lists, must pass every test, and ends as a draft PR. Nothing here merges, sends, pays or deletes.",
   "jobs": [
     {
+      "key": "app-screen-today",
+      "version": "v1",
+      "title": "Office app: a Today page with what runs, what passed and what comes next",
+      "write": [
+        "office_os/webapp/screen_today.js"
+      ],
+      "show": [
+        "tests/test_accept_app_today.py",
+        "tests/app_screen_kit.py"
+      ],
+      "goal": "Write office_os/webapp/screen_today.js, window.OfficeScreens.today = (data, ui) => tree, the first page of the Office app. Return one div with class today and these children, in this order. 1. header: h1, then p with class lead and 'Updated AT' (data.at). The h1 is 'Office is frozen' when data.frozen is true; else from data.working: 'Nobody is working right now' for 0, '1 worker is building' for 1, 'N workers are building' for more. 2. ui.building, a ready tree, or null when it's missing. 3. When data.waiting is above 0: an a with class yes, href #approvals and '1 thing waits for your yes' or 'N things wait for your yes'. Else a p with class calm and 'Nothing needs you.'. 4. section: h2 with the child 'Working now' and an a, href #control, 'Open the map'. For data.now, a ul with class list and one li per row, each li holding one button with class grow, act job, ref row.id and, in order: span with class area and row.area (null when area is empty), b with row.title, small with 'WORKER. SAY, MINUTES min', as in 'Builder 1. Writing it, 4 min'; the small has class bad when row.bad is true. With no rows, no ul but a p with class s and 'Nothing is running. Ask Dost for something.'. 5. Only when data.done is there, a section: h2 with data.done.day and an a, href #results, 'All results'; a div with class sum holding two div: b with done.passed and small 'builds passed'; b with done.failed and small 'tries failed'; a ul with class list, one li per done.rows with one button with class grow, act result, ref row.ref holding span.area (null when empty), b with the title and small 'BY, WHEN', as in 'Builder 5, 5:08 PM'; then a p with class s and done.note when it isn't empty. 6. Only when data.next is there, a section: h2 'Up next'; a ul with class list, one li per next.rows with a div with class grow (span.area or null, b with the title) and a button with class btn, act first, ref row.id, 'Do this next'; then, when next.more is above 0, a p with class s and 'N more wait behind these.'. An absent child is null, never an empty element. Every element is [tag, {props}, ...children], also with empty props {}. Start with \"use strict\"; and window.OfficeScreens = window.OfficeScreens || {};. It is a pure function: no document, fetch, timers or HTML strings. Text from data is always a plain string child. Write plain JavaScript, at most 70 lines. The test tests/test_accept_app_today.py is already in the repo, can't be edited, and every case for this file must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-names",
+      "version": "v1",
+      "title": "Office app: each worker has the name of its work, like Builder 2",
+      "write": [
+        "office_os/app_names.py"
+      ],
+      "show": [
+        "tests/test_accept_app_names.py"
+      ],
+      "goal": "Write office_os/app_names.py: names a person can tell apart, in place of model names like 'Nemotron Ultra #3'. Three pure functions. people(workers) takes a list of dicts with name and team and returns a dict from each name to its role name, in the given order. The role comes from the team: Product Planner, Engineering Builder, Quality Tester, Operations Operator, Growth Writer, Training Coach; any other team, or None, Helper. A role that only one worker has stays bare, as in 'Planner'; a role that several have gets a number in the order given: 'Builder 1', 'Builder 2'. A name that comes twice keeps the role of its first row and counts once. Helpers follow the same rule: in the test two helpers are 'Helper 1' and 'Helper 2'. model(name) returns the part before ' #' and its number: 'Nemotron Ultra #3' gives 'Nemotron Ultra'; a name without it comes back as it is; None gives ''. say(text, who) replaces each worker's name in a log line with its name from who. Only names that hold a '#' are replaced. Replace the longest names first, and never inside a longer number: 'Nemotron Ultra #1' must not match in 'Nemotron Ultra #10', so use re with re.escape and (?!\\d). None gives ''. Never change the lists or dicts you are given. Use only the standard library, Python 3.9, at most 60 lines, with a docstring in the module and in each function. The test tests/test_accept_app_names.py is already in the repo, can't be edited, and every case must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-trouble",
+      "version": "v1",
+      "title": "Office app: plain words in place of a machine's error",
+      "write": [
+        "office_os/app_trouble.py"
+      ],
+      "show": [
+        "tests/test_accept_app_trouble.py"
+      ],
+      "goal": "Write office_os/app_trouble.py. The app showed its owner '[Errno 11] Resource temporarily unavailable'. Two pure functions. plain(text) returns one plain sentence for a machine's error, checked in this order, with upper and lower case alike: 'no space left' gives 'The server's disk was full, so this try stopped.'; 'resource temporarily unavailable', 'start new thread' or 'cannot allocate memory' gives 'The server was full, so this try stopped.'; 'timed out' or 'timeouterror' gives 'It took too long, so this try stopped.'; 'connection', 'name or service not known' or 'urlopen error' gives 'The connection dropped, so this try stopped.', but only when the text also holds 'errno' or 'error'; a text that holds 'errno' or 'traceback', or that starts with a Python error's name and a colon, as in KeyError: (one word that ends in Error or Exception, then ':'), gives 'Something broke on the server, so this try stopped.'; every other text comes back unchanged, also 'Error pages now have a title' and 'Fixed the error page'. None gives ''. area(title) splits a job's title into its area and the rest at the first ': '. 'Office app: today's score' gives ('Office app', 'Today's score'): the rest starts with a capital letter. It splits only when the part before has 1 to 24 characters and no digit and no '#', and the rest isn't empty. Otherwise it returns ('', title without spaces at its ends). None gives ('', ''). Use only the standard library, Python 3.9, at most 55 lines, with a docstring in the module and in each function. The test tests/test_accept_app_trouble.py is already in the repo, can't be edited, and every case must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-phone-map",
+      "version": "v1",
+      "title": "Office app: a Mission control map you can read on a phone",
+      "write": [
+        "office_os/webapp/fleet_phone.js"
+      ],
+      "show": [
+        "tests/test_accept_app_phone_map.py"
+      ],
+      "goal": "Write office_os/webapp/fleet_phone.js, window.OfficeFleetPhone = {layout}. layout(teams) says where each team's box and each worker's card sits on a phone, where one team or two small ones fill a row. teams is a list of {id, workers: [ids]}, the first worker is the lead. Return {width: 600, height, boxes: {teamId: [x, y, w, h]}, cards: {workerId: [x, y]}}, in whole numbers, x from 0 to 600. A card is 250 wide and 184 high. Rows, top to bottom: go through the teams in the given order. A team with one worker takes the next team with one worker that isn't placed yet into its row, as in Product with Quality; with no such team it stands alone. A team with more workers has the whole row. Before each row leave 74 for the team's name, after each row 20, so the first box starts at y 74. A box for one worker is 287 wide: x 0, and x 313 for the second in the row; its card sits at box x + 18, box y + 20; the box is 224 high. A box for more workers is 600 wide at x 0. The lead's card is at x 175, box y + 20. The others start 44 under the lead's card, two in a row at x 20 and x 330, with 26 between rows; when the last row has only one card it stands at x 175. The box ends 20 under its last card. height is the end of the last row, its 20 included; with no teams it is 0. Skip a team with no workers. It is a pure function: no document, no timers, and the lists you are given stay as they were. Start with \"use strict\"; and put everything in one function that is called at once. Write plain JavaScript, at most 50 lines. The test tests/test_accept_app_phone_map.py is already in the repo, can't be edited, and every case for this file must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
+      "key": "app-days",
+      "version": "v1",
+      "title": "Office app: results in days, Today, Yesterday and before",
+      "write": [
+        "office_os/app_days.py"
+      ],
+      "show": [
+        "tests/test_accept_app_days.py"
+      ],
+      "goal": "Write office_os/app_days.py. The app's results show '5:08 PM' without saying which day. Three pure functions; ts and now are seconds since 1970, tz is a tzinfo, and a day always means a calendar day in tz. name(ts, now, tz) returns 'Today', 'Yesterday', or the weekday, month and day as in 'Thursday, Dec 31' (no leading zero, English names written out in the module, never from strftime's locale). A ts of 0 or None returns 'Earlier'. group(rows, now, tz) takes dicts with an at (a ts or None) and returns a list of {'day': name, 'rows': [...]}, newest day first and newest row first inside a day; rows without a time come last, under 'Earlier'. Each row is a new dict with everything it had and a when: '3:31 PM' in tz with no leading zero, or '' without a time. The given rows stay as they were. No rows give []. last(passed, failed, now, tz) takes two lists of ts and returns {'day': name, 'passed': n, 'failed': n, 'today': True or False} for the newest day on which something passed, counting both lists on that day; None when passed is empty. Use only the standard library, Python 3.9, at most 70 lines, with a docstring in the module and in each function. The test tests/test_accept_app_days.py is already in the repo, can't be edited, and every case must pass: read it first and use exactly its names, arguments and words. Say Office, never crew. Answer with the file block, in full.",
+      "first": true
+    },
+    {
       "key": "app-screen-score",
       "version": "v1",
       "title": "Office app: today's score, each team's goal and whether it was hit",
